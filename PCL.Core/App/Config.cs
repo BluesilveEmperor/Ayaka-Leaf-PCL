@@ -442,6 +442,33 @@ public static partial class Config
         /// </summary>
         [ConfigItem<bool>("AyakaleafEnableGitBridge", false, ConfigSource.Local)] public partial bool EnableGitBridge { get; set; }
 
+        // ---------------- AI Agent 接入（本机 MCP） ----------------
+
+        /// <summary>
+        /// 是否启用启动器的本机 MCP 服务（仅绑定 127.0.0.1，Bearer 鉴权）：
+        /// 向本地 AI agent 提供 Ayakaleaf 服务管理工具（状态 / 启停 / 部署 / 日志）
+        /// 与 Overleaf 项目发现工具。修改后即时生效，无需重启服务。
+        /// </summary>
+        [ConfigItem<bool>("AyakaleafMcpEnabled", false, ConfigSource.Local)] public partial bool McpEnabled { get; set; }
+
+        /// <summary>
+        /// 本机 MCP 服务监听端口（仅 127.0.0.1）。与站点端口分开，避免与 Overleaf 冲突。
+        /// </summary>
+        [ConfigItem<int>("AyakaleafMcpPort", 8090, ConfigSource.Local)] public partial int McpPort { get; set; }
+
+        /// <summary>
+        /// 本机 MCP 服务的访问令牌（Bearer）。为空时首次启用自动生成并持久化，
+        /// 可在设置页重置；不写日志。
+        /// </summary>
+        [ConfigItem<string>("AyakaleafMcpToken", "", ConfigSource.Local)] public partial string McpToken { get; set; }
+
+        /// <summary>
+        /// Overleaf 个人访问令牌（PAT，<c>olp_</c> 前缀，scope <c>git_bridge</c>，1 年有效），
+        /// 供 Overleaf 自带 MCP（<c>/project/:id/mcp</c>）与 git 访问使用。
+        /// 为空或失效时由启动器在生成客户端配置时自动经会话签发并持久化。
+        /// </summary>
+        [ConfigItem<string>("AyakaleafOverleafPat", "", ConfigSource.Local)] public partial string OverleafPat { get; set; }
+
         // ---------------- 远程协作 ----------------
 
         /// <summary>

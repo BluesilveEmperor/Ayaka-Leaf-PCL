@@ -40,6 +40,12 @@ public class HttpRouteResponse
     public bool? SendChunked = null;
 
     /// <summary>
+    /// [Header] 响应体字节长度。非流式响应（内存流）应显式给出，
+    /// 避免 keep-alive 连接下客户端等待长度未知的响应体。
+    /// </summary>
+    public long? ContentLength = null;
+
+    /// <summary>
     /// 随响应添加的 Cookies。
     /// </summary>
     public CookieCollection? Cookies = null;
@@ -60,6 +66,7 @@ public class HttpRouteResponse
         if (ContentEncoding is {} contentEncoding) target.ContentEncoding = contentEncoding;
         if (RedirectLocation is {} redirectLocation) target.RedirectLocation = redirectLocation;
         if (SendChunked is {} sendChunked) target.SendChunked = sendChunked;
+        if (ContentLength is {} contentLength) target.ContentLength64 = contentLength;
         if (Cookies is {} cookies) target.Cookies = cookies;
         if (InputStream is {} inputStream) inputStream.CopyTo(target.OutputStream);
     }
@@ -141,7 +148,7 @@ public class HttpRouteResponse
         return new HttpRouteResponse
         {
             ContentEncoding = Encoding.UTF8,
-            ContentType = "application/json, charset=utf-8",
+            ContentType = "application/json; charset=utf-8",
             InputStream = stream
         };
     }

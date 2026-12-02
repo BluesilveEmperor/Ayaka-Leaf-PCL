@@ -11,6 +11,7 @@ using PCL.Core.App;
 using PCL.Core.App.IoC;
 using PCL.Core.App.Localization;
 using PCL.Core.Ayakaleaf;
+using PCL.Core.Ayakaleaf.Agent;
 using PCL.Core.Ayakaleaf.Collab;
 using PCL.Core.Logging;
 using PCL.Core.UI;
@@ -235,6 +236,15 @@ public partial class FormMain
             catch (Exception ex)
             {
                 ModBase.Log(ex, "[Ayakaleaf] 恢复本地文件夹同步失败", ModBase.LogLevel.Normal);
+            }
+            try
+            {
+                // AI Agent 接入：按配置启动本机 MCP 服务（失败只记日志，不影响启动器）
+                AgentMcpHost.StartIfEnabled();
+            }
+            catch (Exception ex)
+            {
+                ModBase.Log(ex, "[Ayakaleaf] 启动本机 MCP 服务失败", ModBase.LogLevel.Normal);
             }
         }, "AyakaleafFolderSyncStart");
         // 特殊版本提示
@@ -616,6 +626,8 @@ public partial class FormMain
         // If ReturnCode <> ProcessReturnValues.Success Then Environment.Exit(ReturnCode)
         // Process.GetCurrentProcess.Kill()
         // 停止远程协作会话（同步结束 easytier 子进程；JobObject 兜底）
+        try { AgentMcpHost.Stop(); } catch (Exception ex) { ModBase.Log(ex, "[Ayakaleaf] 停止本机 MCP 服务失败"); }
+        try { FolderSyncService.StopAll(); } catch (Exception ex) { ModBase.Log(ex, "[Ayakaleaf] 停止本地文件夹同步失败"); }
         CollabService.Shutdown();
         Lifecycle.Shutdown((int)returnCode, force);
     }

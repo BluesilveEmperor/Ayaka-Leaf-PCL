@@ -162,6 +162,25 @@ AyakaLauncher 是 [Ayakaleaf](https://github.com/ayaka-notes/ayakaleaf-pro)（Ov
 - 已存在二进制文件（如图片）的修改不支持推送（请在工作台内替换），新增二进制文件可正常上传
 - 编译产物与临时文件（`.aux` / `.log` / `.synctex.gz` 等）自动排除，不会同步到工作台
 
+## 🤖 AI Agent 接入（MCP）
+
+把本地 Ayakaleaf 暴露给本机 AI 编码助手（DevEco Code / Claude Code / WorkBuddy / ChatGPT 桌面端等），让 agent 直接管理服务并读写项目：
+
+1. 设置 → Ayakaleaf → **AI Agent 接入（MCP）**：勾选「启用本机 MCP 服务」（默认端口 `8090`，仅监听 `127.0.0.1`，Bearer 令牌鉴权）
+2. 启用上方 **Git-Bridge** 并重启服务（Overleaf 自带的 MCP 服务由该开关驱动）
+3. 启动服务后点击「刷新项目」，在项目下拉框选择目标项目
+4. 按使用的客户端点「复制 Claude Code / DevEco Code / 通用 JSON」，把含令牌的配置粘贴到对应客户端（配置同时包含两个 MCP 服务器）：
+   - `ayakaleaf`（`http://127.0.0.1:8090/mcp`）：服务状态、启动 / 停止 / 部署、容器日志、项目列表与项目 MCP 地址
+   - `overleaf`（`http://localhost:8080/project/<项目ID>/mcp`）：Overleaf 原生 MCP——列出 / 读取 / 编辑 / 写入 / 删除文件、编译并取回日志与 PDF、评论与项目设置
+5. 重启客户端后即可在 agent 中使用上述工具
+
+**说明**：
+
+- MCP 服务随启动器运行，关闭启动器即停止；本机 MCP 令牌可在设置页重置，Overleaf 个人访问令牌（`olp_…`，有效期 1 年）在首次复制配置时自动经当前账号签发
+- 所有端点仅本机可达（回环地址），令牌只写入你自己的客户端配置，请勿提交到版本库
+- ChatGPT 网页端连接器要求公网 HTTPS，本机地址不适用；桌面端可在开发者模式添加本地 HTTP 连接器
+- 项目内容写入与编辑器同通道，在线协作者会实时看到修改；同一文件被本地文件夹同步与 agent 同时修改时按冲突规则保留双方版本
+
 ## 💻 支持平台
 
 | 操作系统 | 支持情况 | 环境要求 |

@@ -20,6 +20,72 @@
                 </StackPanel>
             </local:MyCard>
 
+            <!-- AI Agent 接入（本机 MCP） -->
+            <local:MyCard Margin="0,0,0,15" Title="{DynamicResource Setup.Ayakaleaf.Mcp.Title}">
+                <StackPanel Margin="25,40,25,15">
+                    <local:MyCheckBox x:Name="CheckMcp" Height="22"
+                                      Text="{DynamicResource Setup.Ayakaleaf.Mcp.Enable}"
+                                      Change="McpCheckChange" />
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Mcp.Description}" Opacity="0.6"
+                               TextWrapping="Wrap" Margin="0,6,0,10" />
+
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Mcp.Port}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextMcpPort" Tag="AyakaleafMcpPort"
+                                         LostFocus="McpPortLostFocus" />
+                    </Grid>
+
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Mcp.Token}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextMcpToken" IsReadOnly="True" />
+                        <local:MyButton Grid.Column="2" Margin="8,0,0,0" MinWidth="96"
+                                        Text="{DynamicResource Setup.Ayakaleaf.Mcp.TokenReset}"
+                                        Click="BtnMcpTokenReset_OnClick" />
+                    </Grid>
+
+                    <TextBlock x:Name="LabMcpStatus" Opacity="0.6" TextWrapping="Wrap"
+                               Margin="0,2,0,10" />
+
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Mcp.Projects}" />
+                        <local:MyComboBox Grid.Column="1" x:Name="ComboMcpProjects" DisplayMemberPath="Name" />
+                        <local:MyButton Grid.Column="2" Margin="8,0,0,0" MinWidth="96"
+                                        Text="{DynamicResource Setup.Ayakaleaf.Mcp.Projects.Refresh}"
+                                        Click="BtnMcpRefreshProjects_OnClick" />
+                    </Grid>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <local:MyButton MinWidth="120" Text="{DynamicResource Setup.Ayakaleaf.Mcp.Copy.Claude}"
+                                        Click="BtnMcpCopyClaude_OnClick" />
+                        <local:MyButton MinWidth="120" Margin="8,0,0,0"
+                                        Text="{DynamicResource Setup.Ayakaleaf.Mcp.Copy.Deveco}"
+                                        Click="BtnMcpCopyDeveco_OnClick" />
+                        <local:MyButton MinWidth="120" Margin="8,0,0,0"
+                                        Text="{DynamicResource Setup.Ayakaleaf.Mcp.Copy.Generic}"
+                                        Click="BtnMcpCopyGeneric_OnClick" />
+                    </StackPanel>
+
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Mcp.Hint.GitBridge}" Opacity="0.6"
+                               TextWrapping="Wrap" Margin="0,2,0,2" />
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Mcp.Hint.ChatGpt}" Opacity="0.6"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+            </local:MyCard>
+
             <!-- 沙箱编译（WSL 容器环境不支持同级容器，仍置灰）/ Pandoc 文档导入（镜像内置，状态随镜像与容器运行状态显示） -->
             <local:MyCard Margin="0,0,0,15" Title="{DynamicResource Setup.Ayakaleaf.Sandbox.Title}">
                 <StackPanel Margin="25,40,25,15">

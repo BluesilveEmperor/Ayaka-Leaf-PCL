@@ -6,6 +6,7 @@ using PCL.Core.App;
 using PCL.Core.App.Configuration;
 using PCL.Core.App.Localization;
 using PCL.Core.Ayakaleaf;
+using PCL.Core.Ayakaleaf.Agent;
 
 namespace PCL;
 
@@ -43,6 +44,13 @@ public partial class PageSetupAyakaleaf
 
         // Git-Bridge / MCP
         CheckGitBridge.SetChecked(cfg.EnableGitBridge, false);
+
+        // AI Agent 接入（本机 MCP）
+        CheckMcp.SetChecked(cfg.McpEnabled, false);
+        TextMcpPort.Text = cfg.McpPort.ToString();
+        TextMcpToken.Text = cfg.McpToken ?? "";
+        RefreshMcpStatus();
+        _ = RefreshProjectsAsync(silent: true);
 
         // 沙箱编译：WSL 容器环境不支持同级容器，保持置灰展示
         // Pandoc 文档导入：镜像已内置，状态行异步刷新（见 RefreshPandocStatusAsync）
@@ -151,6 +159,131 @@ public partial class PageSetupAyakaleaf
         finally
         {
             _pandocRefreshing = false;
+        }
+    }
+
+    // ---------------- AI Agent 接入（本机 MCP） ----------------
+
+    /// <summary>刷新 MCP 服务状态行（运行中 / 未启用 / 启动失败）。</summary>
+    private void RefreshMcpStatus()
+    {
+        if (AgentMcpHost.IsRunning)
+            LabMcpStatus.Text = Lang.Text("Setup.Ayakaleaf.Mcp.Status.Running") + " " + AgentMcpHost.EndpointUrl;
+        else if (Config.Ayakaleaf.McpEnabled && !string.IsNullOrEmpty(AgentMcpHost.LastError))
+            LabMcpStatus.Text = Lang.Text("Setup.Ayakaleaf.Mcp.Status.Failed") + " " + AgentMcpHost.LastError;
+        else
+            LabMcpStatus.Text = Lang.Text("Setup.Ayakaleaf.Mcp.Status.Off");
+    }
+
+    private void McpCheckChange(object senderRaw, bool user)
+    {
+        if (ModAnimation.AniControlEnabled != 0)
+            return;
+        var box = (MyCheckBox)senderRaw;
+        var enabled = box.Checked == true;
+        ConfigService.TrySetValue("AyakaleafMcpEnabled", enabled);
+        if (enabled)
+            TextMcpToken.Text = AgentMcpHost.EnsureToken();
+        AgentMcpHost.ApplyConfig();
+        RefreshMcpStatus();
+        if (enabled && user)
+            _ = RefreshProjectsAsync(silent: false);
+    }
+
+    private void McpPortLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (ModAnimation.AniControlEnabled != 0)
+            return;
+        if (!int.TryParse(TextMcpPort.Text.Trim(), out var port) || port < 1 || port > 65535)
+        {
+            HintService.Hint(Lang.Text("Setup.Ayakaleaf.Mcp.Port.Invalid"), log: false);
+            TextMcpPort.Text = Config.Ayakaleaf.McpPort.ToString();
+            return;
+        }
+        ConfigService.TrySetValue("AyakaleafMcpPort", port);
+        AgentMcpHost.ApplyConfig();
+        RefreshMcpStatus();
+    }
+
+    private void BtnMcpTokenReset_OnClick(object sender, RoutedEventArgs e)
+    {
+        TextMcpToken.Text = AgentMcpHost.ResetToken();
+        RefreshMcpStatus();
+        HintService.Hint(Lang.Text("Setup.Ayakaleaf.Mcp.TokenReset.Hint"), log: false);
+    }
+
+    private async void BtnMcpRefreshProjects_OnClick(object sender, RoutedEventArgs e) =>
+        await RefreshProjectsAsync(silent: false);
+
+    /// <summary>刷新项目下拉框（服务未运行时清空并静默跳过）。</summary>
+    private async Task RefreshProjectsAsync(bool silent)
+    {
+        if (!await AyakaleafService.IsContainerRunningAsync(AyakaleafService.OverleafContainer))
+        {
+            ComboMcpProjects.ItemsSource = null;
+            if (!silent)
+                HintService.Hint(Lang.Text("Setup.Ayakaleaf.Mcp.Projects.Offline"), log: false);
+            return;
+        }
+        try
+        {
+            var projects = await OverleafProjectCatalog.ListAsync();
+            ComboMcpProjects.ItemsSource = projects;
+            if (projects.Count > 0)
+                ComboMcpProjects.SelectedIndex = 0;
+        }
+        catch (Exception ex)
+        {
+            if (!silent)
+                HintService.Hint(ex.Message, log: false);
+        }
+    }
+
+    private async void BtnMcpCopyClaude_OnClick(object sender, RoutedEventArgs e) =>
+        await CopyMcpConfigAsync((launcher, pat, projectId) =>
+            AgentClientConfig.ClaudeCommands(launcher, pat, projectId));
+
+    private async void BtnMcpCopyDeveco_OnClick(object sender, RoutedEventArgs e) =>
+        await CopyMcpConfigAsync((launcher, pat, projectId) =>
+            AgentClientConfig.DevecoJson(launcher, pat, projectId));
+
+    private async void BtnMcpCopyGeneric_OnClick(object sender, RoutedEventArgs e) =>
+        await CopyMcpConfigAsync((launcher, pat, projectId) =>
+            AgentClientConfig.GenericJson(launcher, pat, projectId));
+
+    /// <summary>
+    ///     生成并复制客户端配置：先确保 Overleaf PAT 可用（必要时自动签发），
+    ///     再按当前选中项目生成两个 MCP 服务器（ayakaleaf + overleaf）的配置文本。
+    /// </summary>
+    private async Task CopyMcpConfigAsync(Func<string, string, string, string> build)
+    {
+        if (ComboMcpProjects.SelectedItem is not OverleafProjectInfo project)
+        {
+            HintService.Hint(Lang.Text("Setup.Ayakaleaf.Mcp.NeedProject"), log: false);
+            return;
+        }
+
+        string pat;
+        try
+        {
+            pat = await AyakaleafPatService.GetOrCreateTokenAsync();
+        }
+        catch (Exception ex)
+        {
+            HintService.Hint(ex.Message, log: false);
+            return;
+        }
+
+        var launcherToken = AgentMcpHost.EnsureToken();
+        TextMcpToken.Text = launcherToken;
+        try
+        {
+            Clipboard.SetText(build(launcherToken, pat, project.Id));
+            HintService.Hint(Lang.Text("Setup.Ayakaleaf.Mcp.Copied"), log: false);
+        }
+        catch (Exception ex)
+        {
+            ModBase.Log(ex, "[Ayakaleaf] 复制 MCP 客户端配置失败");
         }
     }
 
