@@ -21,6 +21,7 @@ public partial class PageMirror
         // 变体选项文案来自服务注册表（含体积标注，US3/SC-003）
         RadioVariantFull.Text = $"{AyakaleafService.OverleafVariants[0].Label}（{AyakaleafService.OverleafVariants[0].SizeLabel}）";
         RadioVariantCn.Text = $"{AyakaleafService.OverleafVariants[1].Label}（{AyakaleafService.OverleafVariants[1].SizeLabel}）";
+        RadioVariantHs.Text = $"{AyakaleafService.OverleafVariants[2].Label}（{AyakaleafService.OverleafVariants[2].SizeLabel}）";
         RefreshVariantSelection();
         Loaded += (_, _) => RefreshImages();
     }
@@ -33,6 +34,7 @@ public partial class PageMirror
         var selected = AyakaleafService.SelectedOverleafVariant;
         RadioVariantFull.SetChecked(selected.Id == AyakaleafService.OverleafVariants[0].Id, false);
         RadioVariantCn.SetChecked(selected.Id == AyakaleafService.OverleafVariants[1].Id, false);
+        RadioVariantHs.SetChecked(selected.Id == AyakaleafService.OverleafVariants[2].Id, false);
         RefreshVariantHint();
     }
 
@@ -59,6 +61,8 @@ public partial class PageMirror
             Config.Ayakaleaf.ImageVariant = AyakaleafService.OverleafVariants[0].Id;
         else if (sender == RadioVariantCn)
             Config.Ayakaleaf.ImageVariant = AyakaleafService.OverleafVariants[1].Id;
+        else if (sender == RadioVariantHs)
+            Config.Ayakaleaf.ImageVariant = AyakaleafService.OverleafVariants[2].Id;
         RefreshVariantHint();
     }
 

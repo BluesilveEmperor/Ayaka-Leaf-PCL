@@ -128,7 +128,10 @@ public static class TemplateLibraryService
     private static readonly IReadOnlyList<TemplateInfo> Templates = new[]
     {
         new TemplateInfo("exam", TemplateCategory.Exam, "中学试卷",
-            "适用于中学各学科单元测验、期中期末试卷排版，内置选择、填空、解答三种题型版式与考生信息栏，替换题目即可使用。",
+            "适用于中学各学科单元测验、期中期末试卷排版，内置选择、填空、解答三种题型版式，带左侧密封线与阅卷评分表，替换题目即可使用。",
+            "1.1.0", "main.tex", "xelatex", "full"),
+        new TemplateInfo("answersheet", TemplateCategory.Exam, "高中答题卡",
+            "与「中学试卷」配套的答题卡：准考证号涂点区、客观题填涂区与主观题作答框齐备，左侧带密封线与条形码粘贴处，改题号数量即可用于任意学科。",
             "1.0.0", "main.tex", "xelatex", "full"),
         new TemplateInfo("thesis", TemplateCategory.Thesis, "本科毕设",
             "面向本科毕业设计（论文）撰写：封面、摘要、目录、分章正文、GB/T 7714 参考文献与致谢一应俱全，章节文件独立存放便于协作。",

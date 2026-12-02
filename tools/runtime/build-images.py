@@ -6,8 +6,8 @@
     已发布 sharelatex/sharelatex:server-pro（Dockerfile-base 产物）
       └─ ① pandoc 层   tools/runtime/pandoc/Dockerfile
                         → sharelatex/sharelatex:server-pro-pandoc
-      └─ ② texlive 层  --variant 选择（packages / full / cn）
-                        → sharelatex/sharelatex:server-pro[-cn]
+      └─ ② texlive 层  --variant 选择（packages / full / cn / hs）
+                        → sharelatex/sharelatex:server-pro[-cn|-hs]
       └─ ③ wslc save + gzip -6
                         → runtime/images/sharelatex-server-pro[...].tar.gz
       └─ ④ SHA256 + images-manifest.json 清单
@@ -18,6 +18,7 @@
     python tools/runtime/build-images.py --variant full         # scheme-full 超集
     python tools/runtime/build-images.py --skip-pandoc          # 复用已构建的 pandoc 层
     python tools/runtime/build-images.py --variant cn           # 精简中文变体（见 texlive-cn）
+    python tools/runtime/build-images.py --variant hs           # 高中学科专用变体（见 texlive-hs）
     python tools/runtime/build-images.py --no-save              # 只构建不导出（验证用）
     python tools/runtime/build-images.py --mirror https://mirrors.tuna.tsinghua.edu.cn/CTAN/systems/texlive/tlnet
 
@@ -74,6 +75,16 @@ VARIANTS: dict[str, dict] = {
         "filename": "sharelatex-server-pro-cn",
         "gzip_level": 9,
     },
+    # 高中学科专用变体（hs）：cn 保留集 + 卷面通用 + 九科/技术学科包，
+    # trim + squash 双阶段，构建内置「保留集 kpsewhich 校验 + 六道学科
+    # 编译门」双验收门；gzip -9 保证镜像下载体积 ≤ 2GB。
+    "hs": {
+        "dockerfile": "tools/runtime/texlive-hs/Dockerfile",
+        "context": "tools/runtime/texlive-hs",
+        "tag": "sharelatex/sharelatex:server-pro-hs",
+        "filename": "sharelatex-server-pro-hs",
+        "gzip_level": 9,
+    },
 }
 
 BUILD_TIMEOUT_SECONDS = 2 * 60 * 60  # scheme-full 构建可达 1 小时，留足余量
@@ -101,10 +112,17 @@ def wslc(args: list[str], timeout: int | None = None) -> subprocess.CompletedPro
 def image_exists(tag: str) -> bool:
     """通过 `wslc images --format json` 判断本地是否已有指定 tag。"""
     proc = wslc(["images", "--format", "json"], timeout=60)
-    try:
-        entries = json.loads(proc.stdout or "[]")
-    except json.JSONDecodeError:
-        entries = []
+    # wslc 3.x 按行输出 JSON 对象（NDJSON），每行一个镜像；兼容整体数组形态
+    entries: list = []
+    for line in (proc.stdout or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            parsed = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        entries.extend(parsed) if isinstance(parsed, list) else entries.append(parsed)
     # wslc 输出为镜像对象数组（Names 含 "repo:tag"），做宽松匹配
     for entry in entries if isinstance(entries, list) else []:
         names = entry.get("Names") or entry.get("names") or []

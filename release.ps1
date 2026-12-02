@@ -2,20 +2,21 @@
 # ---------------------------------------------------------------------------
 # 默认产出：
 #   release\AyakaLauncher_<配置>_<平台>.exe   —— 可执行文件（命名与 Release 附件对齐）
-#   release\runtime.zip                       —— 内嵌运行时（约 4.2GB，含 4 个镜像包：
-#                                                sharelatex-server-pro / git-bridge /
-#                                                mongo-8.0 / redis-7；主镜像约 3.5GB，
-#                                                超过 GitHub 普通仓库 100MB 单文件限制，
-#                                                故不入库）
+#   release\runtime.zip                       —— 内嵌运行时（约 7.7GB，含主镜像三变体
+#                                                sharelatex-server-pro / -cn / -hs 及
+#                                                git-bridge / mongo-8.0 / redis-7；主镜像
+#                                                约 3.5GB，超过 GitHub 普通仓库 100MB
+#                                                单文件限制，故不入库）
 # Release 不再附带运行时包；对外分发统一使用网盘提供的 runtime.7z，
 # 本机生成的 release\runtime.zip 仅供整合包与离线分发，不上传到 Release。
 #
 # 可选产出（-WithBundle）：
-#   release\AyakaLauncher_<版本>_<配置>_<平台>.zip —— exe + runtime 的整合包（约 4.2GB）
+#   release\AyakaLauncher_<版本>_<配置>_<平台>.zip —— exe + runtime 的整合包（约 7.7GB）
 #
 # 镜像变体校验（0.3 前置检查）：
 #   runtime\images\images-manifest.json 在时，逐一校验清单声明的镜像包
-#   （双变体主镜像：完整版 sharelatex-server-pro / 中文常用版 sharelatex-server-pro-cn）
+#   （三变体主镜像：完整版 sharelatex-server-pro / 中文常用版 sharelatex-server-pro-cn /
+#     高中版 sharelatex-server-pro-hs）
 #   与 .sha256 伴生文件一致，防止产出残缺或被篡改的运行时包。
 #
 # 轻量协作客户端安装包（US9）：
@@ -158,7 +159,7 @@ foreach ($image in $requiredImages) {
     }
 }
 
-# 0.3 镜像变体清单校验（双变体主镜像产物：完整版 server-pro / 中文常用版 server-pro-cn）。
+# 0.3 镜像变体清单校验（三变体主镜像产物：完整版 server-pro / 中文常用版 server-pro-cn / 高中版 server-pro-hs）。
 # 清单存在 → 清单声明的每个镜像包必须存在，且 .sha256 伴生文件与清单一致（防残缺/防篡改）；
 # 清单缺失 → 旧版 runtime 布局，仅告警不阻断。
 $imagesManifestPath = Join-Path $runtimeImages 'images-manifest.json'
@@ -169,7 +170,7 @@ if (Test-Path $imagesManifestPath) {
         $entry = $prop.Value
         $tarPath = Join-Path $runtimeImages $prop.Name
         if (-not (Test-Path $tarPath)) {
-            throw "镜像清单声明了 $($prop.Name)，但文件缺失：$tarPath。请先补齐双变体镜像包（tools\runtime\build-images.ps1）。"
+            throw "镜像清单声明了 $($prop.Name)，但文件缺失：$tarPath。请先补齐变体镜像包（tools\runtime\build-images.ps1）。"
         }
         # 边车命名与 AyakaleafService.VerifyTarballChecksum 一致：".tar.gz" → ".sha256"
         # （刻意不含 ".tar"，避免被部署流程的 *.tar* 通配误加载）
@@ -187,7 +188,7 @@ if (Test-Path $imagesManifestPath) {
             throw "$($prop.Name) 的 .sha256 伴生文件与 images-manifest.json 不一致（$sidecarHash ≠ $($entry.sha256)）。请重新导出镜像。"
         }
     }
-    Write-Host ("镜像清单校验通过：{0} 个镜像包（含双变体主镜像）" -f $manifestEntries.Count)
+    Write-Host ("镜像清单校验通过：{0} 个镜像包（含多变体主镜像）" -f $manifestEntries.Count)
 } else {
     Write-Host '警告：未找到 runtime\images\images-manifest.json（旧版 runtime 布局），跳过镜像清单校验。'
 }
@@ -228,7 +229,7 @@ if (Test-Path $distDir) {
 
 # ---- 3. 打包 runtime.zip（字节级进度条；条目结构与原 bsdtar 产物一致）----
 $zipRuntime = Join-Path $releaseDir 'runtime.zip'
-Write-Host '打包 runtime.zip（runtime 约 4.2GB，稍候）…'
+Write-Host '打包 runtime.zip（runtime 约 7.7GB，稍候）…'
 $runtimeEntries = @(Get-RuntimeEntries)
 Compress-Entries -ZipPath $zipRuntime -Activity '打包 runtime.zip' -Entries $runtimeEntries
 
@@ -272,7 +273,7 @@ if ($null -ne $collabLite) {
 $bundle = $null
 if ($WithBundle) {
     $bundle = Join-Path $releaseDir "AyakaLauncher_${version}_${Configuration}_${Platform}.zip"
-    Write-Host '打包整合包（exe + runtime，约 4.2GB，稍候）…'
+    Write-Host '打包整合包（exe + runtime，约 7.7GB，稍候）…'
     $bundleEntries = @(@{ Src = (Join-Path $artifact 'AyakaLauncher.exe'); Name = 'AyakaLauncher.exe' }) + $runtimeEntries
     Compress-Entries -ZipPath $bundle -Activity '打包整合包' -Entries $bundleEntries
 }

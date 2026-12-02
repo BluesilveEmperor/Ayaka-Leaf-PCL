@@ -3,19 +3,21 @@ r"""AyakaLauncher 发布打包脚本（release.ps1 的 Python 版，功能与参
 
 默认产出：
   release/AyakaLauncher_<配置>_<平台>.exe   —— 可执行文件（命名与 Release 附件对齐）
-  release/runtime.zip                       —— 内嵌运行时（约 4.2GB，含 4 个镜像包：
-                                              sharelatex-server-pro / git-bridge /
-                                              mongo-8.0 / redis-7；主镜像超过 GitHub
-                                              普通仓库 100MB 单文件限制，故不入库）
+  release/runtime.zip                       —— 内嵌运行时（约 7.7GB，含主镜像三变体
+                                              sharelatex-server-pro / -cn / -hs 及
+                                              git-bridge / mongo-8.0 / redis-7；主镜像
+                                              超过 GitHub 普通仓库 100MB 单文件限制，
+                                              故不入库）
 Release 不再附带运行时包；对外分发统一使用网盘提供的 runtime.7z，
 本机生成的 release/runtime.zip 仅供整合包与离线分发，不上传到 Release。
 
 可选产出（--with-bundle）：
-  release/AyakaLauncher_<版本>_<配置>_<平台>.zip —— exe + runtime 的整合包（约 4.2GB）
+  release/AyakaLauncher_<版本>_<配置>_<平台>.zip —— exe + runtime 的整合包（约 7.7GB）
 
 镜像变体校验（0.3 前置检查）：
   runtime/images/images-manifest.json 在时，逐一校验清单声明的镜像包
-  （双变体主镜像：完整版 sharelatex-server-pro / 中文常用版 sharelatex-server-pro-cn）
+  （三变体主镜像：完整版 sharelatex-server-pro / 中文常用版 sharelatex-server-pro-cn /
+    高中版 sharelatex-server-pro-hs）
   与 .sha256 伴生文件一致，防止产出残缺或被篡改的运行时包。
 
 轻量协作客户端安装包（US9）：
@@ -249,7 +251,7 @@ def sha256_of(path: Path) -> str:
 
 
 def validate_images_manifest() -> None:
-    """0.3 镜像变体清单校验（双变体主镜像产物：完整版 server-pro / 中文常用版 server-pro-cn）。
+    """0.3 镜像变体清单校验（三变体主镜像产物：完整版 server-pro / 中文常用版 server-pro-cn / 高中版 server-pro-hs）。
 
     清单存在 → 清单声明的每个镜像包必须存在，且 .sha256 伴生文件与清单一致
     （防残缺/防篡改）；清单缺失 → 旧版 runtime 布局，仅告警不阻断。
@@ -261,7 +263,7 @@ def validate_images_manifest() -> None:
     for name, entry in manifest.items():
         tar_path = RUNTIME_IMAGES / name
         if not tar_path.exists():
-            fail(f"镜像清单声明了 {name}，但文件缺失：{tar_path}。请先补齐双变体镜像包（tools/runtime/build-images.py）。")
+            fail(f"镜像清单声明了 {name}，但文件缺失：{tar_path}。请先补齐变体镜像包（tools/runtime/build-images.py）。")
         # 边车命名与 AyakaleafService.VerifyTarballChecksum 一致：".tar.gz" → ".sha256"
         # （刻意不含 ".tar"，避免被部署流程的 *.tar* 通配误加载）
         sidecar_name = name[:-len(".tar.gz")] + ".sha256" if name.lower().endswith(".tar.gz") else name + ".sha256"
@@ -271,7 +273,7 @@ def validate_images_manifest() -> None:
         sidecar_hash = sidecar.read_text(encoding="utf-8").strip().split(" ")[0]
         if sidecar_hash != entry["sha256"]:
             fail(f"{name} 的 .sha256 伴生文件与 images-manifest.json 不一致（{sidecar_hash} ≠ {entry['sha256']}）。请重新导出镜像。")
-    print(f"镜像清单校验通过：{len(manifest)} 个镜像包（含双变体主镜像）")
+    print(f"镜像清单校验通过：{len(manifest)} 个镜像包（含多变体主镜像）")
 
 
 def find_collab_lite() -> Path | None:
@@ -517,7 +519,7 @@ def main() -> None:
         if not image_path.exists():
             fail(f"缺少运行时镜像：{image_path}。请先补齐镜像包（可从网盘 runtime.7z 解压到 runtime\\ 目录）后重试。")
 
-    # 0.3 镜像变体清单校验（双变体主镜像产物，与 PS 版一致）
+    # 0.3 镜像变体清单校验（三变体主镜像产物，与 PS 版一致）
     validate_images_manifest()
 
     # ---- 1. Release 发布 ----
@@ -549,7 +551,7 @@ def main() -> None:
 
     # ---- 3. 打包 runtime.zip ----
     zip_runtime = RELEASE_DIR / "runtime.zip"
-    print("打包 runtime.zip（runtime 约 4.2GB，稍候）…")
+    print("打包 runtime.zip（runtime 约 7.7GB，稍候）…")
     entries = runtime_entries()
     compress_entries(zip_runtime, "打包 runtime.zip", entries)
 
@@ -560,7 +562,7 @@ def main() -> None:
     bundle = None
     if args.with_bundle:
         bundle = RELEASE_DIR / f"AyakaLauncher_{version}_{configuration}_{platform}.zip"
-        print("打包整合包（exe + runtime，约 4.2GB，稍候）…")
+        print("打包整合包（exe + runtime，约 7.7GB，稍候）…")
         compress_entries(bundle, "打包整合包", [(exe, "AyakaLauncher.exe")] + entries)
 
     # ---- 5. 产物清单 ----

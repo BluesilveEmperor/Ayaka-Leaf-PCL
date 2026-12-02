@@ -25,7 +25,7 @@ AyakaLauncher 是 [Ayakaleaf](https://github.com/ayaka-notes/ayakaleaf-pro)（Ov
 - **PDF 反向同步** —— 在 PDF 上點擊任意位置，編輯器自動跳到對應原始碼行並閃爍高亮（反向 SyncTeX 定位）；跨檔案定位失敗時自動回退官方雙擊流程
 - **錯誤中文化** —— 編譯錯誤日誌附中文解釋（點錯誤跳原始碼行的官方互動保留）；Word / Markdown 匯入失敗同樣給出中文原因
 - **首次啟動環境引導** —— 環境自檢頁列出 WSL / wslc / .NET 三項執行環境狀態，缺失項提供一鍵修復指引
-- **映像檔變體** —— Overleaf 主映像檔雙變體按需部署：完整版（約 3.5GB，精選巨集套件集）與「中文常用版」精簡映像檔（約 1.7GB，中文排版 + 常用巨集套件保留集）
+- **映像檔變體** —— Overleaf 主映像檔三變體按需部署：完整版（約 3.5GB，精選巨集套件集）、「中文常用版」精簡映像檔（約 1.7GB，中文排版 + 常用巨集套件保留集）與「高中版」精簡映像檔（約 1.7GB，涵蓋高中九科與技術選考排版）
 - **巨集套件面板** —— 頁面內搜尋 / 安裝 / 解除安裝 TeX Live 巨集套件（tlmgr 線上補裝）；精簡映像檔缺巨集套件時線上補裝即可，形成閉環
 - **服務狀態頁** —— 容器執行狀態、資源占用、最近日誌一頁可見，支援一鍵重新啟動服務
 - **伺服器端帳號管理** —— 頁面內列出伺服器端全部帳號：搜尋 / 停用 / 恢復 / 重設密碼 / 授予或撤銷管理員；協作帳號帶「協作」標記並顯示隊友顯示名稱
@@ -33,7 +33,7 @@ AyakaLauncher 是 [Ayakaleaf](https://github.com/ayaka-notes/ayakaleaf-pro)（Ov
 - **本地資料夾同步** —— 專案與本地資料夾雙向自動同步：本地編輯器儲存自動推送、工作台修改自動拉回；同一檔案雙端都改過時雙方版本均保留（衝突副本 + 明確提示），絕不靜默覆蓋
 - **輕量協作用戶端** —— AyakaCollabLite（≤ 50MB、免安裝、零執行環境依賴），異地隊友無需完整啟動器即可憑邀請碼自動組網、自動建立協作帳號（憑證一鍵複製，瀏覽器貼上一次即登入）
 - **符號面板拓展** —— 內建符號面板拓展為 LaTeX-Workshop 全量符號集：10 個中文分類、760+ 符號（在 Overleaf 原生符號之上合併增量），支援按名稱 / 關鍵字 / Unicode 搜尋，服務啟動時自動生效，無需手動操作
-- **映像檔管理** —— 內建映像檔 tar.gz（`runtime/images`，雙變體主映像檔 + 清單），部署時按所選變體自動載入，重複載入冪等
+- **映像檔管理** —— 內建映像檔 tar.gz（`runtime/images`，三變體主映像檔 + 清單），部署時按所選變體自動載入，重複載入冪等
 - **備份還原** —— 資料卷即 vhd 檔案，頁面內一鍵快照 / 還原
 - **區域網路共享（團隊協作）** —— 服務台即時顯示「隊友存取位址」，同一區域網路的隊友用瀏覽器即可存取、註冊帳號並即時協同編輯；網路切換後位址自動重新整理，並自動排除 VPN / TUN 虛擬網卡（Mihomo / Clash 等），詳見「團隊協作」章節
 - **遠端協作** —— 基於 EasyTier 的異地組網：房主一鍵產生邀請碼開放本機 Overleaf 服務，異地隊友輸碼自動加入虛擬網路並轉發連接埠，自動開戶配對免註冊（完整啟動器零輸入登入，同一邀請碼重複加入沿用帳號），無需公網 IP 或連接埠映射，詳見「遠端協作」章節
@@ -193,7 +193,7 @@ AyakaLauncher 是 [Ayakaleaf](https://github.com/ayaka-notes/ayakaleaf-pro)（Ov
 ## 🚀 快速開始
 
 1. 從 [Releases](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases) 下載主程式 `AyakaLauncher_Release_x64.exe`（ARM64 裝置改用 `AyakaLauncher_Release_ARM64.exe`）；執行環境包 `runtime.7z` 從下文「主下載源（網盤）」取得；主程式另有備用下載，詳見下文「備用下載：主程式」
-2. 將 exe 與執行環境包放在同一目錄，解壓縮得到 `runtime\images\`（約 6.3GB，含雙變體主映像檔，詳見下節）
+2. 將 exe 與執行環境包放在同一目錄，解壓縮得到 `runtime\images\`（約 7.7GB，含三變體主映像檔，詳見下節）
 3. 安裝 [.NET 10 Desktop Runtime](https://get.dot.net/10)（架構與主程式一致）
 4. 啟用 WSL：以系統管理員 PowerShell 執行 `wsl --install --no-distribution`，完成後執行 `wsl --update`
 5. 啟動 `AyakaLauncher_Release_<平台>.exe` → 註冊本機使用者並登入
@@ -218,6 +218,7 @@ runtime\
 └─ images\
    ├─ sharelatex-server-pro.tar.gz       # Overleaf 完整版映像檔（約 3.5GB，內建 Pandoc 3.x + 精選完整巨集套件集）
    ├─ sharelatex-server-pro-cn.tar.gz    # Overleaf「中文常用版」精簡映像檔（約 1.7GB，中文排版 + 常用巨集套件保留集）
+   ├─ sharelatex-server-pro-hs.tar.gz    # Overleaf「高中版」精簡映像檔（約 1.7GB，高中九科 + 技術選考巨集套件保留集）
    ├─ git-bridge.tar.gz                  # Git-Bridge / MCP 服務映像檔（約 387MB，必選，Git 操作與三方同步依賴）
    ├─ mongo-8.0.tar.gz                   # MongoDB 8.0（約 300MB）
    ├─ redis-7.tar.gz                     # Redis 7（約 42MB）
@@ -225,20 +226,21 @@ runtime\
    └─ *.sha256                           # 各映像檔包的 SHA256 校驗檔案
 ```
 
-**雙變體主映像檔**：Overleaf 主映像檔提供「完整版 / 中文常用版」兩種變體，部署時按所選變體載入對應映像檔包（未選中的變體包自動略過；磁碟緊張時可刪除不用的變體包）：
+**三變體主映像檔**：Overleaf 主映像檔提供「完整版 / 中文常用版 / 高中版」三種變體，部署時按所選變體載入對應映像檔包（未選中的變體包自動略過；磁碟緊張時可刪除不用的變體包）：
 
 | 變體 | 映像檔包 | 體積 | 適用 |
 |---|---|---|---|
 | 完整版（預設） | `sharelatex-server-pro.tar.gz` | 約 3.5GB | 精選完整巨集套件集開箱即用，涵蓋中文支援與常見期刊 / 範本巨集套件 |
 | 中文常用版（精簡） | `sharelatex-server-pro-cn.tar.gz` | 約 1.7GB | 面向中文常用排版場景裁剪；後續缺巨集套件時經「巨集套件面板」tlmgr 線上補裝，形成閉環 |
+| 高中版（精簡） | `sharelatex-server-pro-hs.tar.gz` | 約 1.7GB | 面向高中九科（語數英 / 物化生 / 政史地）與技術選考（資訊技術 / 通用技術）排版裁剪；缺巨集套件時同樣經「巨集套件面板」線上補裝 |
 
-全部包合計約 6.3GB，**不入 git 倉庫**（`.gitignore` 已排除），正式分發走下文「主下載源（網盤）」中的 `runtime.7z`（Release 不再附帶執行環境包）。需要自行重建映像檔時，倉庫提供三種 TeX Live 層 Dockerfile：`tools/runtime/texlive-packages/Dockerfile`（精選集合，完整版預設）、`tools/runtime/texlive-full/Dockerfile`（scheme-full 全量）、`tools/runtime/texlive-cn/Dockerfile`（中文常用版精簡），經 `tools/runtime/build-images.ps1` / `build-images.py` 一鍵建置（串聯 Pandoc 層 → TeX Live 層 → `wslc save` → SHA256 清單）。取得方式任選其一：
+全部包合計約 7.7GB，**不入 git 倉庫**（`.gitignore` 已排除），正式分發走下文「主下載源（網盤）」中的 `runtime.7z`（Release 不再附帶執行環境包）。需要自行重建映像檔時，倉庫提供四種 TeX Live 層 Dockerfile：`tools/runtime/texlive-packages/Dockerfile`（精選集合，完整版預設）、`tools/runtime/texlive-full/Dockerfile`（scheme-full 全量）、`tools/runtime/texlive-cn/Dockerfile`（中文常用版精簡）、`tools/runtime/texlive-hs/Dockerfile`（高中版精簡），經 `tools/runtime/build-images.ps1` / `build-images.py` 一鍵建置（串聯 Pandoc 層 → TeX Live 層 → `wslc save` → SHA256 清單）。取得方式任選其一：
 
 | 方式 | 適用映像檔 | 說明 |
 |---|---|---|
 | 網盤主下載源 `runtime.7z` | 全部 | 從下文「主下載源（網盤）」任選一個分享連結下載，解壓到 exe 同級即為 `runtime\images\` |
 | `wslc` 自助匯出 | mongo / redis | 標準映像檔：`wslc pull mongo:8.0` 後 `wslc save -o runtime\images\mongo-8.0.tar.gz mongo:8.0`（redis 同理） |
-| 本倉庫建置腳本 | sharelatex 雙變體 / git-bridge 定製映像檔 | `pwsh tools\runtime\build-images.ps1`（預設精選集合；`-Variant cn` 精簡中文；`-Variant full` scheme-full） |
+| 本倉庫建置腳本 | sharelatex 三變體 / git-bridge 定製映像檔 | `pwsh tools\runtime\build-images.ps1`（預設精選集合；`-Variant cn` 精簡中文；`-Variant hs` 精簡高中；`-Variant full` scheme-full） |
 
 **放置位置**：解壓後的 `runtime.7z` 或整合包內，均放在 exe 同級；原始碼開發放在**倉庫根目錄** `runtime\images\`（建置後自動掛到輸出目錄，見下節）。
 
@@ -264,6 +266,7 @@ cd Ayaka-Leaf-PCL
 #    runtime\images\git-bridge.tar.gz
 #    runtime\images\mongo-8.0.tar.gz
 #    runtime\images\redis-7.tar.gz
+#    （可選變體包：sharelatex-server-pro-cn.tar.gz / sharelatex-server-pro-hs.tar.gz）
 
 # 3. 建置並執行
 dotnet run --project "Plain Craft Launcher 2"
@@ -271,7 +274,7 @@ dotnet run --project "Plain Craft Launcher 2"
 
 也可以用 Visual Studio / Rider / VS Code 開啟方案直接 F5。
 
-**runtime junction 機制**：倉庫根目錄的 `runtime\` 是映像檔包的真實存放處；每次建置後，csproj 中的 `LinkAyakaleafRuntime` Target 會把輸出目錄 `bin\<設定>\net10.0-windows\runtime` 以目錄聯結（junction）指向它，`dotnet publish` 輸出目錄由 `LinkAyakaleafRuntimeOnPublish` 同樣處理——避免每次建置複製約 6.3GB，應用程式執行時從 exe 旁的 `runtime\images` 讀取。對倉庫根目錄 `runtime\` 的修改在下次執行時即時生效。
+**runtime junction 機制**：倉庫根目錄的 `runtime\` 是映像檔包的真實存放處；每次建置後，csproj 中的 `LinkAyakaleafRuntime` Target 會把輸出目錄 `bin\<設定>\net10.0-windows\runtime` 以目錄聯結（junction）指向它，`dotnet publish` 輸出目錄由 `LinkAyakaleafRuntimeOnPublish` 同樣處理——避免每次建置複製約 7.7GB，應用程式執行時從 exe 旁的 `runtime\images` 讀取。對倉庫根目錄 `runtime\` 的修改在下次執行時即時生效。
 
 **首次執行流程**：註冊本機使用者並登入 → 服務台點擊 **開始部署**（自動載入映像檔、初始化 MongoDB 副本集）→ **啟動服務** → **開啟工作台**。可用 `wslc images` 確認 4 個映像檔、`wslc list` 確認 3 個容器（mongo / redis / overleaf；啟用 Git-Bridge 時另見 git-bridge 容器）均已就緒。
 
@@ -285,7 +288,7 @@ dotnet run --project "Plain Craft Launcher 2"
 | `AyakaLauncher_Release_ARM64.exe` | ARM64 主程式，Framework-dependent 單一檔案，需求同上 |
 | `AyakaCollabLite_<版本>_x64.zip`（+ `.sha256`） | 輕量協作用戶端（≤ 50MB），異地隊友免完整啟動器加入協作，解壓即用 |
 
-> 📌 **執行環境說明**：`runtime.7z` 內含雙變體主映像檔（完整版約 3.5GB / 中文常用版約 1.7GB），均內建 Pandoc 3.x 與中文支援；完整版開箱即用，中文常用版缺巨集套件時經「巨集套件面板」線上補裝。
+> 📌 **執行環境說明**：`runtime.7z` 內含三變體主映像檔（完整版約 3.5GB / 中文常用版約 1.7GB / 高中版約 1.7GB），均內建 Pandoc 3.x 與中文支援；完整版開箱即用，中文常用版與高中版缺巨集套件時經「巨集套件面板」線上補裝。
 
 ### 主下載源（網盤）
 
@@ -314,7 +317,7 @@ GitHub Releases 仍為主程式的**主要下載管道**；下載不便時，可
 ### 部署步驟
 
 1. 將 `AyakaLauncher_Release_<平台>.exe` 與執行環境包 `runtime.7z` 放在同一目錄
-2. 在該目錄解壓執行環境包，得到 `runtime\images\`（內含 `sharelatex-server-pro`、`git-bridge`、`mongo-8.0`、`redis-7` 四個映像檔包）
+2. 在該目錄解壓執行環境包，得到 `runtime\images\`（含 `sharelatex-server-pro` / `-cn` / `-hs` 三變體主映像檔及 `git-bridge`、`mongo-8.0`、`redis-7` 映像檔包）
 3. 執行 exe，按「快速開始」完成首次部署
 
 ### 執行環境包的分發方式
@@ -354,13 +357,13 @@ pwsh -ExecutionPolicy Bypass -File release.ps1 -Configuration Release -Platform 
 
 > `runtime.zip` 與平台無關，ARM64 重跑僅重新打包覆蓋、內容不變；Release 不再附帶執行環境包，對外統一由網盤 `runtime.7z` 分發。
 
-打包前腳本會先檢查專案根目錄是否存在 `runtime\` 資料夾：若不存在，直接提示先從網盤下載 `runtime.7z`、解壓縮到專案根目錄後再執行腳本；若存在，則繼續校驗 `runtime\images\` 下的 `sharelatex-server-pro.tar.gz`、`git-bridge.tar.gz`、`mongo-8.0.tar.gz`、`redis-7.tar.gz` 四個必備映像檔是否齊備，缺少則報錯並提示補齊（可從網盤 `runtime.7z` 解壓還原）。隨後校驗映像檔清單 `images-manifest.json`（存在時）：清單宣告的每個映像檔包（含中文常用版變體）必須存在，且各自的 `.sha256` 伴生檔案與清單一致，防止產出殘缺或被竄改的執行環境包。
+打包前腳本會先檢查專案根目錄是否存在 `runtime\` 資料夾：若不存在，直接提示先從網盤下載 `runtime.7z`、解壓縮到專案根目錄後再執行腳本；若存在，則繼續校驗 `runtime\images\` 下的 `sharelatex-server-pro.tar.gz`、`git-bridge.tar.gz`、`mongo-8.0.tar.gz`、`redis-7.tar.gz` 四個必備映像檔是否齊備，缺少則報錯並提示補齊（可從網盤 `runtime.7z` 解壓還原）。隨後校驗映像檔清單 `images-manifest.json`（存在時）：清單宣告的每個映像檔包（含中文常用版 / 高中版變體）必須存在，且各自的 `.sha256` 伴生檔案與清單一致，防止產出殘缺或被竄改的執行環境包。
 
 | 產物 | 產生條件 | 說明 |
 |---|---|---|
 | `release\AyakaLauncher_<設定>_<平台>.exe` | 預設 | 主程式（x64 / ARM64 分別建置），命名與 Release 附件一致（不含版本號） |
-| `release\runtime.zip` | 預設 | 內嵌執行環境映像檔包（含雙變體主映像檔），約 6.3GB，僅供本機整合包使用，不再隨 Release 分發 |
-| `release\AyakaLauncher_<版本>_<設定>_<平台>.zip` | 加 `-WithBundle` | exe + runtime 整合包（含雙變體主映像檔），約 6.3GB，適合離線分發 |
+| `release\runtime.zip` | 預設 | 內嵌執行環境映像檔包（含三變體主映像檔），約 7.7GB，僅供本機整合包使用，不再隨 Release 分發 |
+| `release\AyakaLauncher_<版本>_<設定>_<平台>.zip` | 加 `-WithBundle` | exe + runtime 整合包（含三變體主映像檔），約 7.7GB，適合離線分發 |
 | `release\AyakaCollabLite_<版本>_x64.zip`（+ `.sha256`） | 預設校驗 / `-WithCollabLite` 時先建置 | 輕量協作用戶端安裝包（≤ 50MB）；已存在則校驗雜湊納入產物清單，缺少時警告提示建置 |
 | `dist\AyakaLauncher.exe` | `dist\` 存在時自動同步 | 本機日常執行目錄（runtime 以 junction 掛載）隨發布重新整理；啟動器正在執行時僅警告跳過 |
 

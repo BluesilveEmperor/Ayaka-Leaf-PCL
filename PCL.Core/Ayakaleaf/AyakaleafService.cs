@@ -81,6 +81,7 @@ public static class AyakaleafService
     public const string RedisImage = "redis:7";
     public const string OverleafImage = "sharelatex/sharelatex:server-pro";
     public const string OverleafImageCn = "sharelatex/sharelatex:server-pro-cn";
+    public const string OverleafImageHs = "sharelatex/sharelatex:server-pro-hs";
     public const string GitBridgeImage = "ghcr.io/ayaka-notes/overleaf-pro/git-bridge:latest";
 
     /// <summary>Overleaf 镜像变体定义（US3）。</summary>
@@ -99,6 +100,7 @@ public static class AyakaleafService
     {
         new OverleafImageVariant("full", "完整版", OverleafImage, "sharelatex-server-pro.tar.gz", "约 3.5GB"),
         new OverleafImageVariant("cn", "中文常用版（精简）", OverleafImageCn, "sharelatex-server-pro-cn.tar.gz", "约 1.7GB"),
+        new OverleafImageVariant("hs", "高中版（精简）", OverleafImageHs, "sharelatex-server-pro-hs.tar.gz", "约 1.7GB"),
     };
 
     /// <summary>当前选中的镜像变体（配置值未识别时回落完整版）。</summary>

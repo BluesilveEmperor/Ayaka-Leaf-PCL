@@ -1,8 +1,11 @@
 %======================================================================
-% 中学试卷模板（Ayaka Launcher 内置模板库）
+% 中学试卷模板（Ayaka Launcher 内置模板库）v1.1
 % 引擎：XeLaTeX；编译命令：latexmk -xelatex main.tex
 % 字体：Fandol（TeX Live 自带，无需安装系统字体）
-% 说明：按题型分区（选择 / 填空 / 解答），替换标题与题目即可使用。
+% 适配：完整版 / 中文常用版 / 高中版镜像均可编译（minImageVariant: full）
+% 说明：按题型分区（选择 / 填空 / 解答），左侧带密封线、卷首带阅卷评分表；
+%       替换标题与题目即可使用。密封线采用 tikz overlay 定位，latexmk
+%       会自动二次编译，输出 PDF 位置即为最终位置。
 %======================================================================
 \documentclass[zihao=-4,a4paper]{ctexart}
 
@@ -11,6 +14,7 @@
 \usepackage{enumitem}
 \usepackage{fancyhdr}
 \usepackage{lastpage}
+\usepackage{tikz}
 
 %---------- 页眉页脚 ----------
 \pagestyle{fancy}
@@ -27,6 +31,14 @@
 
 \begin{document}
 
+%---------- 密封线（左侧装订边，仅首页绘制） ----------
+\begin{tikzpicture}[remember picture, overlay]
+  \draw[dashed, gray!70]
+    ([xshift=1.05cm]current page.north west) -- ([xshift=1.05cm]current page.south west);
+  \node[rotate=90, text=gray] at ([xshift=1.05cm]current page.west)
+    {\zihao{-5}\;密\hspace{1.5em}封\hspace{1.5em}线\hspace{1.5em}内\hspace{1.5em}不\hspace{1.5em}得\hspace{1.5em}答\hspace{1.5em}题};
+\end{tikzpicture}
+
 %---------- 试卷头 ----------
 \thispagestyle{plain}
 \begin{center}
@@ -36,16 +48,25 @@
 \end{center}
 
 \vspace{0.4em}
+%---------- 考生信息 + 阅卷评分表 ----------
 \noindent
-\begin{tabular}{@{}p{0.31\textwidth}p{0.31\textwidth}p{0.31\textwidth}@{}}
-  班级：\underline{\hspace{2.4cm}} &
-  姓名：\underline{\hspace{2.4cm}} &
-  考号：\underline{\hspace{2.4cm}} \\
+\begin{tabular}{@{}p{0.58\textwidth}@{\hfill}p{0.34\textwidth}@{}}
+  班级：\underline{\hspace{2.2cm}}\qquad 姓名：\underline{\hspace{2.2cm}}\qquad 考号：\underline{\hspace{2.2cm}}
+  &
+  \centering
+  \renewcommand{\arraystretch}{1.45}%
+  \begin{tabular}{|c|c|c|c|c|}\hline
+    题号 & 一 & 二 & 三 & 总分\\\hline
+    得分 & & & & \\\hline
+  \end{tabular}
+  \tabularnewline
 \end{tabular}
 
 \vspace{0.3em}
 \noindent\rule{\textwidth}{0.4pt}
-\noindent{\small 考生注意：本试卷共三大题。请在答题卡指定位置作答，写在试卷上的答案无效。}
+% 默认：直接在试卷上作答（单元测验 / 作业卷）；使用答题卡时改用第二行
+\noindent{\small 考生注意：本试卷共三大题。请在密封线内指定区域作答，写在密封线外的答案无效。}
+%\noindent{\small 考生注意：本试卷共三大题。请在答题卡指定位置作答，写在试卷上的答案无效。}
 \noindent\rule{\textwidth}{0.4pt}
 
 %======================================================================

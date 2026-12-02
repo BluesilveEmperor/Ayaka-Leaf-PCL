@@ -25,7 +25,7 @@ This project is **fully decoupled from Minecraft**: it no longer contains any MC
 - **PDF reverse sync** — Click anywhere on the PDF and the editor jumps to the corresponding source line with a flashing highlight (reverse SyncTeX lookup); automatically falls back to the official double-click flow when cross-file lookup fails
 - **Error localization** — Compile error logs come with Chinese explanations (the official click-error-to-jump-to-source-line interaction is preserved); Word / Markdown import failures likewise show the reason in Chinese
 - **First-run environment guide** — An environment self-check page lists the status of the three runtime prerequisites — WSL / wslc / .NET — with one-click repair instructions for anything missing
-- **Image variants** — The Overleaf main image ships in two variants deployed on demand: the full variant (~3.5GB, curated macro package set) and the trimmed "Chinese-common" variant (~1.7GB, Chinese typesetting plus a retained set of common macro packages)
+- **Image variants** — The Overleaf main image ships in three variants deployed on demand: the full variant (~3.5GB, curated macro package set), the trimmed "Chinese-common" variant (~1.7GB, Chinese typesetting plus a retained set of common macro packages) and the trimmed "High-school" variant (~1.7GB, covering the nine high-school subjects plus the Technology electives)
 - **Macro package panel** — Search / install / uninstall TeX Live macro packages right on the page (online top-ups via tlmgr); when the trimmed image is missing a package, installing it online closes the loop
 - **Service status page** — Container status, resource usage and recent logs all visible on one page, with one-click service restart
 - **Server account management** — Lists every server account on the page: search / disable / re-enable / reset password / grant or revoke admin; collab accounts carry a "Collab" badge showing the peer's display name
@@ -33,7 +33,7 @@ This project is **fully decoupled from Minecraft**: it no longer contains any MC
 - **Local folder sync** — Two-way automatic sync between projects and local folders: saves from a local editor are pushed up automatically, workbench changes are pulled back automatically; when both sides change the same file, both versions are kept (conflict copies plus an explicit prompt) — never a silent overwrite
 - **Lightweight collab client** — AyakaCollabLite (≤ 50MB, install-free, zero runtime dependencies) lets remote peers join with just an invite code — no full launcher needed: automatic networking, automatic collab-account creation, one-click credential copy for a single browser sign-in
 - **Symbol palette extension** — The built-in symbol palette is expanded to the full LaTeX-Workshop symbol set: 10 Chinese categories, 760+ symbols (merged on top of Overleaf's native ones), searchable by name / keyword / Unicode. Applied automatically when the service starts, no manual steps needed
-- **Image management** — Bundled image tarballs (`runtime/images`, dual-variant main images plus a manifest) are loaded automatically during deployment according to the selected variant; repeated loads are idempotent
+- **Image management** — Bundled image tarballs (`runtime/images`, triple-variant main images plus a manifest) are loaded automatically during deployment according to the selected variant; repeated loads are idempotent
 - **Backup & restore** — Each data volume is just a vhd file; one-click snapshots and restores from the backup page
 - **LAN sharing (team collaboration)** — The service console shows a live "teammate access address" so peers on the same LAN can reach your Overleaf with just a browser, register accounts and co-edit in real time; the address refreshes automatically on network changes, and VPN / TUN virtual adapters (Mihomo / Clash, etc.) are excluded automatically. See the "Team Collaboration" chapter
 - **Remote collaboration** — EasyTier-based virtual networking: the host opens the local Overleaf service with a one-click invite code; remote peers enter the code to join the virtual network and get port forwards automatically, with automatic account provisioning and sign-in (zero input on the full launcher; rejoining with the same invite code reuses the same account) — no public IP or port mapping needed. See the "Remote Collaboration" chapter
@@ -193,7 +193,7 @@ Expose the local Ayakaleaf instance to local AI coding assistants (DevEco Code /
 ## 🚀 Quick Start
 
 1. Download the executable `AyakaLauncher_Release_x64.exe` (or `AyakaLauncher_Release_ARM64.exe` on ARM64 devices) from [Releases](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases); get the runtime archive `runtime.7z` from the "Primary download sources (cloud drives)" section below; a fallback download for the executable is listed under "Alternative download: launcher executable" below
-2. Put the exe and the runtime archive in the same folder and extract it there to get `runtime\images\` (~6.3GB, dual-variant main images included — see the "Embedded runtime" section below)
+2. Put the exe and the runtime archive in the same folder and extract it there to get `runtime\images\` (~7.7GB, triple-variant main images included — see the "Embedded runtime" section below)
 3. Install the [.NET 10 Desktop Runtime](https://get.dot.net/10) matching the executable's architecture
 4. Enable WSL: in an elevated PowerShell, run `wsl --install --no-distribution`, then run `wsl --update`
 5. Launch `AyakaLauncher_Release_<platform>.exe` → register a local user and sign in
@@ -218,6 +218,7 @@ runtime\
 └─ images\
    ├─ sharelatex-server-pro.tar.gz       # Full Overleaf image (~3.5GB, Pandoc 3.x + curated full macro package set built in)
    ├─ sharelatex-server-pro-cn.tar.gz    # Trimmed "Chinese-common" Overleaf image (~1.7GB, Chinese typesetting + retained common macro packages)
+   ├─ sharelatex-server-pro-hs.tar.gz    # Trimmed "High-school" Overleaf image (~1.7GB, retained macro package set for the nine high-school subjects + Technology electives)
    ├─ git-bridge.tar.gz                  # Git-Bridge / MCP service image (~387MB, required — Git operations and third-party sync depend on it)
    ├─ mongo-8.0.tar.gz                   # MongoDB 8.0 (~300MB)
    ├─ redis-7.tar.gz                     # Redis 7 (~42MB)
@@ -225,20 +226,21 @@ runtime\
    └─ *.sha256                           # SHA256 checksum files for each image tarball
 ```
 
-**Dual-variant main images**: the Overleaf main image comes in two variants — full / Chinese-common. Deployment loads the tarball for the selected variant (the unselected variant's tarball is skipped automatically; delete the one you don't use if disk space is tight):
+**Triple-variant main images**: the Overleaf main image comes in three variants — full / Chinese-common / High-school. Deployment loads the tarball for the selected variant (the unselected variant's tarball is skipped automatically; delete the one you don't use if disk space is tight):
 
 | Variant | Image tarball | Size | Best for |
 |---|---|---|---|
 | Full (default) | `sharelatex-server-pro.tar.gz` | ~3.5GB | Curated full macro package set out of the box, covering Chinese support and common journal / template packages |
 | Chinese-common (trimmed) | `sharelatex-server-pro-cn.tar.gz` | ~1.7GB | Trimmed for common Chinese typesetting scenarios; missing packages can be topped up online later via the macro package panel (tlmgr) — a closed loop |
+| High-school (trimmed) | `sharelatex-server-pro-hs.tar.gz` | ~1.7GB | Trimmed for the nine high-school subjects (Chinese / Math / English / Physics / Chemistry / Biology / Politics / History / Geography) and the Technology electives (IT / General Technology); missing packages can likewise be topped up online via the macro package panel |
 
-All tarballs together weigh about 6.3GB and are **not in the git repository** (already excluded by `.gitignore`); official distribution goes through the `runtime.7z` in the "Primary download sources (cloud drives)" section below (Releases no longer attach the runtime). To rebuild the images yourself, the repository ships three TeX Live layer Dockerfiles: `tools/runtime/texlive-packages/Dockerfile` (curated set, the default for the full variant), `tools/runtime/texlive-full/Dockerfile` (scheme-full, everything) and `tools/runtime/texlive-cn/Dockerfile` (Chinese-common trimmed), built in one go via `tools/runtime/build-images.ps1` / `build-images.py` (chaining the Pandoc layer → TeX Live layer → `wslc save` → SHA256 manifest). Pick any of these ways to get them:
+All tarballs together weigh about 7.7GB and are **not in the git repository** (already excluded by `.gitignore`); official distribution goes through the `runtime.7z` in the "Primary download sources (cloud drives)" section below (Releases no longer attach the runtime). To rebuild the images yourself, the repository ships four TeX Live layer Dockerfiles: `tools/runtime/texlive-packages/Dockerfile` (curated set, the default for the full variant), `tools/runtime/texlive-full/Dockerfile` (scheme-full, everything), `tools/runtime/texlive-cn/Dockerfile` (Chinese-common trimmed) and `tools/runtime/texlive-hs/Dockerfile` (High-school trimmed), built in one go via `tools/runtime/build-images.ps1` / `build-images.py` (chaining the Pandoc layer → TeX Live layer → `wslc save` → SHA256 manifest). Pick any of these ways to get them:
 
 | Method | Applies to | Notes |
 |---|---|---|
 | Cloud-drive primary source `runtime.7z` | All | Download from any share link in the "Primary download sources (cloud drives)" section below and extract next to the exe to get `runtime\images\` |
 | Self-service export via `wslc` | mongo / redis | Standard images: `wslc pull mongo:8.0`, then `wslc save -o runtime\images\mongo-8.0.tar.gz mongo:8.0` (same for redis) |
-| This repository's build scripts | Customized sharelatex dual-variant / git-bridge images | `pwsh tools\runtime\build-images.ps1` (curated set by default; `-Variant cn` for the trimmed Chinese variant; `-Variant full` for scheme-full) |
+| This repository's build scripts | Customized sharelatex triple-variant / git-bridge images | `pwsh tools\runtime\build-images.ps1` (curated set by default; `-Variant cn` for the trimmed Chinese variant; `-Variant hs` for the trimmed High-school variant; `-Variant full` for scheme-full) |
 
 **Where to put them**: whether from the extracted `runtime.7z` or an all-in-one bundle, everything goes next to the exe; for source development put them in the **repository root** `runtime\images\` (junction-mounted into the output directory after building — see the next section).
 
@@ -264,6 +266,7 @@ cd Ayaka-Leaf-PCL
 #    runtime\images\git-bridge.tar.gz
 #    runtime\images\mongo-8.0.tar.gz
 #    runtime\images\redis-7.tar.gz
+#    (optional variant tarballs: sharelatex-server-pro-cn.tar.gz / sharelatex-server-pro-hs.tar.gz)
 
 # 3. Build and run
 dotnet run --project "Plain Craft Launcher 2"
@@ -271,7 +274,7 @@ dotnet run --project "Plain Craft Launcher 2"
 
 You can also open the solution in Visual Studio / Rider / VS Code and press F5.
 
-**runtime junction mechanism**: the repository-root `runtime\` folder is where the image tarballs actually live. After each build, the `LinkAyakaleafRuntime` target in the csproj links the output directory `bin\<Configuration>\net10.0-windows\runtime` to it via a directory junction (`dotnet publish` output directories get the same treatment from `LinkAyakaleafRuntimeOnPublish`) — avoiding copying ~6.3GB on every build. The app reads `runtime\images` next to the exe at runtime, so changes to the repository-root `runtime\` take effect on the next launch.
+**runtime junction mechanism**: the repository-root `runtime\` folder is where the image tarballs actually live. After each build, the `LinkAyakaleafRuntime` target in the csproj links the output directory `bin\<Configuration>\net10.0-windows\runtime` to it via a directory junction (`dotnet publish` output directories get the same treatment from `LinkAyakaleafRuntimeOnPublish`) — avoiding copying ~7.7GB on every build. The app reads `runtime\images` next to the exe at runtime, so changes to the repository-root `runtime\` take effect on the next launch.
 
 **First run**: register a local user and sign in → in the service console click **Deploy** (loads the images and initializes the MongoDB replica set automatically) → **Start Services** → **Open Workbench**. Use `wslc images` to confirm the 4 images and `wslc list` to confirm the 3 containers (mongo / redis / overleaf; plus the git-bridge container when Git-Bridge is enabled) are all up.
 
@@ -285,7 +288,7 @@ The executable is published on [GitHub Releases](https://github.com/BluesilveEmp
 | `AyakaLauncher_Release_ARM64.exe` | ARM64 main executable, framework-dependent single file; same runtime requirement |
 | `AyakaCollabLite_<version>_x64.zip` (+ `.sha256`) | Lightweight collab client (≤ 50MB); lets remote peers join without the full launcher — unzip and run |
 
-> 📌 **Runtime note**: `runtime.7z` contains the dual-variant main images (full ~3.5GB / Chinese-common ~1.7GB), both with Pandoc 3.x and Chinese support built in; the full variant works out of the box, while the Chinese-common variant can top up missing macro packages online via the macro package panel.
+> 📌 **Runtime note**: `runtime.7z` contains the triple-variant main images (full ~3.5GB / Chinese-common ~1.7GB / High-school ~1.7GB), all with Pandoc 3.x and Chinese support built in; the full variant works out of the box, while the Chinese-common and High-school variants can top up missing macro packages online via the macro package panel.
 
 ### Primary download sources (cloud drives)
 
@@ -314,7 +317,7 @@ GitHub Releases remains the **primary channel** for the executable. If it is inc
 ### Deployment
 
 1. Put `AyakaLauncher_Release_<platform>.exe` and the runtime archive `runtime.7z` in the same folder
-2. Extract the archive there to get `runtime\images\` (containing the `sharelatex-server-pro`, `git-bridge`, `mongo-8.0` and `redis-7` image tarballs)
+2. Extract the archive there to get `runtime\images\` (containing the triple-variant `sharelatex-server-pro` / `-cn` / `-hs` main image tarballs plus `git-bridge`, `mongo-8.0` and `redis-7`)
 3. Run the exe and follow "Quick Start" to complete the first deployment
 
 ### How the runtime is distributed
@@ -354,13 +357,13 @@ pwsh -ExecutionPolicy Bypass -File release.ps1 -Configuration Release -Platform 
 
 > `runtime.zip` is platform-independent, so the ARM64 run only re-packs and overwrites it with identical content. Releases no longer ship the runtime; it is distributed as `runtime.7z` through the cloud-drive primary sources.
 
-Before packing, the script first checks that a `runtime\` folder exists at the repository root. If it is missing, it prompts you to download `runtime.7z` from a cloud drive first, extract it to the repository root and run the script again. If the folder exists, it verifies that the four required images — `sharelatex-server-pro.tar.gz`, `git-bridge.tar.gz`, `mongo-8.0.tar.gz` and `redis-7.tar.gz` — are all present under `runtime\images\`, aborting with an error and a hint to fill the gap if any is missing (restorable by extracting `runtime.7z` from a cloud drive). It then validates the image manifest `images-manifest.json` (when present): every tarball declared in the manifest (including the Chinese-common variant) must exist, and each companion `.sha256` file must match the manifest — preventing a truncated or tampered runtime archive from being produced.
+Before packing, the script first checks that a `runtime\` folder exists at the repository root. If it is missing, it prompts you to download `runtime.7z` from a cloud drive first, extract it to the repository root and run the script again. If the folder exists, it verifies that the four required images — `sharelatex-server-pro.tar.gz`, `git-bridge.tar.gz`, `mongo-8.0.tar.gz` and `redis-7.tar.gz` — are all present under `runtime\images\`, aborting with an error and a hint to fill the gap if any is missing (restorable by extracting `runtime.7z` from a cloud drive). It then validates the image manifest `images-manifest.json` (when present): every tarball declared in the manifest (including the Chinese-common and High-school variants) must exist, and each companion `.sha256` file must match the manifest — preventing a truncated or tampered runtime archive from being produced.
 
 | Artifact | Produced when | Description |
 |---|---|---|
 | `release\AyakaLauncher_<configuration>_<platform>.exe` | by default | The main executable (x64 / ARM64 built separately), named exactly like the Release attachment (no version number) |
-| `release\runtime.zip` | by default | Bundled runtime image archive (dual-variant main images included), about 6.3GB, for local bundles only — no longer published as a Release attachment |
-| `release\AyakaLauncher_<version>_<configuration>_<platform>.zip` | with `-WithBundle` | exe plus runtime all-in-one bundle (dual-variant main images included), about 6.3GB, for offline distribution |
+| `release\runtime.zip` | by default | Bundled runtime image archive (triple-variant main images included), about 7.7GB, for local bundles only — no longer published as a Release attachment |
+| `release\AyakaLauncher_<version>_<configuration>_<platform>.zip` | with `-WithBundle` | exe plus runtime all-in-one bundle (triple-variant main images included), about 7.7GB, for offline distribution |
 | `release\AyakaCollabLite_<version>_x64.zip` (+ `.sha256`) | hash-checked by default / built first with `-WithCollabLite` | Lightweight collab client package (≤ 50MB); if it already exists, its hash is verified and it is included in the artifact list; a warning prompts a build if it is missing |
 | `dist\AyakaLauncher.exe` | auto-synced when `dist\` exists | The day-to-day local run directory (runtime junction-mounted) gets refreshed on every release; skipped with a warning if the launcher is currently running |
 

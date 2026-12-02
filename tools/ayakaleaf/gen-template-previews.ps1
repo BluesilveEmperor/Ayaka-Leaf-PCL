@@ -154,12 +154,13 @@ function New-TemplatePreview([string]$templateDir, [hashtable]$meta) {
     Write-Host "已生成 $outPath"
 }
 
-# 四类模板的预览元数据（badge/title 仅用于绘图，不进 template.json）
+# 五个模板的预览元数据（badge/title 仅用于绘图，不进 template.json）
 $previewMeta = @(
-    @{ id = 'exam';    category = 'exam';    title = '期末考试试卷'; badge = '试卷' }
-    @{ id = 'thesis';  category = 'thesis';  title = '本科毕业论文'; badge = '毕设' }
-    @{ id = 'contest'; category = 'contest'; title = '竞赛报告';     badge = '竞赛' }
-    @{ id = 'journal'; category = 'journal'; title = '期刊论文';     badge = '期刊' }
+    @{ id = 'exam';        category = 'exam';    title = '期末考试试卷'; badge = '试卷' }
+    @{ id = 'answersheet'; category = 'exam';    title = '考试答题卡';   badge = '答题卡' }
+    @{ id = 'thesis';      category = 'thesis';  title = '本科毕业论文'; badge = '毕设' }
+    @{ id = 'contest';     category = 'contest'; title = '竞赛报告';     badge = '竞赛' }
+    @{ id = 'journal';     category = 'journal'; title = '期刊论文';     badge = '期刊' }
 )
 
 foreach ($meta in $previewMeta) {
