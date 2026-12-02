@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using PCL.Core.App;
 using PCL.Core.App.Configuration;
 using PCL.Core.App.Localization;
@@ -205,14 +206,14 @@ public partial class PageSetupAyakaleaf
         RefreshMcpStatus();
     }
 
-    private void BtnMcpTokenReset_OnClick(object sender, RoutedEventArgs e)
+    private void BtnMcpTokenReset_OnClick(object sender, MouseButtonEventArgs e)
     {
         TextMcpToken.Text = AgentMcpHost.ResetToken();
         RefreshMcpStatus();
         HintService.Hint(Lang.Text("Setup.Ayakaleaf.Mcp.TokenReset.Hint"), log: false);
     }
 
-    private async void BtnMcpRefreshProjects_OnClick(object sender, RoutedEventArgs e) =>
+    private async void BtnMcpRefreshProjects_OnClick(object sender, MouseButtonEventArgs e) =>
         await RefreshProjectsAsync(silent: false);
 
     /// <summary>刷新项目下拉框（服务未运行时清空并静默跳过）。</summary>
@@ -239,15 +240,15 @@ public partial class PageSetupAyakaleaf
         }
     }
 
-    private async void BtnMcpCopyClaude_OnClick(object sender, RoutedEventArgs e) =>
+    private async void BtnMcpCopyClaude_OnClick(object sender, MouseButtonEventArgs e) =>
         await CopyMcpConfigAsync((launcher, pat, projectId) =>
             AgentClientConfig.ClaudeCommands(launcher, pat, projectId));
 
-    private async void BtnMcpCopyDeveco_OnClick(object sender, RoutedEventArgs e) =>
+    private async void BtnMcpCopyDeveco_OnClick(object sender, MouseButtonEventArgs e) =>
         await CopyMcpConfigAsync((launcher, pat, projectId) =>
             AgentClientConfig.DevecoJson(launcher, pat, projectId));
 
-    private async void BtnMcpCopyGeneric_OnClick(object sender, RoutedEventArgs e) =>
+    private async void BtnMcpCopyGeneric_OnClick(object sender, MouseButtonEventArgs e) =>
         await CopyMcpConfigAsync((launcher, pat, projectId) =>
             AgentClientConfig.GenericJson(launcher, pat, projectId));
 
