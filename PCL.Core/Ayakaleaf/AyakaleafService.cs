@@ -1085,7 +1085,9 @@ public static class AyakaleafService
         var sb = new StringBuilder();
         var memoryMb = Config.Ayakaleaf.MemoryLimitMb;
         if (memoryMb > 0)
-            sb.Append($"--memory {memoryMb}m --memory-swap {memoryMb}m ");
+            // wslc run 不支持 --memory-swap（仅 docker 支持），只设置内存上限；
+            // 超限时容器内进程被 OOM 终止，仍能兜住单次异常编译拖垮整机的风险。
+            sb.Append($"--memory {memoryMb}m ");
         var cpuCores = Config.Ayakaleaf.CpuLimitCores;
         if (cpuCores > 0)
             sb.Append($"--cpus {cpuCores} ");
@@ -1170,7 +1172,7 @@ public static class AyakaleafService
         var languagePorts = GetEnabledLanguages().Select((_, i) => Config.Ayakaleaf.Port + i).ToList();
         // 资源限制一并进签名：改上限同样需要重建容器
         var resourceArgs = BuildResourceArgs();
-        var profile = $"{bindHost}:{string.Join(",", languagePorts)}|{siteUrl}|{secret}|{langMapping}|{fingerprint}|{Config.Ayakaleaf.MemoryLimitMb}|{Config.Ayakaleaf.CpuLimitCores}|logfix1";
+        var profile = $"{bindHost}:{string.Join(",", languagePorts)}|{siteUrl}|{secret}|{langMapping}|{fingerprint}|{Config.Ayakaleaf.MemoryLimitMb}|{Config.Ayakaleaf.CpuLimitCores}|logfix2";
 
         // 配置漂移（端口、局域网开关、本机 IP、邀请密钥、功能配置变化）→ 删除重建容器；数据卷不受影响
         if (Config.Ayakaleaf.ContainerProfile != profile && await ContainerExistsAsync(OverleafContainer))
@@ -1208,11 +1210,13 @@ public static class AyakaleafService
             // JSON 含引号，经 --env-file 传递以避开命令行转义问题。
             $"--env-file \"{WriteOverleafLanguageEnvFile(lanIp)}\" " +
             $"{resourceArgs}" +
-            EffectiveOverleafImage +
             // 精简变体（cn/hs）的 trim.sh 清空了 /var/log，nginx 启动需要
             // /var/log/nginx 目录（否则 open() access.log 失败、容器退出）。
             // 用 sh 包装兜底创建后执行镜像默认的 my_init；对完整版无副作用。
-            " --entrypoint /bin/sh -c \"mkdir -p /var/log/nginx; exec /sbin/my_init\"",
+            // --entrypoint 必须位于镜像名之前，镜像名后的参数才会传给容器命令。
+            "--entrypoint /bin/sh " +
+            EffectiveOverleafImage +
+            " -c \"mkdir -p /var/log/nginx; exec /sbin/my_init\"",
             progress);
         if (created) Config.Ayakaleaf.ContainerProfile = profile;
         await EnsureNginxPatchesAsync(progress);
