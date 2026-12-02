@@ -1141,6 +1141,10 @@ public static class AyakaleafService
             await WslcInterop.RunAsync($"rm \"{GitBridgeContainer}\"", 60000);
             var gb = await WslcInterop.RunAsync(
                 $"run -d --name {GitBridgeContainer} --network {NetworkName} " +
+                // 镜像默认 USER=node，命名卷属主为 root：以 root 进入官方
+                // /server-pro-start.sh（chown 数据目录后 setpriv 降权到 node），
+                // 否则 .wlgb 数据目录无法创建、容器启动即退出。
+                "--user 0 --entrypoint /server-pro-start.sh " +
                 $"-v {GitBridgeVolume}:/data/git-bridge " +
                 "-e GIT_BRIDGE_PORT=8000 " +
                 $"-e GIT_BRIDGE_API_BASE_URL=http://{OverleafContainer}:3000/api/v0 " +
@@ -1164,7 +1168,7 @@ public static class AyakaleafService
         var languagePorts = GetEnabledLanguages().Select((_, i) => Config.Ayakaleaf.Port + i).ToList();
         // 资源限制一并进签名：改上限同样需要重建容器
         var resourceArgs = BuildResourceArgs();
-        var profile = $"{bindHost}:{string.Join(",", languagePorts)}|{siteUrl}|{secret}|{langMapping}|{fingerprint}|{Config.Ayakaleaf.MemoryLimitMb}|{Config.Ayakaleaf.CpuLimitCores}";
+        var profile = $"{bindHost}:{string.Join(",", languagePorts)}|{siteUrl}|{secret}|{langMapping}|{fingerprint}|{Config.Ayakaleaf.MemoryLimitMb}|{Config.Ayakaleaf.CpuLimitCores}|logfix1";
 
         // 配置漂移（端口、局域网开关、本机 IP、邀请密钥、功能配置变化）→ 删除重建容器；数据卷不受影响
         if (Config.Ayakaleaf.ContainerProfile != profile && await ContainerExistsAsync(OverleafContainer))
@@ -1202,7 +1206,11 @@ public static class AyakaleafService
             // JSON 含引号，经 --env-file 传递以避开命令行转义问题。
             $"--env-file \"{WriteOverleafLanguageEnvFile(lanIp)}\" " +
             $"{resourceArgs}" +
-            EffectiveOverleafImage,
+            EffectiveOverleafImage +
+            // 精简变体（cn/hs）的 trim.sh 清空了 /var/log，nginx 启动需要
+            // /var/log/nginx 目录（否则 open() access.log 失败、容器退出）。
+            // 用 sh 包装兜底创建后执行镜像默认的 my_init；对完整版无副作用。
+            " --entrypoint /bin/sh -c \"mkdir -p /var/log/nginx; exec /sbin/my_init\"",
             progress);
         if (created) Config.Ayakaleaf.ContainerProfile = profile;
         await EnsureNginxPatchesAsync(progress);

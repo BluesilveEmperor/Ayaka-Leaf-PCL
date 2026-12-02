@@ -107,6 +107,9 @@ echo "[trim] installed now: $(tlmgr list --only-installed 2>/dev/null | wc -l)"
 # ---------------------------------------------------------------------------
 # STEP 5 镜像级清理：apt 缓存/日志/临时文件（spec：移除冗余文档与源码）
 # ---------------------------------------------------------------------------
-rm -rf /var/lib/apt/lists/* /var/cache/apt/* /var/log/* /tmp/* /var/tmp/* 2>/dev/null || true
+# 保留 /var/log/nginx 目录：nginx 启动需要该目录（删除后容器会因 access.log 无法创建而退出）
+rm -rf /var/lib/apt/lists/* /var/cache/apt/* /tmp/* /var/tmp/* 2>/dev/null || true
+find /var/log -mindepth 1 -maxdepth 1 ! -name nginx -exec rm -rf {} + 2>/dev/null || true
+mkdir -p /var/log/nginx
 find "/usr/local/texlive/$YEAR" -name '*.log' -type f -delete 2>/dev/null || true
 echo "[trim] apt/log cleanup done"
