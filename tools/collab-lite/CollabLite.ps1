@@ -907,98 +907,185 @@ function Update-StateMachine {
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
+# ---- 统一视觉：与启动器一致的扁平卡片风格 ----
+$script:UiAccent = [System.Drawing.Color]::FromArgb(15, 157, 107)        # 主色（PCL 绿）
+$script:UiAccentHover = [System.Drawing.Color]::FromArgb(12, 138, 94)
+$script:UiSecondary = [System.Drawing.Color]::FromArgb(238, 240, 242)    # 次级按钮
+$script:UiSecondaryHover = [System.Drawing.Color]::FromArgb(227, 230, 233)
+$script:UiDisabledBg = [System.Drawing.Color]::FromArgb(243, 244, 246)
+$script:UiBorder = [System.Drawing.Color]::FromArgb(229, 231, 235)
+$script:UiText = [System.Drawing.Color]::FromArgb(31, 35, 41)
+$script:UiMuted = [System.Drawing.Color]::FromArgb(107, 114, 128)
+$script:UiFieldBg = [System.Drawing.Color]::FromArgb(250, 251, 252)
+$script:UiFormBg = [System.Drawing.Color]::FromArgb(245, 246, 247)
+
+function New-UiCard([int]$X, [int]$Y, [int]$W, [int]$H, [string]$Title) {
+    $card = New-Object System.Windows.Forms.Panel
+    $card.Bounds = New-Object System.Drawing.Rectangle($X, $Y, $W, $H)
+    $card.BackColor = [System.Drawing.Color]::White
+    $card.Add_Paint({
+            param($s, $e)
+            $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(229, 231, 235), 1)
+            $e.Graphics.DrawRectangle($pen, 0, 0, $s.Width - 1, $s.Height - 1)
+            $pen.Dispose()
+        })
+    if ($Title) {
+        $t = New-Object System.Windows.Forms.Label
+        $t.Text = $Title
+        $t.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 10.5, [System.Drawing.FontStyle]::Bold)
+        $t.ForeColor = [System.Drawing.Color]::FromArgb(31, 35, 41)
+        $t.BackColor = [System.Drawing.Color]::Transparent
+        $t.Bounds = New-Object System.Drawing.Rectangle(16, 12, ($W - 32), 22)
+        [void]$card.Controls.Add($t)
+    }
+    return $card
+}
+
+function New-UiButton([string]$Text, [int]$X, [int]$Y, [int]$W, [int]$H, [bool]$Primary) {
+    $b = New-Object System.Windows.Forms.Button
+    $b.Text = $Text
+    $b.Bounds = New-Object System.Drawing.Rectangle($X, $Y, $W, $H)
+    $b.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+    $b.FlatAppearance.BorderSize = 0
+    $b.UseVisualStyleBackColor = $false
+    $b.Cursor = [System.Windows.Forms.Cursors]::Hand
+    $b.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9.5)
+    if ($Primary) {
+        $normal = [System.Drawing.Color]::FromArgb(15, 157, 107)
+        $hover = [System.Drawing.Color]::FromArgb(12, 138, 94)
+        $b.ForeColor = [System.Drawing.Color]::White
+    }
+    else {
+        $normal = [System.Drawing.Color]::FromArgb(238, 240, 242)
+        $hover = [System.Drawing.Color]::FromArgb(227, 230, 233)
+        $b.ForeColor = [System.Drawing.Color]::FromArgb(31, 35, 41)
+    }
+    $b.BackColor = $normal
+    $b.Tag = @{ Normal = $normal; Hover = $hover; Primary = $Primary }
+    $b.Add_MouseEnter({ param($s, $e) if ($s.Enabled) { $s.BackColor = $s.Tag.Hover } })
+    $b.Add_MouseLeave({ param($s, $e) $s.BackColor = $s.Tag.Normal })
+    $b.Add_EnabledChanged({
+            param($s, $e)
+            if ($s.Enabled) {
+                $s.BackColor = $s.Tag.Normal
+                $s.ForeColor = if ($s.Tag.Primary) { [System.Drawing.Color]::White } else { [System.Drawing.Color]::FromArgb(31, 35, 41) }
+            }
+            else {
+                $s.BackColor = [System.Drawing.Color]::FromArgb(243, 244, 246)
+                $s.ForeColor = [System.Drawing.Color]::FromArgb(156, 163, 175)
+            }
+        })
+    return $b
+}
+
+function New-UiInput([int]$X, [int]$Y, [int]$W, [int]$H, [string]$FontName, [double]$FontSize) {
+    $panel = New-Object System.Windows.Forms.Panel
+    $panel.Bounds = New-Object System.Drawing.Rectangle($X, $Y, $W, $H)
+    $panel.BackColor = [System.Drawing.Color]::White
+    $panel.Add_Paint({
+            param($s, $e)
+            $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(209, 213, 219), 1)
+            $e.Graphics.DrawRectangle($pen, 0, 0, $s.Width - 1, $s.Height - 1)
+            $pen.Dispose()
+        })
+    $tb = New-Object System.Windows.Forms.TextBox
+    $tb.BorderStyle = [System.Windows.Forms.BorderStyle]::None
+    $tb.Font = New-Object System.Drawing.Font($FontName, $FontSize)
+    $tb.BackColor = [System.Drawing.Color]::White
+    $tb.Bounds = New-Object System.Drawing.Rectangle(8, 6, ($W - 16), 20)
+    [void]$panel.Controls.Add($tb)
+    $panel.Tag = @{ TextBox = $tb }
+    return $panel
+}
+
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'Ayaka 协作轻量端 v' + $script:Version
-$form.ClientSize = New-Object System.Drawing.Size(580, 500)
+$form.ClientSize = New-Object System.Drawing.Size(640, 740)
 $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedSingle
 $form.MaximizeBox = $false
 $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
+$form.BackColor = $script:UiFormBg
 $form.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9.0)
 
 # ---- 加入协作（邀请码 + 显示名） ----
-$grpJoin = New-Object System.Windows.Forms.GroupBox
-$grpJoin.Text = '加入协作'
-$grpJoin.Bounds = New-Object System.Drawing.Rectangle(12, 8, 556, 92)
-[void]$form.Controls.Add($grpJoin)
+$cardJoin = New-UiCard 12 12 616 150 '加入协作'
+[void]$form.Controls.Add($cardJoin)
 
 $labCodeTag = New-Object System.Windows.Forms.Label
 $labCodeTag.Text = '邀请码'
-$labCodeTag.Bounds = New-Object System.Drawing.Rectangle(17, 12, 190, 14)
-$labCodeTag.ForeColor = [System.Drawing.Color]::Gray
-[void]$grpJoin.Controls.Add($labCodeTag)
+$labCodeTag.Bounds = New-Object System.Drawing.Rectangle(16, 42, 200, 16)
+$labCodeTag.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 8.5)
+$labCodeTag.ForeColor = $script:UiMuted
+[void]$cardJoin.Controls.Add($labCodeTag)
 
-$script:TxtCode = New-Object System.Windows.Forms.TextBox
-$script:TxtCode.Bounds = New-Object System.Drawing.Rectangle(15, 28, 185, 24)
-$script:TxtCode.Font = New-Object System.Drawing.Font('Consolas', 10.0)
-[void]$grpJoin.Controls.Add($script:TxtCode)
+$wrapCode = New-UiInput 16 62 250 30 'Consolas' 10.0
+$script:TxtCode = $wrapCode.Tag.TextBox
+[void]$cardJoin.Controls.Add($wrapCode)
 
-$btnPaste = New-Object System.Windows.Forms.Button
-$btnPaste.Text = '粘贴'
-$btnPaste.Bounds = New-Object System.Drawing.Rectangle(210, 27, 54, 25)
+$btnPaste = New-UiButton '粘贴' 274 62 60 30 $false
 [void]$btnPaste.Add_Click({
         try {
             $text = [System.Windows.Forms.Clipboard]::GetText()
             if ($text) { $script:TxtCode.Text = $text.Trim() }
         } catch { }
     })
-[void]$grpJoin.Controls.Add($btnPaste)
+[void]$cardJoin.Controls.Add($btnPaste)
 
 $labNameTag = New-Object System.Windows.Forms.Label
 $labNameTag.Text = '显示名（自动创建协作账号，可留空）'
-$labNameTag.Bounds = New-Object System.Drawing.Rectangle(277, 12, 250, 14)
-$labNameTag.ForeColor = [System.Drawing.Color]::Gray
-[void]$grpJoin.Controls.Add($labNameTag)
+$labNameTag.Bounds = New-Object System.Drawing.Rectangle(346, 42, 254, 16)
+$labNameTag.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 8.5)
+$labNameTag.ForeColor = $script:UiMuted
+[void]$cardJoin.Controls.Add($labNameTag)
 
-$script:TxtName = New-Object System.Windows.Forms.TextBox
-$script:TxtName.Bounds = New-Object System.Drawing.Rectangle(275, 28, 160, 24)
-[void]$grpJoin.Controls.Add($script:TxtName)
+$wrapName = New-UiInput 346 62 130 30 'Microsoft YaHei UI' 9.5
+$script:TxtName = $wrapName.Tag.TextBox
+[void]$cardJoin.Controls.Add($wrapName)
 
-$script:BtnJoin = New-Object System.Windows.Forms.Button
-$script:BtnJoin.Text = '加入协作'
-$script:BtnJoin.Bounds = New-Object System.Drawing.Rectangle(445, 27, 85, 25)
+$script:BtnJoin = New-UiButton '加入协作' 484 62 116 30 $true
 [void]$script:BtnJoin.Add_Click({ OnJoinClick })
-[void]$grpJoin.Controls.Add($script:BtnJoin)
+[void]$cardJoin.Controls.Add($script:BtnJoin)
 
 $labCodeHint = New-Object System.Windows.Forms.Label
 $labCodeHint.Text = '仅凭邀请码即可加入，等同密钥请勿公开；显示名用于自动创建协作账号（留空默认 guest）。'
-$labCodeHint.Bounds = New-Object System.Drawing.Rectangle(15, 62, 526, 20)
-$labCodeHint.ForeColor = [System.Drawing.Color]::Gray
-[void]$grpJoin.Controls.Add($labCodeHint)
+$labCodeHint.Bounds = New-Object System.Drawing.Rectangle(16, 106, 584, 36)
+$labCodeHint.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 8.5)
+$labCodeHint.ForeColor = $script:UiMuted
+[void]$cardJoin.Controls.Add($labCodeHint)
 
 # ---- 状态 ----
-$grpStatus = New-Object System.Windows.Forms.GroupBox
-$grpStatus.Text = '状态'
-$grpStatus.Bounds = New-Object System.Drawing.Rectangle(12, 106, 556, 160)
-[void]$form.Controls.Add($grpStatus)
+$cardStatus = New-UiCard 12 172 616 200 '状态'
+[void]$form.Controls.Add($cardStatus)
 
 $script:LabStatus = New-Object System.Windows.Forms.Label
 $script:LabStatus.Text = '未加入协作。请粘贴房主分享的邀请码后点击「加入协作」。'
-$script:LabStatus.Bounds = New-Object System.Drawing.Rectangle(15, 24, 526, 40)
+$script:LabStatus.Bounds = New-Object System.Drawing.Rectangle(16, 42, 584, 40)
+$script:LabStatus.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9.5)
 $script:LabStatus.TextAlign = [System.Drawing.ContentAlignment]::TopLeft
-[void]$grpStatus.Controls.Add($script:LabStatus)
+[void]$cardStatus.Controls.Add($script:LabStatus)
 
 $script:LabNetwork = New-Object System.Windows.Forms.Label
 $script:LabNetwork.Text = ''
-$script:LabNetwork.Bounds = New-Object System.Drawing.Rectangle(15, 64, 526, 20)
-$script:LabNetwork.ForeColor = [System.Drawing.Color]::DimGray
-[void]$grpStatus.Controls.Add($script:LabNetwork)
+$script:LabNetwork.Bounds = New-Object System.Drawing.Rectangle(16, 86, 584, 18)
+$script:LabNetwork.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 8.5)
+$script:LabNetwork.ForeColor = $script:UiMuted
+[void]$cardStatus.Controls.Add($script:LabNetwork)
 
 $script:LabAddress = New-Object System.Windows.Forms.Label
 $script:LabAddress.Text = ''
-$script:LabAddress.Bounds = New-Object System.Drawing.Rectangle(15, 86, 526, 22)
+$script:LabAddress.Bounds = New-Object System.Drawing.Rectangle(16, 108, 584, 24)
 $script:LabAddress.Font = New-Object System.Drawing.Font('Consolas', 11.0, [System.Drawing.FontStyle]::Bold)
-$script:LabAddress.ForeColor = [System.Drawing.Color]::RoyalBlue
-[void]$grpStatus.Controls.Add($script:LabAddress)
+$script:LabAddress.ForeColor = [System.Drawing.Color]::FromArgb(37, 99, 235)
+[void]$cardStatus.Controls.Add($script:LabAddress)
 
 $script:LabLanguages = New-Object System.Windows.Forms.Label
 $script:LabLanguages.Text = ''
-$script:LabLanguages.Bounds = New-Object System.Drawing.Rectangle(15, 110, 526, 18)
-$script:LabLanguages.ForeColor = [System.Drawing.Color]::Gray
-[void]$grpStatus.Controls.Add($script:LabLanguages)
+$script:LabLanguages.Bounds = New-Object System.Drawing.Rectangle(16, 136, 584, 18)
+$script:LabLanguages.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 8.5)
+$script:LabLanguages.ForeColor = $script:UiMuted
+[void]$cardStatus.Controls.Add($script:LabLanguages)
 
-$script:BtnOpen = New-Object System.Windows.Forms.Button
-$script:BtnOpen.Text = '打开协作页面'
-$script:BtnOpen.Bounds = New-Object System.Drawing.Rectangle(15, 132, 110, 26)
+$script:BtnOpen = New-UiButton '打开协作页面' 16 158 132 32 $true
 $script:BtnOpen.Enabled = $false
 [void]$script:BtnOpen.Add_Click({
         if ($script:Forwards.Count -eq 0) { return }
@@ -1010,35 +1097,34 @@ $script:BtnOpen.Enabled = $false
             Write-Log ('打开浏览器失败：' + $_.Exception.Message)
         }
     })
-[void]$grpStatus.Controls.Add($script:BtnOpen)
+[void]$cardStatus.Controls.Add($script:BtnOpen)
 
 # ---- 协作账号（自动配对结果展示：邮箱/密码 + 复制 + 重试配对） ----
-$grpPair = New-Object System.Windows.Forms.GroupBox
-$grpPair.Text = '协作账号'
-$grpPair.Bounds = New-Object System.Drawing.Rectangle(12, 272, 556, 96)
-[void]$form.Controls.Add($grpPair)
+$cardPair = New-UiCard 12 382 616 140 '协作账号'
+[void]$form.Controls.Add($cardPair)
 
 $script:LabPairInfo = New-Object System.Windows.Forms.Label
 $script:LabPairInfo.Text = ''
-$script:LabPairInfo.Bounds = New-Object System.Drawing.Rectangle(15, 22, 526, 18)
-$script:LabPairInfo.ForeColor = [System.Drawing.SystemColors]::ControlText
+$script:LabPairInfo.Bounds = New-Object System.Drawing.Rectangle(16, 40, 470, 18)
+$script:LabPairInfo.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9.0)
+$script:LabPairInfo.ForeColor = $script:UiText
 $script:LabPairInfo.Visible = $false
-[void]$grpPair.Controls.Add($script:LabPairInfo)
+[void]$cardPair.Controls.Add($script:LabPairInfo)
 
 $labEmailTag = New-Object System.Windows.Forms.Label
 $labEmailTag.Text = '邮箱：'
-$labEmailTag.Bounds = New-Object System.Drawing.Rectangle(15, 49, 45, 18)
-[void]$grpPair.Controls.Add($labEmailTag)
+$labEmailTag.Bounds = New-Object System.Drawing.Rectangle(16, 68, 44, 18)
+$labEmailTag.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9.0)
+$labEmailTag.ForeColor = $script:UiText
+[void]$cardPair.Controls.Add($labEmailTag)
 
 $script:LabPairEmail = New-Object System.Windows.Forms.Label
 $script:LabPairEmail.Text = ''
-$script:LabPairEmail.Bounds = New-Object System.Drawing.Rectangle(60, 49, 316, 18)
+$script:LabPairEmail.Bounds = New-Object System.Drawing.Rectangle(64, 66, 330, 20)
 $script:LabPairEmail.Font = New-Object System.Drawing.Font('Consolas', 9.5, [System.Drawing.FontStyle]::Bold)
-[void]$grpPair.Controls.Add($script:LabPairEmail)
+[void]$cardPair.Controls.Add($script:LabPairEmail)
 
-$btnCopyEmail = New-Object System.Windows.Forms.Button
-$btnCopyEmail.Text = '复制'
-$btnCopyEmail.Bounds = New-Object System.Drawing.Rectangle(385, 46, 74, 25)
+$btnCopyEmail = New-UiButton '复制' 410 64 74 28 $false
 [void]$btnCopyEmail.Add_Click({
         try {
             $text = $script:LabPairEmail.Text
@@ -1048,22 +1134,22 @@ $btnCopyEmail.Bounds = New-Object System.Drawing.Rectangle(385, 46, 74, 25)
             }
         } catch { Write-Log ('复制邮箱失败：' + $_.Exception.Message) }
     })
-[void]$grpPair.Controls.Add($btnCopyEmail)
+[void]$cardPair.Controls.Add($btnCopyEmail)
 
 $labPwdTag = New-Object System.Windows.Forms.Label
 $labPwdTag.Text = '密码：'
-$labPwdTag.Bounds = New-Object System.Drawing.Rectangle(15, 75, 45, 18)
-[void]$grpPair.Controls.Add($labPwdTag)
+$labPwdTag.Bounds = New-Object System.Drawing.Rectangle(16, 102, 44, 18)
+$labPwdTag.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9.0)
+$labPwdTag.ForeColor = $script:UiText
+[void]$cardPair.Controls.Add($labPwdTag)
 
 $script:LabPairPassword = New-Object System.Windows.Forms.Label
 $script:LabPairPassword.Text = ''
-$script:LabPairPassword.Bounds = New-Object System.Drawing.Rectangle(60, 75, 316, 18)
+$script:LabPairPassword.Bounds = New-Object System.Drawing.Rectangle(64, 100, 330, 20)
 $script:LabPairPassword.Font = New-Object System.Drawing.Font('Consolas', 9.5, [System.Drawing.FontStyle]::Bold)
-[void]$grpPair.Controls.Add($script:LabPairPassword)
+[void]$cardPair.Controls.Add($script:LabPairPassword)
 
-$btnCopyPassword = New-Object System.Windows.Forms.Button
-$btnCopyPassword.Text = '复制'
-$btnCopyPassword.Bounds = New-Object System.Drawing.Rectangle(385, 72, 74, 25)
+$btnCopyPassword = New-UiButton '复制' 410 98 74 28 $false
 [void]$btnCopyPassword.Add_Click({
         try {
             $text = $script:LabPairPassword.Text
@@ -1073,11 +1159,9 @@ $btnCopyPassword.Bounds = New-Object System.Drawing.Rectangle(385, 72, 74, 25)
             }
         } catch { Write-Log ('复制密码失败：' + $_.Exception.Message) }
     })
-[void]$grpPair.Controls.Add($btnCopyPassword)
+[void]$cardPair.Controls.Add($btnCopyPassword)
 
-$script:BtnRetryPair = New-Object System.Windows.Forms.Button
-$script:BtnRetryPair.Text = '重试配对'
-$script:BtnRetryPair.Bounds = New-Object System.Drawing.Rectangle(466, 59, 74, 25)
+$script:BtnRetryPair = New-UiButton '重试配对' 496 36 104 28 $false
 $script:BtnRetryPair.Visible = $false
 [void]$script:BtnRetryPair.Add_Click({
         if ($script:State -ne 'Ready') { return }
@@ -1093,22 +1177,32 @@ $script:BtnRetryPair.Visible = $false
         $script:LabStatus.ForeColor = [System.Drawing.SystemColors]::ControlText
         Write-Log '重试协作账号配对'
     })
-[void]$grpPair.Controls.Add($script:BtnRetryPair)
+[void]$cardPair.Controls.Add($script:BtnRetryPair)
 
 # ---- 日志 ----
-$grpLog = New-Object System.Windows.Forms.GroupBox
-$grpLog.Text = '日志'
-$grpLog.Bounds = New-Object System.Drawing.Rectangle(12, 374, 556, 116)
-[void]$form.Controls.Add($grpLog)
+$cardLog = New-UiCard 12 532 616 196 '日志'
+[void]$form.Controls.Add($cardLog)
+
+$logWrap = New-Object System.Windows.Forms.Panel
+$logWrap.Bounds = New-Object System.Drawing.Rectangle(16, 38, 584, 146)
+$logWrap.BackColor = [System.Drawing.Color]::White
+$logWrap.Add_Paint({
+        param($s, $e)
+        $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(209, 213, 219), 1)
+        $e.Graphics.DrawRectangle($pen, 0, 0, $s.Width - 1, $s.Height - 1)
+        $pen.Dispose()
+    })
+[void]$cardLog.Controls.Add($logWrap)
 
 $script:TxtLog = New-Object System.Windows.Forms.TextBox
 $script:TxtLog.Multiline = $true
 $script:TxtLog.ReadOnly = $true
 $script:TxtLog.ScrollBars = [System.Windows.Forms.ScrollBars]::Vertical
-$script:TxtLog.Bounds = New-Object System.Drawing.Rectangle(15, 22, 526, 88)
+$script:TxtLog.BorderStyle = [System.Windows.Forms.BorderStyle]::None
+$script:TxtLog.Bounds = New-Object System.Drawing.Rectangle(8, 8, 568, 130)
 $script:TxtLog.Font = New-Object System.Drawing.Font('Consolas', 8.5)
-$script:TxtLog.BackColor = [System.Drawing.SystemColors]::Window
-[void]$grpLog.Controls.Add($script:TxtLog)
+$script:TxtLog.BackColor = [System.Drawing.Color]::FromArgb(250, 251, 252)
+[void]$logWrap.Controls.Add($script:TxtLog)
 
 # ---- 加入/断开 ----
 function OnJoinClick {

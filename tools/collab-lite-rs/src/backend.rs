@@ -1,0 +1,1404 @@
+//! 协作轻量端后台：邀请码解析、EasyTier 进程管理、RPC 轮询、端口转发、
+//! 语言探测与自动配对。与 PowerShell 版逐行对齐。
+
+use crate::dpapi;
+use crate::model::{Cmd, Kind, Model, Phase, Shared};
+use base64::Engine as _;
+use chrono::Local;
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::fs;
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+use wait_timeout::ChildExt;
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+const ALPHABET: &str = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+const HOST_PREFIX: &str = "ayaka-host-";
+const GUEST_PREFIX: &str = "ayaka-guest-";
+const COLLAB_DOMAIN: &str = "collab.ayaka.local";
+const PASSWORD_CHARS: &str = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+const BUILT_IN_NODES: [&str; 5] = [
+    "tcp://225284.xyz:11010",
+    "tcp://easytier.weiai.org.cn:11010",
+    "udp://et.basd1.de:11010",
+    "wss://et.chinokou.cn",
+    "https://et-public.lctn.top",
+];
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+// ==================== 对外句柄 ====================
+
+pub struct Backend {
+    shared: Shared,
+    tx: Option<Sender<Cmd>>,
+    handle: Option<thread::JoinHandle<()>>,
+}
+
+impl Backend {
+    pub fn start(base_dir: PathBuf) -> Self {
+        let shared: Shared = Arc::new(Mutex::new(Model::default()));
+        let (tx, rx) = mpsc::channel();
+        let shared2 = shared.clone();
+        let handle = thread::spawn(move || BackendThread::new(base_dir, shared2, rx).run());
+        Self {
+            shared,
+            tx: Some(tx),
+            handle: Some(handle),
+        }
+    }
+
+    pub fn shared(&self) -> Shared {
+        self.shared.clone()
+    }
+
+    pub fn send(&self, cmd: Cmd) {
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(cmd);
+        }
+    }
+
+    pub fn stop(&mut self) {
+        // 丢弃发送端 → 后台线程 try_recv 收到 Disconnected 后清理并退出
+        self.tx.take();
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+impl Drop for Backend {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+// ==================== 后台线程 ====================
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PairStage {
+    None,
+    Prepare,
+    Csrf,
+    Register,
+    Login,
+}
+
+struct CliResult {
+    ok: bool,
+    output: String,
+    error: String,
+}
+
+struct Peer {
+    hostname: String,
+    ipv4: String,
+    cost: String,
+    lat_ms: Option<f64>,
+}
+
+struct BackendThread {
+    base_dir: PathBuf,
+    core_exe: PathBuf,
+    cli_exe: PathBuf,
+    shared: Shared,
+    rx: Receiver<Cmd>,
+
+    core: Option<Child>,
+    rpc_port: u16,
+    config_path: Option<PathBuf>,
+
+    invite: String,
+    display_name: String,
+    host_ipv4: String,
+    host_hostname: String,
+    main_port: u16,
+    port_count: u16,
+    forwards: Vec<(u16, u16)>,
+    languages: Vec<(String, u16)>,
+
+    phase: Phase,
+    tick: u32,
+    find_attempts: u32,
+    forward_index: usize,
+    forward_retry: u32,
+    probe_index: usize,
+    host_miss: u32,
+
+    pair_stage: PairStage,
+    pair_wait_ticks: u32,
+    csrf_attempts: u32,
+    csrf: String,
+    email: String,
+    password: String,
+    need_register: bool,
+
+    http: Http,
+}
+
+impl BackendThread {
+    fn new(base_dir: PathBuf, shared: Shared, rx: Receiver<Cmd>) -> Self {
+        let core_exe = base_dir.join("easytier").join("easytier-core.exe");
+        let cli_exe = base_dir.join("easytier").join("easytier-cli.exe");
+        Self {
+            base_dir,
+            core_exe,
+            cli_exe,
+            shared,
+            rx,
+            core: None,
+            rpc_port: 0,
+            config_path: None,
+            invite: String::new(),
+            display_name: String::new(),
+            host_ipv4: String::new(),
+            host_hostname: String::new(),
+            main_port: 0,
+            port_count: 0,
+            forwards: Vec::new(),
+            languages: Vec::new(),
+            phase: Phase::Idle,
+            tick: 0,
+            find_attempts: 0,
+            forward_index: 0,
+            forward_retry: 0,
+            probe_index: 0,
+            host_miss: 0,
+            pair_stage: PairStage::None,
+            pair_wait_ticks: 0,
+            csrf_attempts: 0,
+            csrf: String::new(),
+            email: String::new(),
+            password: String::new(),
+            need_register: false,
+            http: Http::new(),
+        }
+    }
+
+    fn run(mut self) {
+        self.log(format!(
+            "Ayaka 协作轻量端 v{} 已启动",
+            env!("CARGO_PKG_VERSION")
+        ));
+        if self.core_exe.exists() {
+            self.log("网络组件就绪");
+        } else {
+            self.log("警告：未找到网络组件 easytier\\easytier-core.exe，请确认轻量端目录完整");
+        }
+
+        let mut loop_ticks = 0u32;
+        loop {
+            match self.rx.try_recv() {
+                Ok(cmd) => self.handle(cmd),
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => break,
+            }
+            thread::sleep(Duration::from_millis(100));
+            loop_ticks += 1;
+            if loop_ticks % 5 == 0 {
+                self.step();
+            }
+        }
+        self.stop_network(true);
+        self.reset_pair_state();
+    }
+
+    // ---------- 模型更新 ----------
+
+    fn update<F: FnOnce(&mut Model)>(&self, f: F) {
+        if let Ok(mut model) = self.shared.lock() {
+            f(&mut model);
+        }
+    }
+
+    fn log(&self, text: impl Into<String>) {
+        let line = format!("[{}] {}", Local::now().format("%H:%M:%S"), text.into());
+        self.update(|m| {
+            m.logs.push(line);
+            if m.logs.len() > 500 {
+                m.logs.remove(0);
+            }
+        });
+    }
+
+    fn set_phase(&mut self, phase: Phase) {
+        self.phase = phase;
+        self.update(|m| m.phase = phase);
+    }
+
+    fn set_status(&self, text: impl Into<String>, kind: Kind) {
+        let text = text.into();
+        self.update(|m| {
+            m.status = text;
+            m.status_kind = kind;
+        });
+    }
+
+    // ---------- 命令 ----------
+
+    fn handle(&mut self, cmd: Cmd) {
+        match cmd {
+            Cmd::Join { code, name } => self.join(code, name),
+            Cmd::Disconnect => self.reset_to_idle(),
+            Cmd::RetryPair => self.retry_pair(),
+        }
+    }
+
+    fn join(&mut self, code: String, name: String) {
+        if self.core.is_some() {
+            self.stop_network(true);
+        }
+        self.reset_pair_state();
+        self.display_name = name;
+
+        if !self.core_exe.exists() {
+            self.set_phase(Phase::Error);
+            self.set_status(
+                format!(
+                    "未找到 {}，请确认轻量端目录完整（easytier 子文件夹须与启动器同目录）。",
+                    self.core_exe.display()
+                ),
+                Kind::Error,
+            );
+            return;
+        }
+
+        let Some(digits) = find_invite(&code) else {
+            self.set_phase(Phase::Error);
+            self.set_status(
+                "邀请码无效，请检查后重新输入（形如 A/XXXX-XXXX-XXXX-XXXX）。",
+                Kind::Error,
+            );
+            return;
+        };
+
+        self.invite = digits.clone();
+        self.log(format!("邀请码校验通过：{}", format_invite(&digits)));
+
+        let work_dir = std::env::temp_dir().join("ayaka-collab-lite");
+        if let Err(e) = fs::create_dir_all(&work_dir) {
+            self.fail(format!("创建临时目录失败：{}", e));
+            return;
+        }
+
+        let config = work_dir.join(format!("{}.toml", random_hex(16)));
+        if let Err(e) = fs::write(&config, self.guest_toml()) {
+            self.fail(format!("写入网络配置失败：{}", e));
+            return;
+        }
+        self.config_path = Some(config.clone());
+        self.rpc_port = free_port();
+
+        let mut command = Command::new(&self.core_exe);
+        command
+            .arg("-c")
+            .arg(&config)
+            .arg("-r")
+            .arg(format!("127.0.0.1:{}", self.rpc_port))
+            .arg("--multi-thread")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        if let Some(dir) = self.core_exe.parent() {
+            command.current_dir(dir);
+        }
+        #[cfg(windows)]
+        {
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+
+        match command.spawn() {
+            Ok(child) => self.core = Some(child),
+            Err(e) => {
+                self.config_path = None;
+                let _ = fs::remove_file(&config);
+                self.fail(format!("网络组件启动失败：{}", e));
+                return;
+            }
+        }
+
+        self.tick = 0;
+        self.set_phase(Phase::WaitCore);
+        self.set_status("正在启动虚拟网络…", Kind::Normal);
+        self.update(|m| {
+            m.network.clear();
+            m.address.clear();
+            m.languages.clear();
+            m.open_port = None;
+        });
+        self.log(format!("已启动网络组件（RPC 127.0.0.1:{}）", self.rpc_port));
+    }
+
+    fn retry_pair(&mut self) {
+        if self.phase != Phase::Ready {
+            return;
+        }
+        self.pair_stage = PairStage::Prepare;
+        self.pair_wait_ticks = 0;
+        self.csrf_attempts = 0;
+        self.csrf.clear();
+        self.update(|m| {
+            m.pair_info.clear();
+            m.pair_kind = Kind::Normal;
+            m.retry_visible = false;
+            m.status = "正在重试协作账号配对…".to_string();
+            m.status_kind = Kind::Normal;
+        });
+        self.log("重试协作账号配对");
+    }
+
+    // ---------- 状态机 ----------
+
+    fn step(&mut self) {
+        self.tick = self.tick.wrapping_add(1);
+        match self.phase {
+            Phase::WaitCore => {
+                if let Some(code) = self.core_exit_code() {
+                    self.fail(format!("网络组件异常退出（退出码 {}）", code));
+                    return;
+                }
+                if self.tick >= 2 {
+                    self.set_phase(Phase::FindHost);
+                    self.find_attempts = 0;
+                    self.set_status(
+                        "正在寻找房主…（首次连接公共节点可能需要十几秒）",
+                        Kind::Normal,
+                    );
+                }
+            }
+            Phase::FindHost => {
+                if let Some(code) = self.core_exit_code() {
+                    self.fail(format!("网络组件异常退出（退出码 {}）", code));
+                    return;
+                }
+                self.find_attempts += 1;
+                let peers = self.get_peers();
+                let mut host: Option<Peer> = None;
+                if let Some(peers) = &peers {
+                    for p in peers {
+                        if p.hostname.starts_with(HOST_PREFIX) && !p.ipv4.is_empty() {
+                            host = Some(Peer {
+                                hostname: p.hostname.clone(),
+                                ipv4: p.ipv4.clone(),
+                                cost: p.cost.clone(),
+                                lat_ms: p.lat_ms,
+                            });
+                            break;
+                        }
+                    }
+                }
+                if let Some(p) = host {
+                    let re = Regex::new(&format!(r"^{}(\d+)-(\d+)$", regex::escape(HOST_PREFIX)))
+                        .expect("hostname regex");
+                    let Some(caps) = re.captures(&p.hostname) else {
+                        self.fail(format!("房主端口信息解析失败：{}", p.hostname));
+                        return;
+                    };
+                    let main_port: u32 = caps[1].parse().unwrap_or(0);
+                    let port_count: u32 = caps[2].parse().unwrap_or(0);
+                    if main_port == 0
+                        || main_port > 65535
+                        || port_count == 0
+                        || port_count > 18
+                    {
+                        self.fail(format!("房主端口信息非法：{}", p.hostname));
+                        return;
+                    }
+                    self.main_port = main_port as u16;
+                    self.port_count = port_count as u16;
+                    self.host_hostname = p.hostname.clone();
+                    self.host_ipv4 = p.ipv4.clone();
+                    self.set_phase(Phase::Forward);
+                    self.forward_index = 0;
+                    self.forward_retry = 0;
+                    self.set_status("已找到房主，正在建立端口转发…", Kind::Normal);
+                    self.log(format!(
+                        "找到房主：{}（{}），共 {} 个端口",
+                        p.hostname, p.ipv4, self.port_count
+                    ));
+                    return;
+                }
+                if self.find_attempts >= 60 {
+                    self.fail("未能找到房主（已等待 30 秒）。请确认邀请码正确且房主已开启协作。");
+                    return;
+                }
+                if self.find_attempts % 4 == 0 {
+                    let nodes = self.connected_node_count();
+                    let text = if nodes > 0 {
+                        format!("已连接 {} 个公共中转节点，正在等待房主上线…", nodes)
+                    } else {
+                        "正在连接公共节点…（若长时间无进展请检查网络或放行防火墙）".to_string()
+                    };
+                    self.update(|m| m.network = text);
+                }
+            }
+            Phase::Forward => {
+                if let Some(code) = self.core_exit_code() {
+                    self.fail(format!("网络组件异常退出（退出码 {}）", code));
+                    return;
+                }
+                let i = self.forward_index;
+                let remote_u32 = self.main_port as u32 + i as u32;
+                if remote_u32 > 65535 {
+                    self.fail("房主端口超出范围，无法建立端口转发");
+                    return;
+                }
+                let remote = remote_u32 as u16;
+                let local = if port_free(remote) { remote } else { free_port() };
+                let target = format!("{}:{}", self.host_ipv4, remote);
+                let bind = format!("127.0.0.1:{}", local);
+                let result = self.run_cli(&["port-forward", "add", "tcp", &bind, &target]);
+                if result.ok {
+                    self.log(format!("端口转发：127.0.0.1:{} → {}", local, target));
+                    self.forwards.push((local, remote));
+                    self.forward_index += 1;
+                    self.forward_retry = 0;
+                } else {
+                    self.forward_retry += 1;
+                    self.log(format!(
+                        "端口转发失败（{} → {}，第 {} 次）：{}",
+                        bind, target, self.forward_retry, result.error
+                    ));
+                    if self.forward_retry >= 3 {
+                        self.fail(format!(
+                            "端口转发建立失败（远程端口 {}），请重试",
+                            remote
+                        ));
+                        return;
+                    }
+                }
+                if self.forward_index >= self.port_count as usize {
+                    self.set_phase(Phase::Probe);
+                    self.probe_index = 0;
+                    self.set_status("正在探测服务语言…", Kind::Normal);
+                }
+            }
+            Phase::Probe => {
+                if self.probe_index >= self.forwards.len() {
+                    self.enter_pair();
+                    return;
+                }
+                let i = self.probe_index;
+                let local = self.forwards[i].0;
+                if i == 0 {
+                    self.languages.push(("English".to_string(), local));
+                } else {
+                    let url = format!("http://localhost:{}/login", local);
+                    let r = self.http.get(&url, Duration::from_secs(3));
+                    let mut name = if r.error.is_none() {
+                        parse_lang(&r.body)
+                    } else {
+                        None
+                    };
+                    if let Some(value) = name.take() {
+                        let display = language_display(&value);
+                        self.languages.push((display, local));
+                    }
+                }
+                self.probe_index += 1;
+                if self.probe_index >= self.forwards.len() {
+                    self.enter_pair();
+                }
+            }
+            Phase::Pair => {
+                if self.core_exit_code().is_some() {
+                    self.fail("网络组件意外退出，协作已中断");
+                    return;
+                }
+                if self.pair_wait_ticks > 0 {
+                    self.pair_wait_ticks -= 1;
+                    return;
+                }
+                self.pair_step();
+            }
+            Phase::Ready => {
+                if self.core_exit_code().is_some() {
+                    self.fail("网络组件意外退出，协作已中断");
+                    return;
+                }
+                if self.tick % 4 != 0 {
+                    return;
+                }
+                let nodes = self.connected_node_count();
+                let peers = self.get_peers();
+                let mut host: Option<Peer> = None;
+                let mut members = 0u32;
+                if let Some(peers) = &peers {
+                    for p in peers {
+                        if p.ipv4.is_empty() {
+                            continue;
+                        }
+                        if p.cost == "Local" {
+                            continue;
+                        }
+                        members += 1;
+                        if p.hostname.starts_with(HOST_PREFIX) {
+                            host = Some(Peer {
+                                hostname: p.hostname.clone(),
+                                ipv4: p.ipv4.clone(),
+                                cost: p.cost.clone(),
+                                lat_ms: p.lat_ms,
+                            });
+                        }
+                    }
+                }
+                if let Some(p) = host {
+                    self.host_miss = 0;
+                    let link = if p.cost == "p2p" { "直连" } else { "中继" };
+                    let lat = match p.lat_ms {
+                        Some(v) => format!("{:.0}ms", v),
+                        None => "—".to_string(),
+                    };
+                    let text = format!(
+                        "已连接 {} 个公共节点 · 网络 {} 位成员 · 房主 {}（{}）· {} · {}",
+                        nodes, members, p.hostname, p.ipv4, link, lat
+                    );
+                    self.update(|m| m.network = text);
+                } else {
+                    self.host_miss += 1;
+                    self.update(|m| {
+                        m.network = format!(
+                            "已连接 {} 个公共节点 · 暂时未发现房主成员（重连中…）",
+                            nodes
+                        )
+                    });
+                    if self.host_miss >= 5 {
+                        self.log("连续 10 秒未发现房主成员，可能已掉线");
+                    }
+                }
+            }
+            Phase::Idle | Phase::Error => {}
+        }
+    }
+
+    fn enter_pair(&mut self) {
+        self.set_phase(Phase::Pair);
+        self.tick = 0;
+        self.pair_stage = PairStage::Prepare;
+        self.pair_wait_ticks = 0;
+        self.csrf_attempts = 0;
+        self.csrf.clear();
+        let main_port = self.forwards[0].0;
+        self.set_status(
+            "已加入协作，正在自动创建协作账号…",
+            Kind::Success,
+        );
+        let languages_text = if self.languages.len() > 1 {
+            let parts: Vec<String> = self
+                .languages
+                .iter()
+                .map(|(name, port)| format!("{}：http://localhost:{}", name, port))
+                .collect();
+            format!("可用语言入口 — {}", parts.join("　|　"))
+        } else {
+            "语言入口与上方地址相同（English）。".to_string()
+        };
+        self.update(|m| {
+            m.address = format!("http://localhost:{}", main_port);
+            m.languages = languages_text;
+            m.open_port = Some(main_port);
+        });
+        self.log("端口转发与语言探测完成，开始自动配对协作账号");
+    }
+
+    // ---------- 配对子状态机 ----------
+
+    fn pair_step(&mut self) {
+        match self.pair_stage {
+            PairStage::Prepare => {
+                if let Some((email, password)) = read_credential(&self.base_dir, &self.invite) {
+                    self.email = email;
+                    self.password = password;
+                    self.need_register = false;
+                    self.log(format!(
+                        "发现本邀请码的既有协作凭据，直接登录不开户：{}",
+                        self.email
+                    ));
+                } else {
+                    let name = sanitize_name(&self.display_name);
+                    let (guest_id, generated) = get_or_create_guest_id(&self.base_dir);
+                    if generated {
+                        self.log(format!(
+                            "已生成协作实例标识（guest-id），本实例协作账号后缀固定为 .{}",
+                            guest_id
+                        ));
+                    }
+                    self.email = format!("{}.{}@{}", name, guest_id, COLLAB_DOMAIN);
+                    self.password = generate_password();
+                    self.need_register = true;
+                }
+                self.csrf_attempts = 0;
+                self.pair_stage = PairStage::Csrf;
+            }
+            PairStage::Csrf => {
+                let local = self.forwards[0].0;
+                let url = format!("http://localhost:{}/login", local);
+                let r = self.http.get(&url, Duration::from_secs(10));
+                let token = if r.error.is_none() {
+                    parse_csrf(&r.body)
+                } else {
+                    None
+                };
+                if let Some(token) = token {
+                    self.csrf = token;
+                    self.pair_stage = if self.need_register {
+                        PairStage::Register
+                    } else {
+                        PairStage::Login
+                    };
+                    return;
+                }
+                if r.code == 0 {
+                    self.pair_failed(format!(
+                        "无法连接房主服务（http://localhost:{}）：协作转发可能已中断。请确认房主仍在线、网络正常后重试。",
+                        local
+                    ));
+                    return;
+                }
+                self.csrf_attempts += 1;
+                if self.csrf_attempts >= 5 {
+                    self.pair_failed(format!(
+                        "房主服务已响应但尚未就绪：未能获取登录页的 CSRF 令牌（HTTP {}）。服务可能正在预热，请稍候点击「重试配对」。",
+                        r.code
+                    ));
+                    return;
+                }
+                self.log(format!(
+                    "房主登录页尚未就绪（第 {}/5 次探测失败），2 秒后重试",
+                    self.csrf_attempts
+                ));
+                self.pair_wait_ticks = 4;
+            }
+            PairStage::Register => {
+                let local = self.forwards[0].0;
+                let url = format!("http://localhost:{}/register", local);
+                let r = self.http.post_form(
+                    &url,
+                    &[
+                        ("_csrf", self.csrf.as_str()),
+                        ("email", self.email.as_str()),
+                        ("password", self.password.as_str()),
+                    ],
+                    Duration::from_secs(30),
+                );
+                if r.code == 0 {
+                    self.pair_failed(
+                        "无法连接房主服务：协作转发可能已中断。请确认房主仍在线、网络正常后重试。",
+                    );
+                    return;
+                }
+                if r.code == 200 {
+                    if let Err(e) = write_credential(
+                        &self.base_dir,
+                        &self.invite,
+                        &self.email,
+                        &self.password,
+                    ) {
+                        self.pair_failed(format!(
+                            "保存协作账号凭据失败：{}。请检查目录读写权限后点击「重试配对」。",
+                            e
+                        ));
+                        return;
+                    }
+                    self.log(format!("协作账号注册成功：{}", self.email));
+                    self.need_register = false;
+                    self.csrf_attempts = 0;
+                    self.pair_stage = PairStage::Csrf;
+                    return;
+                }
+                if matches!(r.code, 400 | 409 | 422) && already_registered(&r.body) {
+                    self.pair_failed(format!(
+                        "协作账号 {} 已在房主服务端存在，但本机没有它的登录凭据，无法自动登录。可任选其一：①联系房主在「账号中心」重置该账号密码；②修改显示名重新开户。",
+                        self.email
+                    ));
+                    return;
+                }
+                if matches!(r.code, 400 | 409 | 422) {
+                    self.pair_failed(format!(
+                        "注册协作账号 {} 失败（HTTP {}）。",
+                        self.email, r.code
+                    ));
+                    return;
+                }
+                self.pair_failed(format!(
+                    "房主服务尚未就绪（HTTP {}），请稍候点击「重试配对」。",
+                    r.code
+                ));
+            }
+            PairStage::Login => {
+                let local = self.forwards[0].0;
+                let url = format!("http://localhost:{}/login", local);
+                let r = self.http.post_form(
+                    &url,
+                    &[
+                        ("_csrf", self.csrf.as_str()),
+                        ("email", self.email.as_str()),
+                        ("password", self.password.as_str()),
+                    ],
+                    Duration::from_secs(30),
+                );
+                if r.code == 0 {
+                    self.pair_failed(
+                        "无法连接房主服务：协作转发可能已中断。请确认房主仍在线、网络正常后重试。",
+                    );
+                    return;
+                }
+                if r.code == 200 && response_sets_sid(&r.set_cookies) {
+                    self.complete_pair();
+                    return;
+                }
+                if contains_suspended(&r.body) {
+                    self.pair_failed(format!(
+                        "协作账号 {} 登录失败（HTTP {}）：该账号已被房主停用。请联系房主在「账号中心」启用该账号后重试。",
+                        self.email, r.code
+                    ));
+                    return;
+                }
+                self.pair_failed(format!(
+                    "协作账号 {} 登录失败（HTTP {}）：本机保存的密码与服务端不一致（可能已被房主重置），或该账号已被删除。请联系房主在「账号中心」重置密码后重试。",
+                    self.email, r.code
+                ));
+            }
+            PairStage::None => {}
+        }
+    }
+
+    fn complete_pair(&mut self) {
+        self.set_phase(Phase::Ready);
+        self.pair_stage = PairStage::None;
+        self.pair_wait_ticks = 0;
+        let email = self.email.clone();
+        let password = self.password.clone();
+        self.update(|m| {
+            m.email = email;
+            m.password = password;
+            m.pair_info = "协作账号已就绪。首次使用请点击「打开协作页面」，在登录页分别粘贴下方邮箱与密码（各粘贴一次），此后浏览器会保持登录。".to_string();
+            m.pair_kind = Kind::Normal;
+            m.retry_visible = false;
+            m.status = "已加入协作，协作账号已自动配对。点击「打开协作页面」即可在浏览器中编辑房主的文档。".to_string();
+            m.status_kind = Kind::Success;
+        });
+        self.log(format!("协作账号配对完成：{}", self.email));
+    }
+
+    fn pair_failed(&mut self, reason: impl Into<String>) {
+        let reason = reason.into();
+        self.set_phase(Phase::Ready);
+        self.pair_stage = PairStage::None;
+        let email = self.email.clone();
+        let password = self.password.clone();
+        self.update(|m| {
+            m.pair_info = format!("协作账号自动配对失败：{}", reason);
+            m.pair_kind = Kind::Error;
+            if !email.is_empty() && !password.is_empty() {
+                m.email = email;
+                m.password = password;
+            }
+            m.retry_visible = true;
+            m.status = "已加入协作，但协作账号配对未完成。可点击「重试配对」；若下方已展示账号，也可打开页面手动登录。".to_string();
+            m.status_kind = Kind::Error;
+        });
+        self.log(format!("协作账号配对失败：{}", reason));
+    }
+
+    fn fail(&mut self, reason: impl Into<String>) {
+        let reason = reason.into();
+        self.reset_pair_state();
+        self.stop_network(false);
+        self.set_phase(Phase::Error);
+        self.update(|m| {
+            m.status = format!("加入失败：{}", reason);
+            m.status_kind = Kind::Error;
+            m.open_port = None;
+        });
+        self.log(format!("加入失败：{}", reason));
+    }
+
+    fn stop_network(&mut self, log: bool) {
+        if let Some(mut child) = self.core.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+            if log {
+                self.log("网络组件已停止");
+            }
+        }
+        if let Some(path) = self.config_path.take() {
+            let _ = fs::remove_file(path);
+        }
+        self.rpc_port = 0;
+        self.host_ipv4.clear();
+        self.host_hostname.clear();
+        self.forwards.clear();
+        self.languages.clear();
+        self.host_miss = 0;
+        self.update(|m| m.open_port = None);
+    }
+
+    fn reset_pair_state(&mut self) {
+        self.pair_stage = PairStage::None;
+        self.pair_wait_ticks = 0;
+        self.csrf_attempts = 0;
+        self.csrf.clear();
+        self.email.clear();
+        self.password.clear();
+        self.need_register = false;
+        self.http.reset_session();
+        self.update(|m| {
+            m.pair_info.clear();
+            m.pair_kind = Kind::Normal;
+            m.email.clear();
+            m.password.clear();
+            m.retry_visible = false;
+        });
+    }
+
+    fn reset_to_idle(&mut self) {
+        self.stop_network(true);
+        self.reset_pair_state();
+        self.set_phase(Phase::Idle);
+        self.update(|m| {
+            m.status = "未加入协作。请粘贴房主分享的邀请码后点击「加入协作」。".to_string();
+            m.status_kind = Kind::Normal;
+            m.network.clear();
+            m.address.clear();
+            m.languages.clear();
+            m.open_port = None;
+        });
+    }
+
+    fn core_exit_code(&mut self) -> Option<i32> {
+        let child = self.core.as_mut()?;
+        match child.try_wait() {
+            Ok(Some(status)) => Some(status.code().unwrap_or(-1)),
+            _ => None,
+        }
+    }
+
+    // ---------- EasyTier ----------
+
+    fn guest_toml(&self) -> String {
+        let hostname = format!("{}{}", GUEST_PREFIX, random_hex(8));
+        let network_name = format!("ayaka-collab-{}", &self.invite[0..8]);
+        let network_secret = &self.invite[8..];
+
+        let mut out = String::new();
+        out.push_str(&format!("hostname = \"{}\"\n", hostname));
+        out.push_str("dhcp = true\n");
+        out.push_str("listeners = [\"tcp://0.0.0.0:0\", \"udp://0.0.0.0:0\"]\n");
+        out.push_str("tcp_whitelist = [\"0\"]\n");
+        out.push_str("udp_whitelist = []\n\n");
+        out.push_str("[network_identity]\n");
+        out.push_str(&format!("network_name = \"{}\"\n", network_name));
+        out.push_str(&format!("network_secret = \"{}\"\n\n", network_secret));
+        for node in BUILT_IN_NODES {
+            out.push_str("[[peer]]\n");
+            out.push_str(&format!("uri = \"{}\"\n\n", node));
+        }
+        out.push_str("[flags]\n");
+        out.push_str("no_tun = true\n");
+        out.push_str("latency_first = true\n");
+        out.push_str("enable_kcp_proxy = true\n");
+        out.push_str("enable_quic_proxy = true\n");
+        out.push_str("data_compress_algo = 2\n");
+        out.push_str("private_mode = true\n");
+        out.push_str("p2p_only = false\n");
+        out
+    }
+
+    fn run_cli(&self, args: &[&str]) -> CliResult {
+        let mut command = Command::new(&self.cli_exe);
+        command
+            .arg("-p")
+            .arg(format!("127.0.0.1:{}", self.rpc_port));
+        for arg in args {
+            command.arg(arg);
+        }
+        if let Some(dir) = self.cli_exe.parent() {
+            command.current_dir(dir);
+        }
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        #[cfg(windows)]
+        {
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+
+        let mut child = match command.spawn() {
+            Ok(child) => child,
+            Err(e) => {
+                return CliResult {
+                    ok: false,
+                    output: String::new(),
+                    error: e.to_string(),
+                }
+            }
+        };
+
+        match child.wait_timeout(Duration::from_secs(10)) {
+            Ok(Some(status)) => match child.wait_with_output() {
+                Ok(output) => CliResult {
+                    ok: status.success(),
+                    output: String::from_utf8_lossy(&output.stdout).into_owned(),
+                    error: String::from_utf8_lossy(&output.stderr).trim().to_string(),
+                },
+                Err(e) => CliResult {
+                    ok: false,
+                    output: String::new(),
+                    error: e.to_string(),
+                },
+            },
+            Ok(None) => {
+                let _ = child.kill();
+                CliResult {
+                    ok: false,
+                    output: String::new(),
+                    error: "CLI 超时".to_string(),
+                }
+            }
+            Err(e) => {
+                let _ = child.kill();
+                CliResult {
+                    ok: false,
+                    output: String::new(),
+                    error: e.to_string(),
+                }
+            }
+        }
+    }
+
+    fn get_peers(&self) -> Option<Vec<Peer>> {
+        let result = self.run_cli(&["-o", "json", "peer"]);
+        if !result.ok {
+            return None;
+        }
+        let value: Value = serde_json::from_str(result.output.trim()).ok()?;
+        let items = match value {
+            Value::Array(items) => items,
+            Value::Object(_) => vec![value],
+            _ => return None,
+        };
+        let mut peers = Vec::new();
+        for item in items {
+            let hostname = item
+                .get("hostname")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let ipv4 = item
+                .get("ipv4")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let cost = item
+                .get("cost")
+                .map(value_to_string)
+                .unwrap_or_default();
+            let lat_ms = item.get("lat_ms").and_then(value_to_f64);
+            peers.push(Peer {
+                hostname,
+                ipv4,
+                cost,
+                lat_ms,
+            });
+        }
+        Some(peers)
+    }
+
+    fn connected_node_count(&self) -> i32 {
+        let result = self.run_cli(&["-o", "json", "connector"]);
+        if !result.ok {
+            return -1;
+        }
+        let value: Value = match serde_json::from_str(result.output.trim()) {
+            Ok(value) => value,
+            Err(_) => return -1,
+        };
+        let items = match value {
+            Value::Array(items) => items,
+            Value::Object(_) => vec![value],
+            _ => return -1,
+        };
+        let mut count = 0;
+        for item in items {
+            let status = item
+                .get("status")
+                .map(value_to_string)
+                .unwrap_or_default();
+            if status == "0" {
+                count += 1;
+            }
+        }
+        count
+    }
+}
+
+// ==================== HTTP（手动 Cookie 罐） ====================
+
+struct HttpResponse {
+    code: u16,
+    body: String,
+    set_cookies: Vec<String>,
+    error: Option<String>,
+}
+
+struct Http {
+    cookies: HashMap<String, String>,
+}
+
+impl Http {
+    fn new() -> Self {
+        Self {
+            cookies: HashMap::new(),
+        }
+    }
+
+    fn reset_session(&mut self) {
+        self.cookies.clear();
+    }
+
+    fn cookie_header(&self) -> String {
+        self.cookies
+            .iter()
+            .map(|(k, v)| format!("{}={}", k, v))
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+
+    fn absorb_cookies(&mut self, set_cookies: &[String]) {
+        for raw in set_cookies {
+            let first = raw.split(';').next().unwrap_or("").trim();
+            let Some(eq) = first.find('=') else { continue };
+            let name = first[..eq].trim().to_string();
+            let value = first[eq + 1..].trim().to_string();
+            if name.is_empty() {
+                continue;
+            }
+            let expired = raw.to_ascii_lowercase().contains("max-age=0");
+            if value.is_empty() || expired {
+                self.cookies.remove(&name);
+            } else {
+                self.cookies.insert(name, value);
+            }
+        }
+    }
+
+    fn request(
+        &mut self,
+        method: &str,
+        url: &str,
+        form: Option<&[(&str, &str)]>,
+        timeout: Duration,
+    ) -> HttpResponse {
+        let agent = ureq::AgentBuilder::new().timeout(timeout).build();
+        let mut request = agent.request(method, url);
+        let cookies = self.cookie_header();
+        if !cookies.is_empty() {
+            request = request.set("Cookie", &cookies);
+        }
+
+        let result = match form {
+            Some(fields) => request.send_form(fields),
+            None => request.call(),
+        };
+
+        let (code, response) = match result {
+            Ok(response) => (response.status(), response),
+            Err(ureq::Error::Status(code, response)) => (code, response),
+            Err(error) => {
+                return HttpResponse {
+                    code: 0,
+                    body: String::new(),
+                    set_cookies: Vec::new(),
+                    error: Some(error.to_string()),
+                }
+            }
+        };
+
+        let set_cookies: Vec<String> = response
+            .all("set-cookie")
+            .into_iter()
+            .map(|value| value.to_string())
+            .collect();
+        let body = response.into_string().unwrap_or_default();
+        self.absorb_cookies(&set_cookies);
+
+        HttpResponse {
+            code,
+            body,
+            set_cookies,
+            error: None,
+        }
+    }
+
+    fn get(&mut self, url: &str, timeout: Duration) -> HttpResponse {
+        self.request("GET", url, None, timeout)
+    }
+
+    fn post_form(
+        &mut self,
+        url: &str,
+        fields: &[(&str, &str)],
+        timeout: Duration,
+    ) -> HttpResponse {
+        self.request("POST", url, Some(fields), timeout)
+    }
+}
+
+// ==================== 契约辅助 ====================
+
+#[derive(Serialize, Deserialize)]
+struct CredentialFile {
+    #[serde(rename = "Email")]
+    email: String,
+    #[serde(rename = "Password")]
+    password: String,
+}
+
+fn find_invite(text: &str) -> Option<String> {
+    if text.trim().is_empty() {
+        return None;
+    }
+    let re = Regex::new(
+        r"(?i)(?:A/)?([2-9A-HJKMNP-Z]{4})[-\s]*([2-9A-HJKMNP-Z]{4})[-\s]*([2-9A-HJKMNP-Z]{4})[-\s]*([2-9A-HJKMNP-Z]{4})",
+    )
+    .ok()?;
+    let caps = re.captures(text)?;
+    let mut digits = String::new();
+    for i in 1..=4 {
+        digits.push_str(caps.get(i)?.as_str());
+    }
+    let digits = digits.to_uppercase();
+    if digits.chars().count() != 16 {
+        return None;
+    }
+    let mut sum: u32 = 0;
+    for (i, ch) in digits.chars().enumerate() {
+        let index = ALPHABET.find(ch)? as u32;
+        sum += index * (i as u32 + 1);
+    }
+    if sum % 31 != 0 {
+        return None;
+    }
+    Some(digits)
+}
+
+fn format_invite(digits: &str) -> String {
+    if digits.len() != 16 {
+        return digits.to_string();
+    }
+    format!(
+        "A/{}-{}-{}-{}",
+        &digits[0..4],
+        &digits[4..8],
+        &digits[8..12],
+        &digits[12..16]
+    )
+}
+
+fn sanitize_name(input: &str) -> String {
+    let lower = input.trim().to_lowercase();
+    let mut out = String::new();
+    for ch in lower.chars() {
+        if ch.is_ascii_lowercase() || ch.is_ascii_digit() || matches!(ch, '.' | '_' | '-') {
+            out.push(ch);
+        } else {
+            out.push('_');
+        }
+    }
+    let truncated: String = out.chars().take(32).collect();
+    if truncated.is_empty() {
+        "guest".to_string()
+    } else {
+        truncated
+    }
+}
+
+fn random_hex(digits: usize) -> String {
+    use rand::Rng;
+    let mut rng = rand::thread_rng();
+    let mut out = String::with_capacity(digits + 1);
+    while out.len() < digits {
+        out.push_str(&format!("{:02x}", rng.gen::<u8>()));
+    }
+    out.truncate(digits);
+    out
+}
+
+fn generate_password() -> String {
+    use rand::Rng;
+    let mut rng = rand::thread_rng();
+    let chars: Vec<char> = PASSWORD_CHARS.chars().collect();
+    (0..24)
+        .map(|_| chars[rng.gen_range(0..chars.len())])
+        .collect()
+}
+
+fn get_or_create_guest_id(base_dir: &Path) -> (String, bool) {
+    let path = base_dir.join("guest-id.txt");
+    if let Ok(text) = fs::read_to_string(&path) {
+        let value = text.trim().to_string();
+        if is_hex4(&value) {
+            return (value, false);
+        }
+    }
+    let guest_id = random_hex(4);
+    let temp = base_dir.join("guest-id.txt.tmp");
+    let _ = fs::write(&temp, &guest_id);
+    if fs::rename(&temp, &path).is_err() {
+        let _ = fs::remove_file(&temp);
+        if let Ok(text) = fs::read_to_string(&path) {
+            let value = text.trim().to_string();
+            if is_hex4(&value) {
+                return (value, false);
+            }
+        }
+    }
+    (guest_id, true)
+}
+
+fn is_hex4(value: &str) -> bool {
+    value.len() == 4 && value.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+}
+
+fn credential_path(base_dir: &Path, invite: &str) -> PathBuf {
+    base_dir
+        .join("collab-accounts")
+        .join(format!("{}.json", invite))
+}
+
+fn read_credential(base_dir: &Path, invite: &str) -> Option<(String, String)> {
+    let text = fs::read_to_string(credential_path(base_dir, invite)).ok()?;
+    let cred: CredentialFile = serde_json::from_str(&text).ok()?;
+    if cred.email.is_empty() || cred.password.is_empty() {
+        return None;
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(cred.password)
+        .ok()?;
+    let plain = dpapi::unprotect(&bytes).ok()?;
+    let password = String::from_utf8(plain).ok()?;
+    if password.is_empty() {
+        return None;
+    }
+    Some((cred.email, password))
+}
+
+fn write_credential(
+    base_dir: &Path,
+    invite: &str,
+    email: &str,
+    password: &str,
+) -> std::io::Result<()> {
+    let dir = base_dir.join("collab-accounts");
+    fs::create_dir_all(&dir)?;
+    let encrypted = dpapi::protect(password.as_bytes())?;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(encrypted);
+    let json = serde_json::to_string(&CredentialFile {
+        email: email.to_string(),
+        password: encoded,
+    })
+    .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+    let path = credential_path(base_dir, invite);
+    let temp = path.with_extension("json.tmp");
+    fs::write(&temp, json)?;
+    fs::rename(&temp, &path)?;
+    Ok(())
+}
+
+fn parse_csrf(body: &str) -> Option<String> {
+    let re = Regex::new(r#"ol-csrfToken" content="([^"]+)""#).ok()?;
+    re.captures(body)
+        .and_then(|caps| caps.get(1))
+        .map(|m| m.as_str().to_string())
+}
+
+fn parse_lang(body: &str) -> Option<String> {
+    let re = Regex::new(r#"<html[^>]*\blang\s*=\s*"([a-zA-Z\-]+)""#).ok()?;
+    re.captures(body)
+        .and_then(|caps| caps.get(1))
+        .map(|m| m.as_str().to_string())
+}
+
+fn language_display(code: &str) -> String {
+    match code.to_lowercase().as_str() {
+        "en" | "en-us" | "en-gb" => "English",
+        "zh-cn" => "简体中文",
+        "zh-tw" => "繁體中文",
+        "ja-jp" => "日本語",
+        "fr-fr" => "Français",
+        "de-de" => "Deutsch",
+        "ru-ru" => "Русский",
+        "es-es" => "Español",
+        "pt-br" => "Português",
+        "ko-kr" => "한국어",
+        "it-it" => "Italiano",
+        _ => return code.to_string(),
+    }
+    .to_string()
+}
+
+fn already_registered(body: &str) -> bool {
+    let lower = body.to_lowercase();
+    lower.contains("already")
+        || body.contains("已被使用")
+        || body.contains("已被注册")
+        || body.contains("已经存在")
+}
+
+fn contains_suspended(body: &str) -> bool {
+    let lower = body.to_lowercase();
+    lower.contains("suspend") || body.contains("停用") || body.contains("禁用")
+}
+
+fn response_sets_sid(set_cookies: &[String]) -> bool {
+    for raw in set_cookies {
+        for segment in raw.split(',') {
+            let trimmed = segment.trim_start();
+            if trimmed.len() >= "overleaf.sid=".len()
+                && trimmed[.."overleaf.sid=".len()].eq_ignore_ascii_case("overleaf.sid=")
+            {
+                let value = &trimmed["overleaf.sid=".len()..];
+                let value = value.split(';').next().unwrap_or("").trim();
+                if !value.is_empty() {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn value_to_string(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Number(number) => number.to_string(),
+        Value::Bool(flag) => flag.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn value_to_f64(value: &Value) -> Option<f64> {
+    match value {
+        Value::Number(number) => number.as_f64(),
+        Value::String(text) => text.parse().ok(),
+        _ => None,
+    }
+}
+
+fn port_free(port: u16) -> bool {
+    TcpListener::bind(("127.0.0.1", port)).is_ok()
+}
+
+fn free_port() -> u16 {
+    TcpListener::bind("127.0.0.1:0")
+        .and_then(|listener| listener.local_addr())
+        .map(|addr| addr.port())
+        .unwrap_or(0)
+}
