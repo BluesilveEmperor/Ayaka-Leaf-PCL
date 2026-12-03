@@ -2616,6 +2616,7 @@
     <sys:String x:Key="Setup.Ayakaleaf.Mcp.Copied">已复制 MCP 客户端配置到剪贴板（仅含本机单服务器，不含 Overleaf 个人访问令牌；含启动器令牌，请勿提交到版本库）。</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Mcp.Copy.Claude">复制 Claude Code</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Mcp.Copy.Deveco">复制 DevEco Code</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Mcp.Copy.ZCode">复制 ZCode</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Mcp.Copy.Generic">复制通用 JSON</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Mcp.Description">向本机 AI agent 暴露只监听 127.0.0.1、Bearer 鉴权的本机 MCP 服务：可查询状态、启动/停止/部署服务栈、读取容器日志、列出项目，并直接在工作台内列出/读取/写入项目文件与触发编译（写入与编辑器保存同通道，协作者实时可见；不提供删除）。客户端配置仅含本机一个服务器、无需个人访问令牌；配置内含令牌，请勿分享。</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Mcp.DefaultProject.Hint">默认项目：MCP 项目工具省略 project_id 时作用于该项目；未选择时调用项目工具会返回指引错误（不产生副作用）。</sys:String>

@@ -2569,6 +2569,7 @@
     <sys:String x:Key="Setup.Ayakaleaf.Mcp.Copied">已複製 MCP 用戶端設定到剪貼簿（僅含本機單一伺服器，不含 Overleaf 個人存取權杖；含啟動器權杖，請勿提交至版本庫）。</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Mcp.Copy.Claude">複製 Claude Code</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Mcp.Copy.Deveco">複製 DevEco Code</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Mcp.Copy.ZCode">複製 ZCode</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Mcp.Copy.Generic">複製通用 JSON</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Mcp.Description">向本機 AI agent 曝露僅監聽 127.0.0.1、Bearer 驗證的本機 MCP 服務：可查詢狀態、啟動/停止/部署服務堆疊、讀取容器日誌、列出專案，並直接在工作台內列出/讀取/寫入專案檔案與觸發編譯（寫入與編輯器儲存同通道，協作者即時可見；不提供刪除）。用戶端設定僅含本機一個伺服器、無需個人存取權杖；設定內含權杖，請勿分享。</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Mcp.DefaultProject.Hint">預設專案：MCP 專案工具省略 project_id 時作用於該專案；未選擇時呼叫專案工具會回傳指引錯誤（不產生副作用）。</sys:String>

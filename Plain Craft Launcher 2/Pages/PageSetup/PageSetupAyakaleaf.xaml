@@ -78,6 +78,9 @@
                                         Text="{DynamicResource Setup.Ayakaleaf.Mcp.Copy.Deveco}"
                                         Click="BtnMcpCopyDeveco_OnClick" />
                         <local:MyButton MinWidth="120" Margin="8,0,0,0"
+                                        Text="{DynamicResource Setup.Ayakaleaf.Mcp.Copy.ZCode}"
+                                        Click="BtnMcpCopyZCode_OnClick" />
+                        <local:MyButton MinWidth="120" Margin="8,0,0,0"
                                         Text="{DynamicResource Setup.Ayakaleaf.Mcp.Copy.Generic}"
                                         Click="BtnMcpCopyGeneric_OnClick" />
                     </StackPanel>

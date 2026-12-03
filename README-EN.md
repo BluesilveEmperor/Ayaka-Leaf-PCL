@@ -164,11 +164,11 @@ Bind an Ayakaleaf project to a local folder with two-way sync and get a hybrid "
 
 ## 🤖 AI agent access (MCP)
 
-Expose the local Ayakaleaf instance to local AI coding assistants (DevEco Code / Claude Code / WorkBuddy / ChatGPT desktop, etc.). With the launcher's single local MCP connection, an agent can manage the service and list / read / write project sources and trigger compiles directly inside the workbench:
+Expose the local Ayakaleaf instance to local AI coding assistants (DevEco Code / Claude Code / ZCode / WorkBuddy / ChatGPT desktop, etc.). With the launcher's single local MCP connection, an agent can manage the service and list / read / write project sources and trigger compiles directly inside the workbench:
 
 1. Settings → Ayakaleaf → **AI agent access (MCP)**: enable **local MCP server** (default port `8090`, loopback-only, bearer-token auth)
 2. Start the service, click **Refresh** and pick a **default project** in the dropdown (project tools may omit `project_id` and then act on it)
-3. Click **Copy Claude Code / DevEco Code / generic JSON** for your client and paste the config (**single local MCP server only**; no Overleaf personal access token)
+3. Click **Copy Claude Code / DevEco Code / ZCode / generic JSON** for your client and paste the config (**single local MCP server only**; no Overleaf personal access token)
 4. Restart the client; once connected, call `overleaf_context` once to get service status, the default project, a file-tree summary and quick-start notes
 5. Then run the `overleaf_list_files → overleaf_read_file → overleaf_write_file → overleaf_compile` loop
 
@@ -177,6 +177,7 @@ Expose the local Ayakaleaf instance to local AI coding assistants (DevEco Code /
 - File read/write and compile all run over the single local MCP connection — **no Git-Bridge, no personal access token, no local clone or git** required; Git-Bridge is only needed for git operations or Overleaf-native capabilities such as comments / project settings
 - Writes use the same channel as editor saves, so the workbench and online collaborators see them live within seconds; the semantics are whole-file replace "last writer wins", with no delete tool (delete / rename in the workbench)
 - The MCP server runs with the launcher; closing the launcher stops it. The launcher token can be regenerated in Settings
+- ZCode: merge the copied JSON into `%USERPROFILE%\.zcode\cli\config.json` (or `zcode.json` in the project root) and make sure `features.mcp` is `true`
 - All endpoints are loopback-only and tokens are written only to your own client config — never commit them
 - ChatGPT web connectors require a public HTTPS URL, so localhost does not work there; the desktop app can add a local HTTP connector in developer mode
 

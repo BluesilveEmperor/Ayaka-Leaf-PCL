@@ -164,11 +164,11 @@ AyakaLauncher 是 [Ayakaleaf](https://github.com/ayaka-notes/ayakaleaf-pro)（Ov
 
 ## 🤖 AI Agent 接入（MCP）
 
-把本機 Ayakaleaf 曝露給本機 AI 編碼助理（DevEco Code / Claude Code / WorkBuddy / ChatGPT 桌面端等）。僅憑啟動器本機 MCP 一個連線，agent 即可直接管理服務，並在工作台內列出 / 讀取 / 寫入專案原始碼、觸發編譯：
+把本機 Ayakaleaf 曝露給本機 AI 編碼助理（DevEco Code / Claude Code / ZCode / WorkBuddy / ChatGPT 桌面端等）。僅憑啟動器本機 MCP 一個連線，agent 即可直接管理服務，並在工作台內列出 / 讀取 / 寫入專案原始碼、觸發編譯：
 
 1. 設定 → Ayakaleaf → **AI Agent 接入（MCP）**：勾選「啟用本機 MCP 服務」（預設連接埠 `8090`，僅監聽 `127.0.0.1`，Bearer 權杖驗證）
 2. 啟動服務後點「重新整理」，於專案下拉選單選擇**預設專案**（專案工具的 `project_id` 可省略，缺省作用於該專案）
-3. 依使用的用戶端點「複製 Claude Code / DevEco Code / 通用 JSON」，把設定貼到對應用戶端（**僅含本機一個 MCP 伺服器**，不含 Overleaf 個人存取權杖）
+3. 依使用的用戶端點「複製 Claude Code / DevEco Code / ZCode / 通用 JSON」，把設定貼到對應用戶端（**僅含本機一個 MCP 伺服器**，不含 Overleaf 個人存取權杖）
 4. 重新啟動用戶端；agent 連線後先呼叫一次 `overleaf_context`，即可取得服務狀態、預設專案、檔案樹概要與上手說明
 5. 之後即可完成 `overleaf_list_files → overleaf_read_file → overleaf_write_file → overleaf_compile` 閉環
 
@@ -177,6 +177,7 @@ AyakaLauncher 是 [Ayakaleaf](https://github.com/ayaka-notes/ayakaleaf-pro)（Ov
 - 檔案讀寫與編譯全部經本機 MCP 單一連線完成，**無需 Git-Bridge、無需個人存取權杖、無需本機複製或 git 操作**；Git-Bridge 僅用於 git 操作或評論 / 專案設定等 Overleaf 原生增強能力
 - 寫入與編輯器儲存同通道，工作台與線上協作者數秒內即時可見；語意為整檔取代「最後寫入者勝」，不提供刪除工具（刪除 / 重新命名請在工作台操作）
 - MCP 服務隨啟動器執行，關閉啟動器即停止；本機 MCP 權杖可在設定頁重設
+- ZCode：將複製的 JSON 合併到 `%USERPROFILE%\.zcode\cli\config.json`（或專案根目錄 `zcode.json`），並確保 `features.mcp` 為 `true`
 - 所有端點僅本機可達（回環位址），權杖只寫入你自己的用戶端設定，請勿提交至版本庫
 - ChatGPT 網頁端連接器要求公網 HTTPS，本機位址不適用；桌面端可在開發者模式新增本機 HTTP 連接器
 

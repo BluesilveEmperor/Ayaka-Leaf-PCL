@@ -2616,6 +2616,7 @@
     <sys:String x:Key="Setup.Ayakaleaf.Mcp.Copied">MCP client config copied to clipboard (single local server only; no Overleaf personal access token; contains the launcher token — do not commit it).</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Mcp.Copy.Claude">Copy Claude Code</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Mcp.Copy.Deveco">Copy DevEco Code</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Mcp.Copy.ZCode">Copy ZCode</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Mcp.Copy.Generic">Copy generic JSON</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Mcp.Description">Exposes a loopback-only, bearer-authenticated local MCP server to local AI agents: query status, start/stop/deploy the service stack, read container logs, list projects, and directly list / read / write project files and trigger compiles inside the workbench (writes use the same channel as editor saves, so collaborators see changes live; no delete). The client config contains a single local server and needs no personal access token — it embeds tokens, so keep it private.</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Mcp.DefaultProject.Hint">Default project: MCP project tools act on this project when project_id is omitted; if none is selected, project tools return a guidance error (no side effects).</sys:String>

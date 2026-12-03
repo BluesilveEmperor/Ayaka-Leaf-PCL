@@ -277,6 +277,9 @@ public partial class PageSetupAyakaleaf
     private async void BtnMcpCopyDeveco_OnClick(object sender, MouseButtonEventArgs e) =>
         await CopyMcpConfigAsync(AgentClientConfig.DevecoJson);
 
+    private async void BtnMcpCopyZCode_OnClick(object sender, MouseButtonEventArgs e) =>
+        await CopyMcpConfigAsync(AgentClientConfig.ZCodeJson);
+
     private async void BtnMcpCopyGeneric_OnClick(object sender, MouseButtonEventArgs e) =>
         await CopyMcpConfigAsync(AgentClientConfig.GenericJson);
 

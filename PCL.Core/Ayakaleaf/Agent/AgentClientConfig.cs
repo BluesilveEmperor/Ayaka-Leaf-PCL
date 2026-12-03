@@ -37,6 +37,31 @@ public static class AgentClientConfig
         return root.ToJsonString(Indented);
     }
 
+    /// <summary>
+    /// ZCode（<c>~/.zcode/cli/config.json</c> 的运行配置；MCP 位于 <c>mcp.servers</c>，
+    /// 需同时启用 <c>features.mcp</c>，可与既有配置合并）。
+    /// </summary>
+    public static string ZCodeJson(string launcherToken)
+    {
+        var servers = new JsonObject
+        {
+            ["ayakaleaf"] = new JsonObject
+            {
+                ["type"] = "http",
+                ["url"] = LauncherEndpoint,
+                ["headers"] = new JsonObject { ["Authorization"] = "Bearer " + launcherToken },
+                ["enabled"] = true,
+                ["timeoutMs"] = 120000,
+            },
+        };
+        var root = new JsonObject
+        {
+            ["features"] = new JsonObject { ["mcp"] = true },
+            ["mcp"] = new JsonObject { ["servers"] = servers },
+        };
+        return root.ToJsonString(Indented);
+    }
+
     /// <summary>通用 MCP 客户端（WorkBuddy / Cursor / Cline 等 <c>mcpServers</c> 形态）。</summary>
     public static string GenericJson(string launcherToken)
     {
