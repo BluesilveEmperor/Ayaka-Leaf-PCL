@@ -24,6 +24,11 @@
 #   已存在则校验哈希后纳入产物清单；-WithCollabLite 时先经
 #   tools\collab-lite\build-collab-lite.ps1 构建（首次需联网下载 EasyTier 组件）。
 #
+# Rust 版协作轻量端（tools\collab-lite-rs）：
+#   release\AyakaCollabLite-Rust_<版本>_<平台>.zip + .sha256。
+#   已存在则校验哈希后纳入产物清单；-WithRustCollabLite 时先经
+#   tools\collab-lite-rs\package.ps1 构建（首次需联网下载 EasyTier 组件）。
+#
 # 本机运行目录：dist\ 存在时（本机日常运行布局），发布后自动同步新 exe 到
 # dist\AyakaLauncher.exe；exe 被占用（启动器正在运行）时只告警不失败。
 #
@@ -44,7 +49,8 @@ param(
     [string]$Configuration = 'Release',
     [string]$Platform = 'auto',
     [switch]$WithBundle,
-    [switch]$WithCollabLite
+    [switch]$WithCollabLite,
+    [switch]$WithRustCollabLite
 )
 
 $ErrorActionPreference = 'Stop'
@@ -269,6 +275,39 @@ if ($null -ne $collabLite) {
     Write-Host '警告：未找到轻量端安装包（release\AyakaCollabLite_*.zip）。可运行 tools\collab-lite\build-collab-lite.ps1 生成，或加 -WithCollabLite 随发布一并构建。'
 }
 
+# ---- 3.6 Rust 版协作轻量端（tools\collab-lite-rs）：构建（-WithRustCollabLite）或校验已有产物 ----
+if ($WithRustCollabLite) {
+    Write-Host '构建协作轻量端（Rust，tools\collab-lite-rs）…'
+    $rustPackageScript = Join-Path $root 'tools\collab-lite-rs\package.ps1'
+    $pwshCmd = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($null -ne $pwshCmd) {
+        & $pwshCmd.Source -NoProfile -ExecutionPolicy Bypass -File $rustPackageScript -Platform $Platform
+    } else {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $rustPackageScript -Platform $Platform
+    }
+    if ($LASTEXITCODE -ne 0) {
+        throw "构建 Rust 轻量端安装包失败（$LASTEXITCODE）"
+    }
+}
+$rustCollabLite = Get-ChildItem -LiteralPath $releaseDir -Filter "AyakaCollabLite-Rust_*_$Platform.zip" -File -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ($null -ne $rustCollabLite) {
+    $rustSidecar = "$($rustCollabLite.FullName).sha256"
+    $rustHash = (Get-FileHash -LiteralPath $rustCollabLite.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    if (Test-Path $rustSidecar) {
+        $rustSidecarHash = (Get-Content $rustSidecar -Raw).Trim().Split(' ')[0]
+        if ($rustSidecarHash -ne $rustHash) {
+            throw "Rust 轻量端哈希与伴生 .sha256 不一致（$rustHash ≠ $rustSidecarHash），产物疑似损坏：$($rustCollabLite.FullName)"
+        }
+    } else {
+        [System.IO.File]::WriteAllText($rustSidecar, "$rustHash  $($rustCollabLite.Name)`n", (New-Object System.Text.UTF8Encoding($false)))
+        Write-Host "已补生成 Rust 轻量端哈希伴生文件：$rustSidecar"
+    }
+    Write-Host ("Rust 轻量端安装包就绪：{0}" -f $rustCollabLite.Name)
+} else {
+    Write-Host '警告：未找到 Rust 版轻量端安装包（release\AyakaCollabLite-Rust_*.zip）。可运行 tools\collab-lite-rs\package.ps1 生成，或加 -WithRustCollabLite 随发布一并构建。'
+}
+
 # ---- 4. 可选：整合包（exe + runtime）----
 $bundle = $null
 if ($WithBundle) {
@@ -296,6 +335,11 @@ if ($WithBundle) {
 if ($null -ne $collabLite) {
     $liteSize = [math]::Round($collabLite.Length / 1MB, 2)
     Write-Host ("  {0}（{1} MB）+ .sha256" -f $collabLite.FullName, $liteSize)
+}
+
+if ($null -ne $rustCollabLite) {
+    $rustLiteSize = [math]::Round($rustCollabLite.Length / 1MB, 2)
+    Write-Host ("  {0}（{1} MB）+ .sha256" -f $rustCollabLite.FullName, $rustLiteSize)
 }
 
 Write-Host ''

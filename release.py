@@ -65,6 +65,7 @@ RUNTIME_DIR = ROOT / "runtime"
 RUNTIME_IMAGES = RUNTIME_DIR / "images"
 IMAGES_MANIFEST = RUNTIME_IMAGES / "images-manifest.json"
 COLLAB_LITE_BUILD = ROOT / "tools" / "collab-lite" / "build-collab-lite.ps1"
+RUST_COLLAB_LITE_BUILD = ROOT / "tools" / "collab-lite-rs" / "package.ps1"
 # git-bridge.tar.gz 为 Git-Bridge / MCP / 三方同步的必选镜像（启用对应功能时容器必需）
 REQUIRED_IMAGES = ["sharelatex-server-pro.tar.gz", "git-bridge.tar.gz", "mongo-8.0.tar.gz", "redis-7.tar.gz"]
 # tar.gz 等已压缩数据用最低压缩级（对已 gzip 内容再压缩几乎无收益，可大幅提速），
@@ -326,6 +327,56 @@ def provision_collab_lite(platform: str, with_build: bool) -> Path | None:
     return lite
 
 
+def find_rust_collab_lite() -> Path | None:
+    """定位 release 下最新的 Rust 版轻量端安装包（AyakaCollabLite-Rust_<版本>_<平台>.zip）。"""
+    candidates = [p for p in RELEASE_DIR.glob("AyakaCollabLite-Rust_*_*.zip") if p.is_file()]
+    return max(candidates, key=lambda p: p.stat().st_mtime) if candidates else None
+
+
+def build_rust_collab_lite(platform: str) -> None:
+    """经 tools/collab-lite-rs/package.ps1 构建 Rust 版轻量端安装包（优先 pwsh，缺失退回 powershell）。"""
+    print("构建协作轻量端（Rust）安装包（tools/collab-lite-rs）…")
+    shell = shutil.which("pwsh") or shutil.which("powershell")
+    if shell is None:
+        fail("未找到 pwsh / powershell，无法构建 Rust 轻量端安装包；请手动运行 tools/collab-lite-rs/package.ps1。")
+    result = subprocess.run(
+        [shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(RUST_COLLAB_LITE_BUILD),
+         "-Platform", platform],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    if result.stdout:
+        print(result.stdout, end="")
+    if result.returncode != 0:
+        if result.stderr:
+            print(result.stderr, end="")
+        fail(f"构建 Rust 轻量端安装包失败（{result.returncode}）")
+
+
+def provision_rust_collab_lite(platform: str, with_build: bool) -> Path | None:
+    """3.6 Rust 版协作轻量端：按需构建，校验伴生 .sha256（缺失则补生成）。
+
+    返回安装包路径（不存在且未构建时返回 None）。
+    """
+    if with_build:
+        build_rust_collab_lite(platform)
+    lite = find_rust_collab_lite()
+    if lite is None:
+        print("警告：未找到 Rust 版轻量端安装包（release\\AyakaCollabLite-Rust_*.zip）。"
+              "可运行 tools/collab-lite-rs/package.ps1 生成，或加 --with-rust-collab-lite 随发布一并构建。")
+        return None
+    digest = sha256_of(lite)
+    sidecar = lite.with_name(lite.name + ".sha256")
+    if sidecar.exists():
+        sidecar_hash = sidecar.read_text(encoding="utf-8").strip().split(" ")[0]
+        if sidecar_hash != digest:
+            fail(f"Rust 轻量端安装包哈希与伴生 .sha256 不一致（{digest} ≠ {sidecar_hash}），产物疑似损坏：{lite}")
+    else:
+        sidecar.write_text(f"{digest}  {lite.name}\n", encoding="ascii")
+        print(f"已补生成 Rust 轻量端哈希伴生文件：{sidecar}")
+    print(f"Rust 轻量端安装包就绪：{lite.name}")
+    return lite
+
+
 def compress_entries(zip_path: Path, activity: str, entries: list[tuple[Path, str]]) -> None:
     """流式压缩到 zip，带字节级进度条（条目内按 4MB 块推进）。"""
     zip_path = Path(zip_path)
@@ -441,6 +492,17 @@ def upload(platform_list: list[str], tag: str | None, title: str | None,
         print("警告：未找到轻量端安装包（release\\AyakaCollabLite_*.zip），本次 Release 不附带；"
               "可运行 tools/collab-lite/build-collab-lite.ps1 生成。")
 
+    # ---- 1.6 Rust 版协作轻量端（tools/collab-lite-rs）纳入 Release 附件清单 ----
+    rust_lite = find_rust_collab_lite()
+    if rust_lite is not None:
+        sidecar = rust_lite.with_name(rust_lite.name + ".sha256")
+        files.append(rust_lite)
+        if sidecar.exists():
+            files.append(sidecar)
+        print(f"附件纳入 Rust 轻量端安装包：{rust_lite.name}（{human_size(rust_lite)}）")
+    else:
+        print("警告：未找到 Rust 版轻量端安装包（release\\AyakaCollabLite-Rust_*.zip），本次 Release 不附带。")
+
     # ---- 2. 上传（gh CLI）----
     if shutil.which("gh") is None:
         print()
@@ -479,6 +541,8 @@ def main() -> None:
     parser.add_argument("--with-bundle", action="store_true", help="额外打包 exe + runtime 整合包")
     parser.add_argument("--with-collab-lite", action="store_true",
                         help="先经 tools/collab-lite/build-collab-lite.ps1 构建轻量端安装包（缺失时自动补建）")
+    parser.add_argument("--with-rust-collab-lite", action="store_true",
+                        help="先经 tools/collab-lite-rs/package.ps1 构建 Rust 版轻量端安装包（缺失时自动补建）")
     parser.add_argument("--bump", action="store_true", help="同步升级版本号（metadata.json + csproj）")
     parser.add_argument("--version", default=None, help="--bump 指定版本号 X.Y.Z（缺省 minor+1、patch 归零）")
     parser.add_argument("--code", type=int, default=None, help="--bump 指定版本 code（缺省 +1）")
@@ -558,6 +622,9 @@ def main() -> None:
     # ---- 3.5 轻量协作客户端安装包（US9）：构建（--with-collab-lite）或校验已有产物 ----
     collab_lite = provision_collab_lite(platform, args.with_collab_lite)
 
+    # ---- 3.6 Rust 版协作轻量端：构建（--with-rust-collab-lite）或校验已有产物 ----
+    rust_collab_lite = provision_rust_collab_lite(platform, args.with_rust_collab_lite)
+
     # ---- 4. 可选：整合包（exe + runtime）----
     bundle = None
     if args.with_bundle:
@@ -574,6 +641,8 @@ def main() -> None:
         print(f"  {bundle}（{human_size(bundle)}）")
     if collab_lite is not None:
         print(f"  {collab_lite}（{human_size(collab_lite)}）+ .sha256")
+    if rust_collab_lite is not None:
+        print(f"  {rust_collab_lite}（{human_size(rust_collab_lite)}）+ .sha256")
     print()
     print("发布完成。release/runtime.zip 仅供本机整合包与离线分发，不再随 Release 发布；运行时包统一由网盘 runtime.7z 分发。")
 
