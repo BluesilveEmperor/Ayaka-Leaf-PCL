@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -10,8 +11,8 @@ using PCL.Core.App;
 namespace PCL.Core.Ayakaleaf.Agent;
 
 /// <summary>
-/// 本机 MCP 工具注册表：Ayakaleaf 服务管理 + Overleaf 项目发现。
-/// 项目内容读写由 Overleaf 自带 MCP（每项目一个端点）承担。
+/// 本机 MCP 工具注册表：Ayakaleaf 服务管理、Overleaf 项目发现，
+/// 以及项目文件列出 / 读取 / 写入与编译（经启动器本机单连接，委托 <see cref="OverleafProjectContentService"/>）。
 /// </summary>
 internal static partial class AgentMcpTools
 {
@@ -111,14 +112,14 @@ internal static partial class AgentMcpTools
         new McpToolDefinition(
             "overleaf_list_projects",
             "列出当前启动器本地用户可访问的 Overleaf 项目（id、名称、最近更新时间、项目 MCP 地址）。" +
-            "需要服务栈正在运行。",
+            "如需一步获取服务状态、默认项目与文件树概要，请优先使用 overleaf_context；需要服务栈正在运行。",
             EmptySchema(),
             (_, ct) => ListProjectsAsync(ct)),
 
         new McpToolDefinition(
             "overleaf_mcp_endpoint",
-            "返回指定项目的 Overleaf MCP 端点地址与鉴权方式。项目内容读写请连接该端点" +
-            "（鉴权：Authorization: Bearer <Overleaf 个人访问令牌>），可在启动器设置页一键生成客户端配置。",
+            "返回指定项目的 Overleaf 原生 MCP 端点地址与鉴权方式。仅在需要 git 操作或评论 / 项目设置等原生增强能力时连接；" +
+            "文件读写与编译请直接用本服务的 overleaf_* 工具即可（无需个人访问令牌）。该端点需启用 Git-Bridge。",
             new JsonObject
             {
                 ["type"] = "object",
@@ -133,6 +134,94 @@ internal static partial class AgentMcpTools
                 ["required"] = new JsonArray("project_id"),
             },
             (args, _) => Task.FromResult(McpEndpoint(args))),
+
+        new McpToolDefinition(
+            "overleaf_context",
+            "一步获取全量上下文：服务运行状态、站点地址、默认项目、其文件树有界概要、其余项目摘要与快速上手说明。" +
+            "Agent 连接后应首先调用本工具；服务未运行时返回启动指引（非裸错误）。",
+            new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = new JsonObject
+                {
+                    ["project_id"] = ProjectIdProperty("可选：查看指定项目的文件树概要；省略则使用设置页选中的默认项目。"),
+                },
+            },
+            (args, ct) => ContextAsync(args, ct)),
+
+        new McpToolDefinition(
+            "overleaf_list_files",
+            "列出项目文件树（相对路径 + 类型 doc/file）。project_id 可省略，缺省作用于设置页选中的默认项目。" +
+            "需要服务运行中；所有内容操作都会校验项目归属于当前本地用户。",
+            ProjectIdOnlySchema(),
+            (args, ct) => ListFilesAsync(args, ct)),
+
+        new McpToolDefinition(
+            "overleaf_read_file",
+            "读取项目中的文本文档全文（如 .tex / .bib / .sty）。二进制文件仅返回元数据与「不回传内容」的说明。" +
+            "project_id 可省略（默认项目）。读取失败时自动回退项目整包下载通道。",
+            new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = new JsonObject
+                {
+                    ["project_id"] = ProjectIdProperty("可选：24 位十六进制项目标识；省略则作用于默认项目。"),
+                    ["path"] = new JsonObject
+                    {
+                        ["type"] = "string",
+                        ["description"] = "项目内相对路径（如 main.tex 或 sections/intro.tex；可先调用 overleaf_list_files）。",
+                    },
+                },
+                ["required"] = new JsonArray("path"),
+            },
+            (args, ct) => ReadFileAsync(args, ct)),
+
+        new McpToolDefinition(
+            "overleaf_write_file",
+            "把文本内容写回项目：既有文本文档走编辑器保存同通道、整文件替换（『最后写入者胜』），" +
+            "工作台与在线协作者数秒内实时可见；未知路径将新建文件并自动创建父目录。" +
+            "project_id 可省略（默认项目）。注意：不提供删除工具（删除/重命名请在 Overleaf 工作台操作）；" +
+            "已存在的二进制文件不会被文本覆盖（会被明确拒绝）。",
+            new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = new JsonObject
+                {
+                    ["project_id"] = ProjectIdProperty("可选：24 位十六进制项目标识；省略则作用于默认项目。"),
+                    ["path"] = new JsonObject
+                    {
+                        ["type"] = "string",
+                        ["description"] = "项目内相对路径（如 main.tex 或 new/chapter.tex）。",
+                    },
+                    ["content"] = new JsonObject
+                    {
+                        ["type"] = "string",
+                        ["description"] = "完整文件内容（整文件替换，不做增量合并）。",
+                    },
+                },
+                ["required"] = new JsonArray("path", "content"),
+            },
+            (args, ct) => WriteFileAsync(args, ct)),
+
+        new McpToolDefinition(
+            "overleaf_compile",
+            "触发项目编译并返回状态与日志尾部（≤120 行，成功失败均返回）。" +
+            "include_pdf=true 且编译成功时，会把 PDF 保存为本机文件并返回其绝对路径；编译失败不产出 PDF。" +
+            "project_id 可省略（默认项目）。编译同步等待，最长约 180 秒。",
+            new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = new JsonObject
+                {
+                    ["project_id"] = ProjectIdProperty("可选：24 位十六进制项目标识；省略则作用于默认项目。"),
+                    ["include_pdf"] = new JsonObject
+                    {
+                        ["type"] = "boolean",
+                        ["description"] = "为 true 且编译成功时取回 PDF 产物并返回本机绝对路径，默认 false。",
+                    },
+                },
+            },
+            (args, ct) => CompileAsync(args, ct)),
     };
 
     private static JsonObject EmptySchema() => new()
@@ -299,6 +388,415 @@ internal static partial class AgentMcpTools
         return McpToolResult.Ok(payload.ToJsonString());
     }
 
+    // ---------------- 项目内容（MCP 直连直写 / 编译） ----------------
+
+    private static JsonObject ProjectIdProperty(string description) => new()
+    {
+        ["type"] = "string",
+        ["description"] = description,
+    };
+
+    private static JsonObject ProjectIdOnlySchema() => new()
+    {
+        ["type"] = "object",
+        ["properties"] = new JsonObject
+        {
+            ["project_id"] = ProjectIdProperty("可选：24 位十六进制项目标识；省略则作用于默认项目。"),
+        },
+    };
+
+    /// <summary>
+    /// 解析目标项目：显式 project_id（24 位十六进制校验）→ 配置默认项目 → 指引用错误（无副作用）。
+    /// </summary>
+    private static (string? Id, string? Error) ResolveProjectId(JsonObject? args)
+    {
+        var explicitId = GetString(args, "project_id")?.Trim();
+        if (!string.IsNullOrEmpty(explicitId))
+        {
+            if (!ProjectIdRegex().IsMatch(explicitId))
+                return (null, "project_id 必须是 24 位十六进制项目标识（可从 overleaf_context 或 overleaf_list_projects 获取）。");
+            return (explicitId, null);
+        }
+
+        var defaultId = (Config.Ayakaleaf.McpDefaultProjectId ?? "").Trim();
+        if (!string.IsNullOrEmpty(defaultId) && ProjectIdRegex().IsMatch(defaultId))
+            return (defaultId, null);
+
+        return (null,
+            "未指定 project_id，且设置页尚未选择默认项目。请二选一：\n" +
+            "1) 调用 overleaf_context / overleaf_list_projects 查看项目后，在启动器「设置 → Ayakaleaf → AI Agent 接入（MCP）→ 项目」选择一个默认项目；\n" +
+            "2) 在本次调用中显式传入 project_id（24 位十六进制标识）。");
+    }
+
+    /// <summary>服务未运行时返回启动指引（isError）；运行中返回 null。</summary>
+    private static async Task<McpToolResult?> EnsureServiceRunningOrFailAsync(CancellationToken ct)
+    {
+        if (await OverleafProjectContentService.IsServiceRunningAsync(ct).ConfigureAwait(false))
+            return null;
+        return McpToolResult.Fail(OverleafProjectContentService.ServiceOfflineGuidance);
+    }
+
+    private static async Task<McpToolResult> ListFilesAsync(JsonObject? args, CancellationToken ct)
+    {
+        var offline = await EnsureServiceRunningOrFailAsync(ct).ConfigureAwait(false);
+        if (offline is not null) return offline;
+
+        var (id, error) = ResolveProjectId(args);
+        if (id is null) return McpToolResult.Fail(error!);
+
+        try
+        {
+            await OverleafProjectContentService.EnsureProjectAccessAsync(id, ct).ConfigureAwait(false);
+            var tree = await OverleafProjectContentService.GetProjectTreeAsync(id, ct).ConfigureAwait(false);
+            if (tree is null) return McpToolResult.Fail($"项目 {id} 不存在或无法读取文件树。");
+
+            var entries = new List<(string Path, string Kind)>();
+            entries.AddRange(tree.Docs.Keys.Select(p => (Path: p, Kind: "doc")));
+            entries.AddRange(tree.Files.Keys.Select(p => (Path: p, Kind: "file")));
+            entries.Sort((a, b) => string.CompareOrdinal(a.Path, b.Path));
+
+            var payload = new JsonArray(entries.Select(e => (JsonNode?)new JsonObject
+            {
+                ["path"] = e.Path,
+                ["kind"] = e.Kind,
+            }).ToArray());
+            return McpToolResult.Ok(payload.ToJsonString());
+        }
+        catch (Exception ex)
+        {
+            return McpToolResult.Fail(ex.Message);
+        }
+    }
+
+    private static async Task<McpToolResult> ReadFileAsync(JsonObject? args, CancellationToken ct)
+    {
+        var offline = await EnsureServiceRunningOrFailAsync(ct).ConfigureAwait(false);
+        if (offline is not null) return offline;
+
+        var (id, error) = ResolveProjectId(args);
+        if (id is null) return McpToolResult.Fail(error!);
+
+        var path = OverleafProjectContentService.NormalizeProjectPath(GetString(args, "path"));
+        if (string.IsNullOrEmpty(path))
+            return McpToolResult.Fail("path 不能为空，且必须是项目内相对路径（如 main.tex）。");
+
+        try
+        {
+            await OverleafProjectContentService.EnsureProjectAccessAsync(id, ct).ConfigureAwait(false);
+            var tree = await OverleafProjectContentService.GetProjectTreeAsync(id, ct).ConfigureAwait(false);
+            if (tree is null) return McpToolResult.Fail($"项目 {id} 不存在或无法读取文件树。");
+
+            if (tree.Docs.TryGetValue(path, out var docId))
+            {
+                try
+                {
+                    var content = await OverleafProjectContentService.ReadDocAsync(id, docId, ct).ConfigureAwait(false);
+                    return McpToolResult.Ok(content);
+                }
+                catch (Exception)
+                {
+                    // 读取通道失败：回退项目整包下载解包读取
+                    var fallback = await OverleafProjectContentService
+                        .ReadProjectFileTextAsync(id, path, ct).ConfigureAwait(false);
+                    if (fallback is not null) return McpToolResult.Ok(fallback);
+                    return McpToolResult.Fail(
+                        $"读取文档「{path}」失败：文档读取通道与回退通道均不可用，请重试或查看服务日志。");
+                }
+            }
+
+            if (tree.Files.ContainsKey(path))
+            {
+                var size = await OverleafProjectContentService.TryGetFileSizeAsync(id, path, ct).ConfigureAwait(false);
+                var meta = new JsonObject
+                {
+                    ["path"] = path,
+                    ["kind"] = "file",
+                    ["binary"] = true,
+                    ["sizeBytes"] = size.HasValue ? (JsonNode?)JsonValue.Create(size.Value) : null,
+                    ["note"] = "这是二进制文件（如图片 / PDF），不通过本工具回传内容；请在工作台查看或下载。",
+                };
+                return McpToolResult.Ok(meta.ToJsonString());
+            }
+
+            return McpToolResult.Fail($"项目内不存在文件「{path}」。可先调用 overleaf_list_files 查看准确路径。");
+        }
+        catch (Exception ex)
+        {
+            return McpToolResult.Fail(ex.Message);
+        }
+    }
+
+    private static async Task<McpToolResult> WriteFileAsync(JsonObject? args, CancellationToken ct)
+    {
+        var offline = await EnsureServiceRunningOrFailAsync(ct).ConfigureAwait(false);
+        if (offline is not null) return offline;
+
+        var (id, error) = ResolveProjectId(args);
+        if (id is null) return McpToolResult.Fail(error!);
+
+        var path = OverleafProjectContentService.NormalizeProjectPath(GetString(args, "path"));
+        if (string.IsNullOrEmpty(path))
+            return McpToolResult.Fail("path 不能为空，且必须是项目内相对路径（如 main.tex）。");
+        var content = GetString(args, "content");
+        if (content is null)
+            return McpToolResult.Fail("content 不能为空（整文件替换，请提供完整文件内容）。");
+
+        try
+        {
+            await OverleafProjectContentService.EnsureProjectAccessAsync(id, ct).ConfigureAwait(false);
+            var tree = await OverleafProjectContentService.GetProjectTreeAsync(id, ct).ConfigureAwait(false);
+            if (tree is null) return McpToolResult.Fail($"项目 {id} 不存在或无法读取文件树。");
+
+            if (tree.Docs.TryGetValue(path, out var docId))
+            {
+                await OverleafProjectContentService.WriteDocAsync(id, docId, content, ct: ct).ConfigureAwait(false);
+                return McpToolResult.Ok(WriteConfirmation(path, "已写入既有文本文档"));
+            }
+
+            if (tree.Files.ContainsKey(path))
+                return McpToolResult.Fail(
+                    $"目标路径「{path}」已存在二进制文件，无法以文本方式覆盖。请在工作台项目页替换该文件（本工具不处理二进制写入）。");
+
+            if (!OverleafProjectContentService.IsDocFile(path))
+                return McpToolResult.Fail(
+                    $"「{path}」不是受支持的文本文件类型，无法新建。本工具仅创建文本文档（.tex/.bib/.sty/.md 等）；二进制文件请在 Overleaf 工作台上传。");
+
+            var sid = await OverleafProjectContentService.LoginSessionAsync(ct).ConfigureAwait(false);
+            var csrf = await OverleafProjectContentService.GetSessionCsrfAsync(sid, ct).ConfigureAwait(false);
+            if (string.IsNullOrEmpty(csrf))
+                return McpToolResult.Fail("获取会话令牌失败：服务未就绪或会话已失效，请重启服务后重试。");
+
+            var bytes = Encoding.UTF8.GetBytes(content);
+            await OverleafProjectContentService.UploadFileAsync(
+                sid, csrf, id, tree.RootFolderId, path, bytes, ct).ConfigureAwait(false);
+            return McpToolResult.Ok(WriteConfirmation(path, "已新建文件（父目录自动创建）"));
+        }
+        catch (Exception ex)
+        {
+            return McpToolResult.Fail(ex.Message);
+        }
+    }
+
+    private static string WriteConfirmation(string path, string action)
+    {
+        return action + "：" + path + "\n" +
+               "写入与编辑器保存同通道，工作台与在线协作者数秒内可见；语义为整文件替换『最后写入者胜』。" +
+               "如需删除或重命名文件，请在 Overleaf 工作台操作（本服务不提供删除工具）。";
+    }
+
+    private static async Task<McpToolResult> CompileAsync(JsonObject? args, CancellationToken ct)
+    {
+        var offline = await EnsureServiceRunningOrFailAsync(ct).ConfigureAwait(false);
+        if (offline is not null) return offline;
+
+        var (id, error) = ResolveProjectId(args);
+        if (id is null) return McpToolResult.Fail(error!);
+        var includePdf = GetBool(args, "include_pdf", false);
+
+        try
+        {
+            await OverleafProjectContentService.EnsureProjectAccessAsync(id, ct).ConfigureAwait(false);
+            var result = await OverleafProjectContentService.CompileAsync(id, ct).ConfigureAwait(false);
+
+            var outputs = result.OutputFiles.Select(f => (JsonNode?)new JsonObject
+            {
+                ["path"] = f.Path,
+                ["type"] = f.Type,
+                ["url"] = f.Url,
+            }).ToArray();
+
+            string? logTail = null;
+            string? pdfPath = null;
+
+            // 日志尾部：成功与失败均返回（失败时用于定位错误）
+            var log = OverleafProjectContentService.FindOutputFile(result, "log");
+            if (log is not null)
+            {
+                try
+                {
+                    logTail = await OverleafProjectContentService.ReadLogTailAsync(log, 120, ct).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    logTail = "（日志读取失败：" + ex.Message + "）";
+                }
+            }
+
+            // PDF 仅编译成功时才取回（失败不产出 PDF）
+            if (result.IsSuccess && includePdf)
+            {
+                var pdf = OverleafProjectContentService.FindOutputFile(result, "pdf");
+                if (pdf is not null)
+                {
+                    try
+                    {
+                        pdfPath = await OverleafProjectContentService
+                            .SavePdfOutputAsync(id, pdf, ct).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        pdfPath = "（PDF 取回失败：" + ex.Message + "）";
+                    }
+                }
+            }
+
+            var payload = new JsonObject
+            {
+                ["projectId"] = id,
+                ["status"] = string.IsNullOrEmpty(result.Status)
+                    ? (result.IsSuccess ? "success" : "unknown")
+                    : result.Status,
+                ["success"] = result.IsSuccess,
+                ["outputFiles"] = new JsonArray(outputs),
+                ["logTail"] = logTail,
+                ["pdfPath"] = pdfPath,
+                ["note"] = result.IsSuccess
+                    ? (includePdf
+                        ? "编译成功；PDF 已保存为本机文件（见 pdfPath），可直接用文件工具读取。"
+                        : "编译成功；如需 PDF，请以 include_pdf=true 重新调用。")
+                    : "编译失败：请依据日志尾部定位错误并修改后重试；编译失败不会产出 PDF。",
+            };
+            return McpToolResult.Ok(payload.ToJsonString());
+        }
+        catch (Exception ex)
+        {
+            return McpToolResult.Fail("编译失败：" + ex.Message);
+        }
+    }
+
+    private static async Task<McpToolResult> ContextAsync(JsonObject? args, CancellationToken ct)
+    {
+        if (!await OverleafProjectContentService.IsServiceRunningAsync(ct).ConfigureAwait(false))
+        {
+            var offline = new JsonObject
+            {
+                ["running"] = false,
+                ["siteUrl"] = AyakaleafService.BaseUrl,
+                ["guidance"] = OverleafProjectContentService.ServiceOfflineGuidance,
+            };
+            return McpToolResult.Ok(offline.ToJsonString());
+        }
+
+        try
+        {
+            var projects = await OverleafProjectCatalog.ListAsync(ct).ConfigureAwait(false);
+            var (requestedId, _) = ResolveProjectId(args);
+            var defaultId = (Config.Ayakaleaf.McpDefaultProjectId ?? "").Trim();
+            var targetId = !string.IsNullOrEmpty(requestedId)
+                ? requestedId
+                : (ProjectIdRegex().IsMatch(defaultId) ? defaultId : null);
+
+            OverleafProjectInfo? target = null;
+            if (!string.IsNullOrEmpty(targetId))
+                target = projects.FirstOrDefault(
+                    p => string.Equals(p.Id, targetId, StringComparison.OrdinalIgnoreCase));
+
+            JsonObject? treeSummary = null;
+            string? treeError = null;
+            if (target is not null)
+            {
+                try
+                {
+                    var tree = await OverleafProjectContentService
+                        .GetProjectTreeAsync(target.Id, ct).ConfigureAwait(false);
+                    if (tree is not null) treeSummary = BuildTreeSummary(tree);
+                }
+                catch (Exception ex)
+                {
+                    treeError = ex.Message;
+                }
+            }
+
+            var payload = new JsonObject
+            {
+                ["running"] = true,
+                ["siteUrl"] = AyakaleafService.BaseUrl,
+                ["defaultProject"] = target is null
+                    ? null
+                    : new JsonObject
+                    {
+                        ["id"] = target.Id,
+                        ["name"] = target.Name,
+                        ["lastUpdated"] = target.LastUpdated,
+                    },
+                ["projectTreeSummary"] = treeSummary,
+                ["projects"] = new JsonArray(projects.Select(p => (JsonNode?)new JsonObject
+                {
+                    ["id"] = p.Id,
+                    ["name"] = p.Name,
+                }).ToArray()),
+                ["quickStart"] = BuildQuickStart(target is not null),
+                ["treeError"] = treeError,
+            };
+            return McpToolResult.Ok(payload.ToJsonString());
+        }
+        catch (Exception ex)
+        {
+            return McpToolResult.Fail(ex.Message);
+        }
+    }
+
+    /// <summary>文件树有界概要：顶层文件夹计数 + 总计数 + ≤50 条目（完整树由 overleaf_list_files 提供）。</summary>
+    private static JsonObject BuildTreeSummary(ProjectTree tree)
+    {
+        var entries = new List<(string Path, string Kind)>();
+        entries.AddRange(tree.Docs.Keys.Select(p => (Path: p, Kind: "doc")));
+        entries.AddRange(tree.Files.Keys.Select(p => (Path: p, Kind: "file")));
+        entries.Sort((a, b) => string.CompareOrdinal(a.Path, b.Path));
+
+        // 顶层分组计数（根目录直属文件归入 "" 组）
+        var groups = new Dictionary<string, (int Docs, int Files)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, kind) in entries)
+        {
+            var slash = path.IndexOf('/');
+            var group = slash > 0 ? path[..slash] : "";
+            groups.TryGetValue(group, out var counts);
+            groups[group] = kind == "doc"
+                ? (counts.Docs + 1, counts.Files)
+                : (counts.Docs, counts.Files + 1);
+        }
+
+        var folderArray = new JsonArray();
+        foreach (var kvp in groups.OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            folderArray.Add(new JsonObject
+            {
+                ["path"] = kvp.Key.Length == 0 ? "(root)" : kvp.Key,
+                ["documentCount"] = kvp.Value.Docs,
+                ["fileCount"] = kvp.Value.Files,
+            });
+        }
+
+        var sample = entries.Take(50).Select(e => (JsonNode?)new JsonObject
+        {
+            ["path"] = e.Path,
+            ["kind"] = e.Kind,
+        }).ToArray();
+
+        return new JsonObject
+        {
+            ["rootFolderId"] = tree.RootFolderId,
+            ["documentCount"] = tree.Docs.Count,
+            ["fileCount"] = tree.Files.Count,
+            ["topLevelFolders"] = folderArray,
+            ["sample"] = new JsonArray(sample),
+            ["truncated"] = entries.Count > 50,
+        };
+    }
+
+    private static string BuildQuickStart(bool hasDefault)
+    {
+        var sb = new StringBuilder();
+        sb.Append("工作流：overleaf_context（本工具）→ overleaf_list_files / overleaf_read_file → overleaf_write_file → overleaf_compile。\n");
+        sb.Append("project_id 可省略，缺省作用于设置页选中的默认项目。\n");
+        if (!hasDefault)
+            sb.Append("当前未确定默认项目：请在「设置 → Ayakaleaf → AI Agent 接入（MCP）→ 项目」选择一个默认项目，或在调用时显式传入 project_id。\n");
+        sb.Append("写入与编辑器保存同通道，工作台与在线协作者实时可见；语义为整文件替换『最后写入者胜』。\n");
+        sb.Append("本服务不提供删除工具，删除 / 重命名请在工作台操作。\n");
+        sb.Append("服务未运行时先调用 ayakaleaf_start，待状态变为运行中后重试。");
+        return sb.ToString();
+    }
+
     // ---------------- 工具函数 ----------------
 
     private static string? GetString(JsonObject? args, string name)
@@ -329,6 +827,20 @@ internal static partial class AgentMcpTools
             return fallback;
         }
         return Math.Clamp(value, min, max);
+    }
+
+    private static bool GetBool(JsonObject? args, string name, bool fallback)
+    {
+        var node = args?[name];
+        if (node is null) return fallback;
+        try
+        {
+            return node.GetValue<bool>();
+        }
+        catch
+        {
+            return fallback;
+        }
     }
 
     /// <summary>日志脱敏：替换本机 MCP 令牌与 Overleaf PAT。</summary>

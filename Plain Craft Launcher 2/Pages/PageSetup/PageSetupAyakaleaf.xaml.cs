@@ -18,6 +18,8 @@ public partial class PageSetupAyakaleaf
     public PageSetupAyakaleaf()
     {
         InitializeComponent();
+        // 默认项目选择变化 → 持久化 AyakaleafMcpDefaultProjectId（程序化刷新时由 guard 抑制）
+        ComboMcpProjects.SelectionChanged += ComboMcpProjects_SelectionChanged;
         Loaded += PageSetupAyakaleaf_Loaded;
         Loaded += (_, _) => Reload();
     }
@@ -216,12 +218,17 @@ public partial class PageSetupAyakaleaf
     private async void BtnMcpRefreshProjects_OnClick(object sender, MouseButtonEventArgs e) =>
         await RefreshProjectsAsync(silent: false);
 
-    /// <summary>刷新项目下拉框（服务未运行时清空并静默跳过）。</summary>
+    /// <summary>抑制程序化刷新项目下拉时的选中写入（只有用户手动选择才持久化）。</summary>
+    private bool _suppressProjectSelectionWrite;
+
+    /// <summary>刷新项目下拉框（服务未运行时清空并静默跳过）；恢复当前默认项目的选中状态。</summary>
     private async Task RefreshProjectsAsync(bool silent)
     {
         if (!await AyakaleafService.IsContainerRunningAsync(AyakaleafService.OverleafContainer))
         {
-            ComboMcpProjects.ItemsSource = null;
+            _suppressProjectSelectionWrite = true;
+            try { ComboMcpProjects.ItemsSource = null; }
+            finally { _suppressProjectSelectionWrite = false; }
             if (!silent)
                 HintService.Hint(Lang.Text("Setup.Ayakaleaf.Mcp.Projects.Offline"), log: false);
             return;
@@ -229,9 +236,24 @@ public partial class PageSetupAyakaleaf
         try
         {
             var projects = await OverleafProjectCatalog.ListAsync();
-            ComboMcpProjects.ItemsSource = projects;
-            if (projects.Count > 0)
-                ComboMcpProjects.SelectedIndex = 0;
+            _suppressProjectSelectionWrite = true;
+            try
+            {
+                ComboMcpProjects.ItemsSource = projects;
+                if (projects.Count > 0)
+                {
+                    var savedId = (Config.Ayakaleaf.McpDefaultProjectId ?? "").Trim();
+                    var index = string.IsNullOrEmpty(savedId)
+                        ? -1
+                        : projects.FindIndex(p =>
+                            string.Equals(p.Id, savedId, StringComparison.OrdinalIgnoreCase));
+                    ComboMcpProjects.SelectedIndex = index >= 0 ? index : 0;
+                }
+            }
+            finally
+            {
+                _suppressProjectSelectionWrite = false;
+            }
         }
         catch (Exception ex)
         {
@@ -240,52 +262,42 @@ public partial class PageSetupAyakaleaf
         }
     }
 
+    /// <summary>用户手动选择默认项目：写入配置（省略 project_id 时 MCP 项目工具作用于该项目）。</summary>
+    private void ComboMcpProjects_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressProjectSelectionWrite || ModAnimation.AniControlEnabled != 0)
+            return;
+        if (ComboMcpProjects.SelectedItem is OverleafProjectInfo project)
+            ConfigService.TrySetValue("AyakaleafMcpDefaultProjectId", project.Id);
+    }
+
     private async void BtnMcpCopyClaude_OnClick(object sender, MouseButtonEventArgs e) =>
-        await CopyMcpConfigAsync((launcher, pat, projectId) =>
-            AgentClientConfig.ClaudeCommands(launcher, pat, projectId));
+        await CopyMcpConfigAsync(AgentClientConfig.ClaudeCommands);
 
     private async void BtnMcpCopyDeveco_OnClick(object sender, MouseButtonEventArgs e) =>
-        await CopyMcpConfigAsync((launcher, pat, projectId) =>
-            AgentClientConfig.DevecoJson(launcher, pat, projectId));
+        await CopyMcpConfigAsync(AgentClientConfig.DevecoJson);
 
     private async void BtnMcpCopyGeneric_OnClick(object sender, MouseButtonEventArgs e) =>
-        await CopyMcpConfigAsync((launcher, pat, projectId) =>
-            AgentClientConfig.GenericJson(launcher, pat, projectId));
+        await CopyMcpConfigAsync(AgentClientConfig.GenericJson);
 
     /// <summary>
-    ///     生成并复制客户端配置：先确保 Overleaf PAT 可用（必要时自动签发），
-    ///     再按当前选中项目生成两个 MCP 服务器（ayakaleaf + overleaf）的配置文本。
+    ///     生成并复制客户端配置：仅含启动器本机 MCP 单服务器（不含 Overleaf 个人访问令牌）；
+    ///     默认项目仅影响项目工具的缺省目标，未选择默认项目不阻塞复制。
     /// </summary>
-    private async Task CopyMcpConfigAsync(Func<string, string, string, string> build)
+    private Task CopyMcpConfigAsync(Func<string, string> build)
     {
-        if (ComboMcpProjects.SelectedItem is not OverleafProjectInfo project)
-        {
-            HintService.Hint(Lang.Text("Setup.Ayakaleaf.Mcp.NeedProject"), log: false);
-            return;
-        }
-
-        string pat;
-        try
-        {
-            pat = await AyakaleafPatService.GetOrCreateTokenAsync();
-        }
-        catch (Exception ex)
-        {
-            HintService.Hint(ex.Message, log: false);
-            return;
-        }
-
         var launcherToken = AgentMcpHost.EnsureToken();
         TextMcpToken.Text = launcherToken;
         try
         {
-            Clipboard.SetText(build(launcherToken, pat, project.Id));
+            Clipboard.SetText(build(launcherToken));
             HintService.Hint(Lang.Text("Setup.Ayakaleaf.Mcp.Copied"), log: false);
         }
         catch (Exception ex)
         {
             ModBase.Log(ex, "[Ayakaleaf] 复制 MCP 客户端配置失败");
         }
+        return Task.CompletedTask;
     }
 
     /// <summary>

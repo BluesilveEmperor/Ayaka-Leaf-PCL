@@ -164,22 +164,21 @@ Bind an Ayakaleaf project to a local folder with two-way sync and get a hybrid "
 
 ## 🤖 AI agent access (MCP)
 
-Expose the local Ayakaleaf instance to local AI coding assistants (DevEco Code / Claude Code / WorkBuddy / ChatGPT desktop, etc.) so agents can manage the service and edit projects directly:
+Expose the local Ayakaleaf instance to local AI coding assistants (DevEco Code / Claude Code / WorkBuddy / ChatGPT desktop, etc.). With the launcher's single local MCP connection, an agent can manage the service and list / read / write project sources and trigger compiles directly inside the workbench:
 
 1. Settings → Ayakaleaf → **AI agent access (MCP)**: enable **local MCP server** (default port `8090`, loopback-only, bearer-token auth)
-2. Enable **Git-Bridge** above and restart the service (Overleaf's built-in MCP is gated by the same switch)
-3. Start the service, click **Refresh** and pick the target project in the dropdown
-4. Click **Copy Claude Code / DevEco Code / generic JSON** for your client and paste the config (it contains both MCP servers):
-   - `ayakaleaf` (`http://127.0.0.1:8090/mcp`): service status, start / stop / deploy, container logs, project list and per-project MCP URLs
-   - `overleaf` (`http://localhost:8080/project/<projectId>/mcp`): Overleaf's own MCP — list / read / edit / write / delete files, compile and fetch logs & PDF, comments and project settings
-5. Restart the client, then the tools are available to your agent
+2. Start the service, click **Refresh** and pick a **default project** in the dropdown (project tools may omit `project_id` and then act on it)
+3. Click **Copy Claude Code / DevEco Code / generic JSON** for your client and paste the config (**single local MCP server only**; no Overleaf personal access token)
+4. Restart the client; once connected, call `overleaf_context` once to get service status, the default project, a file-tree summary and quick-start notes
+5. Then run the `overleaf_list_files → overleaf_read_file → overleaf_write_file → overleaf_compile` loop
 
 **Notes**:
 
-- The MCP server runs with the launcher; closing the launcher stops it. The launcher token can be regenerated in Settings; the Overleaf personal access token (`olp_…`, valid for 1 year) is issued automatically for the current account the first time you copy a config
+- File read/write and compile all run over the single local MCP connection — **no Git-Bridge, no personal access token, no local clone or git** required; Git-Bridge is only needed for git operations or Overleaf-native capabilities such as comments / project settings
+- Writes use the same channel as editor saves, so the workbench and online collaborators see them live within seconds; the semantics are whole-file replace "last writer wins", with no delete tool (delete / rename in the workbench)
+- The MCP server runs with the launcher; closing the launcher stops it. The launcher token can be regenerated in Settings
 - All endpoints are loopback-only and tokens are written only to your own client config — never commit them
 - ChatGPT web connectors require a public HTTPS URL, so localhost does not work there; the desktop app can add a local HTTP connector in developer mode
-- Project edits go through the same channel as the editor, so online collaborators see them live; if folder sync and an agent change the same file, both versions are preserved as conflict copies
 
 ## 💻 Supported Platforms
 

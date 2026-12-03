@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using PCL.Core.App;
 using PCL.Core.Ayakaleaf;
+using PCL.Core.Ayakaleaf.Agent;
 using PCL.Core.Users;
 
 namespace PCL;
@@ -158,7 +159,8 @@ public partial class PageServiceLeft
                 var userName = LocalUserSession.Instance.Current?.UserName ?? string.Empty;
                 var account = AyakaleafAccountService.GetOrCreateAccountAsync(userName)
                     .GetAwaiter().GetResult();
-                var sid = AyakaleafAccountService.LoginAsync(account).GetAwaiter().GetResult();
+                // 复用共享会话缓存：同步/MCP/工作台共用同一 overleaf.sid，避免重复登录触发 /login 限流
+                var sid = OverleafProjectContentService.LoginSessionAsync().GetAwaiter().GetResult();
                 ModBase.RunInUi(() => new WorkbenchWindow(account, sid).Show());
             }
             catch (AyakaleafAccountException ex)
@@ -192,6 +194,23 @@ public partial class PageServiceLeft
         catch (Exception ex)
         {
             ModBase.Log(ex, "[Ayakaleaf] 打开账户管理失败");
+        }
+    }
+
+    /// <summary>
+    /// 打开本地同步管理窗口：不依赖工作台内页面（WebView2 会遮挡 WPF 叠加层），
+    /// 未带项目时由管理窗口自行选择项目建立绑定。
+    /// </summary>
+    private void BtnSync_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        try
+        {
+            new SyncBindingsWindow(null, null).Show();
+        }
+        catch (Exception ex)
+        {
+            ModBase.Log(ex, "[Ayakaleaf] 打开本地同步管理窗口失败");
+            HintService.Hint("打开本地同步管理失败：" + ex.Message, HintType.Error);
         }
     }
 }

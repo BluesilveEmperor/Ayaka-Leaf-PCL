@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -11,6 +10,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using PCL.Core.App;
+using PCL.Core.Ayakaleaf.Agent;
 using PCL.Core.Logging;
 using PCL.Core.Users;
 
@@ -135,9 +135,6 @@ public static partial class FolderSyncService
     /// <summary>冲突副本命名：名称.conflict-YYYYMMDD-HHMMSS.扩展名。</summary>
     private const string ConflictInfix = ".conflict-";
 
-    /// <summary>容器侧同步负载目录（doc-updater setDoc JSON / 上传中转）。</summary>
-    private const string ContainerWorkDir = "/tmp/ayaka-sync";
-
     /// <summary>远端轮询间隔（秒）。</summary>
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(30);
 
@@ -154,8 +151,6 @@ public static partial class FolderSyncService
     /// <summary>冲突副本匹配（含无扩展名形态）。</summary>
     [GeneratedRegex(@"\.conflict-\d{8}-\d{6}(\.[^.]*)?$")]
     private static partial Regex ConflictCopyRegex();
-
-    private static readonly HttpClient Http = CreateClient();
 
     /// <summary>同步通知（冲突 / 错误 / 信息）。后台线程触发，订阅方需自行调度到 UI 线程。</summary>
     public static event Action<SyncNotice>? NoticeReceived;
@@ -179,17 +174,6 @@ public static partial class FolderSyncService
             string.Equals(NormalizeLocalPath(b.LocalPath), normalized, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static HttpClient CreateClient()
-    {
-        var handler = new HttpClientHandler
-        {
-            UseProxy = false, // 本地服务，绝不能走系统代理
-            UseCookies = false, // 会话 Cookie 按请求手动附加
-            AllowAutoRedirect = false, // 会话失效时的 /login 跳转按失败处理，不跟随
-        };
-        return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(120) };
-    }
-
     // ---------------- 运行时 ----------------
 
     private sealed class BindingRuntime
@@ -201,6 +185,9 @@ public static partial class FolderSyncService
         public readonly SemaphoreSlim CycleLock = new(1, 1);
         public DateTime LastErrorNoticeUtc = DateTime.MinValue;
         public string? LastErrorMessage;
+
+        /// <summary>服务端限流（HTTP 429）后的退避截止时间；期间轮询直接跳过，避免持续触发限流。</summary>
+        public DateTime BackoffUntilUtc = DateTime.MinValue;
     }
 
     private static readonly object RuntimeGate = new();
@@ -294,6 +281,8 @@ public static partial class FolderSyncService
     {
         _ = Task.Run(async () =>
         {
+            // 服务端限流退避期：跳过本轮，避免 429 自激循环（登录与下载都被限流）
+            if (runtime.BackoffUntilUtc > DateTime.UtcNow) return;
             if (!await runtime.CycleLock.WaitAsync(0).ConfigureAwait(false)) return;
             try
             {
@@ -492,16 +481,16 @@ public static partial class FolderSyncService
         var conflicts = 0;
         var errors = 0;
 
-        // 1) 会话登录（本地用户对应账号，与工作台同一账号体系）
+        // 1) 会话（进程内缓存复用；Overleaf /login 限流为每邮箱 10 次/120 秒，禁止每轮重登）
         string sid;
         try
         {
-            var userName = LocalUserSession.Instance.Current?.UserName ?? string.Empty;
-            var account = await AyakaleafAccountService.GetOrCreateAccountAsync(userName).ConfigureAwait(false);
-            sid = await AyakaleafAccountService.LoginAsync(account).ConfigureAwait(false);
+            sid = await OverleafProjectContentService.LoginSessionAsync(ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
+            if (ex.Message.Contains("429", StringComparison.Ordinal))
+                runtime.BackoffUntilUtc = DateTime.UtcNow.AddMinutes(3);
             RaiseError(runtime, "本地同步登录失败：" + ex.Message);
             return new SyncCycleStats(0, 0, 0, 1, ex.Message);
         }
@@ -514,6 +503,13 @@ public static partial class FolderSyncService
         }
         catch (Exception ex)
         {
+            // HTTP 429：Overleaf 限流触发，退避 3 分钟（限流窗口为 120 秒），期间跳过轮询
+            if (ex.Message.Contains("429", StringComparison.Ordinal))
+            {
+                runtime.BackoffUntilUtc = DateTime.UtcNow.AddMinutes(3);
+                LogWrapper.Warn(
+                    $"[Ayakaleaf][Sync] {binding.ProjectName}：服务端限流（HTTP 429），暂停同步 3 分钟后自动恢复");
+            }
             RaiseError(runtime, "下载项目内容失败：" + ex.Message);
             return new SyncCycleStats(0, 0, 0, 1, ex.Message);
         }
@@ -705,36 +701,9 @@ public static partial class FolderSyncService
 
     // ---------------- 拉取通道 ----------------
 
-    /// <summary>下载项目 zip。<paramref name="sid"/> 失效时自动重登一次。</summary>
-    private static async Task<byte[]> DownloadProjectZipAsync(string sid, string projectId, CancellationToken ct)
-    {
-        for (var attempt = 0; ; attempt++)
-        {
-            using var request = new HttpRequestMessage(
-                HttpMethod.Get, $"{AyakaleafService.BaseUrl}/Project/{projectId}/download/zip");
-            request.Headers.TryAddWithoutValidation("Cookie", "overleaf.sid=" + sid);
-            request.Headers.TryAddWithoutValidation("Accept", "application/zip");
-
-            using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
-                .ConfigureAwait(false);
-            if (response.IsSuccessStatusCode)
-            {
-                using var buffer = new MemoryStream();
-                await response.Content.CopyToAsync(buffer, ct).ConfigureAwait(false);
-                return buffer.ToArray();
-            }
-
-            // 会话失效（302 跳登录 / 401）：重登一次后重试
-            if (attempt == 0 && ((int)response.StatusCode is 301 or 302 or 303 or 307 or 401 or 403))
-            {
-                var userName = LocalUserSession.Instance.Current?.UserName ?? string.Empty;
-                var account = await AyakaleafAccountService.GetOrCreateAccountAsync(userName).ConfigureAwait(false);
-                sid = await AyakaleafAccountService.LoginAsync(account).ConfigureAwait(false);
-                continue;
-            }
-            throw new HttpRequestException($"服务端返回 HTTP {(int)response.StatusCode}");
-        }
-    }
+    /// <summary>下载项目 zip（委托共享内容服务；会话失效时由服务内部重登一次）。</summary>
+    private static Task<byte[]> DownloadProjectZipAsync(string sid, string projectId, CancellationToken ct) =>
+        OverleafProjectContentService.DownloadProjectZipAsync(sid, projectId, ct);
 
     /// <summary>
     /// 解压项目 zip 到临时目录。zip 内文件位于压缩包根部（镜像内
@@ -770,174 +739,28 @@ public static partial class FolderSyncService
 
     // ---------------- 推送通道 ----------------
 
-    /// <summary>远端文件树（mongo 只读遍历）。</summary>
-    private sealed class RemoteTree
-    {
-        public string RootFolderId = "";
-        /// <summary>相对路径 → 文档 ID（可经 doc-updater setDoc 更新）。</summary>
-        public Dictionary<string, string> Docs = new(StringComparer.OrdinalIgnoreCase);
-        /// <summary>相对路径 → 文件 ID（二进制，仅上传新建，不可替换）。</summary>
-        public Dictionary<string, string> Files = new(StringComparer.OrdinalIgnoreCase);
-    }
+    /// <summary>远端文件树（委托共享内容服务；已修正 rootFolder 单元素数组与根名路径前缀）。</summary>
+    private static Task<ProjectTree?> GetRemoteTreeAsync(string projectId, CancellationToken ct) =>
+        OverleafProjectContentService.GetProjectTreeAsync(projectId, ct);
 
-    /// <summary>
-    /// 经 mongo 容器只读遍历项目 rootFolder 树，返回 路径 → ID 映射与根目录 ID。
-    /// 输出行协议：<c>ROOT id</c> / <c>DOC 目录 名称 id</c> / <c>FILE 目录 名称 id</c>（TAB 分隔）。
-    /// 项目不存在返回 null。
-    /// </summary>
-    private static async Task<RemoteTree?> GetRemoteTreeAsync(string projectId, CancellationToken ct)
-    {
-        // 单行 JS、内层只用单引号（wslc 命令行约定，与 TryGrantServerAdminAsync 同款）
-        var walkJs =
-            "var p=db.getSiblingDB('sharelatex').projects.findOne({_id:ObjectId('" + projectId + "')},{rootFolder:1});" +
-            "if(!p){print('ERR_NOT_FOUND')}else{print('ROOT\\t'+p.rootFolder._id.toString());" +
-            "(function walk(f,pre){var fp=pre?pre+'/'+f.name:f.name;" +
-            "(f.docs||[]).forEach(function(d){print('DOC\\t'+fp+'\\t'+(d.name||'')+'\\t'+d._id.toString())});" +
-            "(f.fileRefs||[]).forEach(function(x){print('FILE\\t'+fp+'\\t'+(x.name||'')+'\\t'+x._id.toString())});" +
-            "(f.folders||[]).forEach(function(g){walk(g,fp)})})(p.rootFolder,'')}";
-
-        var result = await WslcInterop.RunAsync(
-            $"exec {AyakaleafService.MongoContainer} mongosh --quiet --eval \"{walkJs}\"", 60000, ct)
-            .ConfigureAwait(false);
-        if (!result.IsSuccess)
-            throw new InvalidOperationException("查询项目文件树失败：" + result.ErrorText.Trim());
-
-        var tree = new RemoteTree();
-        foreach (var rawLine in result.Stdout.Replace("\r\n", "\n").Split('\n'))
-        {
-            var line = rawLine.Trim();
-            if (line.Length == 0) continue;
-            var parts = line.Split('\t');
-            switch (parts[0])
-            {
-                case "ERR_NOT_FOUND":
-                    return null;
-                case "ROOT" when parts.Length >= 2:
-                    tree.RootFolderId = parts[1];
-                    break;
-                case "DOC" when parts.Length >= 4:
-                {
-                    var path = JoinRemotePath(parts[1], parts[2]);
-                    if (path is not null) tree.Docs[path] = parts[3];
-                    break;
-                }
-                case "FILE" when parts.Length >= 4:
-                {
-                    var path = JoinRemotePath(parts[1], parts[2]);
-                    if (path is not null) tree.Files[path] = parts[3];
-                    break;
-                }
-            }
-        }
-        if (string.IsNullOrEmpty(tree.RootFolderId))
-            throw new InvalidOperationException("项目文件树解析失败（缺少根目录）。");
-        return tree;
-    }
-
-    /// <summary>目录 + 文件名 → 相对路径；非法成分返回 null。</summary>
-    private static string? JoinRemotePath(string directory, string name)
-    {
-        if (string.IsNullOrEmpty(name)) return null;
-        if (string.IsNullOrEmpty(directory)) return NormalizeRelativePath(name);
-        return NormalizeRelativePath(directory + "/" + name);
-    }
-
-    /// <summary>
-    /// 推送文本文档：负载 JSON 写入容器（wslc cp，规避命令行长度限制），
-    /// 容器内 curl 调 doc-updater setDoc（与编辑器保存同通道，在线协作者实时收到更新），
-    /// 成功后清理两侧临时文件。
-    /// </summary>
+    /// <summary>推送文本文档（委托共享内容服务 setDoc；与编辑器保存同通道，在线协作者实时收到更新）。</summary>
     private static async Task PushDocAsync(string projectId, string docId, string localAbsPath, CancellationToken ct)
     {
         var content = await File.ReadAllTextAsync(localAbsPath, ct).ConfigureAwait(false);
-        var lines = content.Replace("\r\n", "\n").Split('\n');
-        var payload = JsonSerializer.Serialize(new { lines, source = "ayaka-folder-sync" });
-
-        var name = Guid.NewGuid().ToString("N");
-        var localTemp = Path.Combine(Path.GetTempPath(), "ayaka-sync-" + name + ".json");
-        var containerFile = $"{ContainerWorkDir}/{name}.json";
-        try
-        {
-            await File.WriteAllTextAsync(localTemp, payload, ct).ConfigureAwait(false);
-            // 负载经 wslc cp 送进容器（HTTP 端口仅容器内可达，负载不进命令行）
-            var copy = await WslcInterop.CopyToContainerAsync(
-                AyakaleafService.OverleafContainer, localTemp, containerFile, 120_000, ct).ConfigureAwait(false);
-            if (!copy.IsSuccess)
-                throw new InvalidOperationException("同步负载写入容器失败：" + copy.ErrorText.Trim());
-
-            // 容器内 curl 调 doc-updater（setDoc：{lines, source}，无需版本号，服务端自行求差异）
-            var curl = await WslcInterop.RunAsync(
-                $"exec {AyakaleafService.OverleafContainer} sh -c " +
-                "\"curl -sS -f -X POST http://127.0.0.1:3003/project/" + projectId + "/doc/" + docId +
-                " -H 'Content-Type: application/json' --data @" + containerFile + "\"", 60000, ct)
-                .ConfigureAwait(false);
-            if (!curl.IsSuccess)
-                throw new InvalidOperationException("文档写入服务失败：" + curl.ErrorText.Trim());
-        }
-        finally
-        {
-            try { File.Delete(localTemp); } catch { /* 忽略清理失败 */ }
-            _ = WslcInterop.RunAsync($"exec {AyakaleafService.OverleafContainer} rm -f {containerFile}", 15000, default);
-        }
+        await OverleafProjectContentService.WriteDocAsync(
+            projectId, docId, content, source: "ayaka-folder-sync", ct: ct).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// 上传新文件（multipart：qqfile + name + relativePath，查询 folder_id 指向项目根目录；
-    /// 镜像内 UploadsRouter.mjs / ProjectUploadController.uploadFile 实证 2026-11）。
-    /// </summary>
-    private static async Task UploadFileAsync(
-        string sid, string csrf, string projectId, string rootFolderId, string relPath, string localAbsPath, CancellationToken ct)
-    {
-        await using var fileStream = new FileStream(localAbsPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        using var fileContent = new StreamContent(fileStream);
-        fileContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+    /// <summary>上传新文件为项目实体（委托共享内容服务；自动创建父目录，422 重名映射为明确错误）。</summary>
+    private static Task UploadFileAsync(
+        string sid, string csrf, string projectId, string rootFolderId, string relPath, string localAbsPath,
+        CancellationToken ct) =>
+        OverleafProjectContentService.UploadFileFromPathAsync(
+            sid, csrf, projectId, rootFolderId, relPath, localAbsPath, ct);
 
-        using var form = new MultipartFormDataContent();
-        var fileName = Path.GetFileName(relPath);
-        var directory = Path.GetDirectoryName(relPath)?.Replace('\\', '/') ?? "";
-        // 服务端以表单字段 name 作为实体名（uploadFile 实证），multipart 文件名仅作占位：
-        // 真名走 UTF-8 表单字段，规避 Content-Disposition 非 ASCII 文件名编码兼容性问题
-        form.Add(new StringContent(fileName, Encoding.UTF8), "name");
-        var safeFileField = "file" + Path.GetExtension(fileName);
-        form.Add(fileContent, "qqfile", safeFileField);
-        if (!string.IsNullOrEmpty(directory))
-            form.Add(new StringContent(directory + "/" + fileName, Encoding.UTF8), "relativePath");
-
-        using var request = new HttpRequestMessage(
-            HttpMethod.Post, $"{AyakaleafService.BaseUrl}/Project/{projectId}/upload?folder_id={rootFolderId}")
-        {
-            Content = form,
-        };
-        request.Headers.TryAddWithoutValidation("Cookie", "overleaf.sid=" + sid);
-        request.Headers.TryAddWithoutValidation("X-CSRF-TOKEN", csrf);
-        request.Headers.TryAddWithoutValidation("Accept", "application/json");
-
-        using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
-            .ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            if ((int)response.StatusCode == 422 && body.Contains("duplicate", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("项目里已存在同名文件，上传被拒绝（可能已被其他协作者创建）");
-            throw new HttpRequestException($"服务端返回 HTTP {(int)response.StatusCode}");
-        }
-    }
-
-    /// <summary>取会话 CSRF 令牌（GET /user/settings 解析 ol-csrfToken；失败返回 null）。</summary>
-    private static async Task<string?> GetSessionCsrfAsync(string sid, CancellationToken ct)
-    {
-        using var request = new HttpRequestMessage(
-            HttpMethod.Get, AyakaleafService.BaseUrl + "/user/settings");
-        request.Headers.TryAddWithoutValidation("Cookie", "overleaf.sid=" + sid);
-        request.Headers.TryAddWithoutValidation("Accept", "text/html");
-
-        using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
-            .ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode) return null;
-        var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        var match = Regex.Match(body, "ol-csrfToken\" content=\"([^\"]+)\"");
-        return match.Success ? match.Groups[1].Value : null;
-    }
+    /// <summary>取会话 CSRF 令牌（委托共享内容服务；失败返回 null）。</summary>
+    private static Task<string?> GetSessionCsrfAsync(string sid, CancellationToken ct) =>
+        OverleafProjectContentService.GetSessionCsrfAsync(sid, ct);
 
     // ---------------- 清单 ----------------
 
@@ -1047,17 +870,8 @@ public static partial class FolderSyncService
             ".nav" or ".out" or ".snm" or ".toc" or ".vrb" or ".xdv";
     }
 
-    /// <summary>文本文档判定（推送走 doc-updater setDoc；其余视为二进制走上传）。</summary>
-    internal static bool IsDocFile(string relPath)
-    {
-        var extension = Path.GetExtension(relPath).ToLowerInvariant();
-        return extension is
-            ".tex" or ".sty" or ".cls" or ".bib" or ".bst" or
-            ".md" or ".markdown" or ".txt" or ".csv" or
-            ".json" or ".yaml" or ".yml" or ".toml" or ".xml" or
-            ".html" or ".htm" or ".js" or ".ts" or ".css" or
-            ".py" or ".r" or ".lua" or ".sh" or ".bat" or ".ps1" or ".texi" or ".ltx";
-    }
+    /// <summary>文本文档判定（委托共享内容服务；与 doc-updater setDoc / 上传分流共用同一规则）。</summary>
+    internal static bool IsDocFile(string relPath) => OverleafProjectContentService.IsDocFile(relPath);
 
     /// <summary>
     /// 计算同步用哈希：文本文档先统一换行为 LF 再哈希（远端文档恒为 LF，

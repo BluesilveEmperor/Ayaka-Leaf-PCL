@@ -463,6 +463,13 @@ public static partial class Config
         [ConfigItem<string>("AyakaleafMcpToken", "", ConfigSource.Local)] public partial string McpToken { get; set; }
 
         /// <summary>
+        /// MCP 项目工具缺省目标项目（24 位十六进制 ObjectId）：项目工具未显式传
+        /// <c>project_id</c> 时作用于本项。由设置页「AI Agent 接入（MCP）→ 项目」选择并持久化，
+        /// 为空时项目工具返回指引错误（不产生副作用）。
+        /// </summary>
+        [ConfigItem<string>("AyakaleafMcpDefaultProjectId", "", ConfigSource.Local)] public partial string McpDefaultProjectId { get; set; }
+
+        /// <summary>
         /// Overleaf 个人访问令牌（PAT，<c>olp_</c> 前缀，scope <c>git_bridge</c>，1 年有效），
         /// 供 Overleaf 自带 MCP（<c>/project/:id/mcp</c>）与 git 访问使用。
         /// 为空或失效时由启动器在生成客户端配置时自动经会话签发并持久化。

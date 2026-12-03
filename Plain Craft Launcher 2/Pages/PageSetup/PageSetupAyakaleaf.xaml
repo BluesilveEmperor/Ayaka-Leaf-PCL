@@ -68,6 +68,9 @@
                                         Click="BtnMcpRefreshProjects_OnClick" />
                     </Grid>
 
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Mcp.DefaultProject.Hint}" Opacity="0.6"
+                               TextWrapping="Wrap" Margin="0,0,0,8" />
+
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                         <local:MyButton MinWidth="120" Text="{DynamicResource Setup.Ayakaleaf.Mcp.Copy.Claude}"
                                         Click="BtnMcpCopyClaude_OnClick" />

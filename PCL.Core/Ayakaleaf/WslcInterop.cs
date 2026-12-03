@@ -158,9 +158,9 @@ public static class WslcInterop
     }
 
     // ---------------- 文件搬运（C1 契约：宿主 ↔ 容器） ----------------
-    // wslc 命令面与 docker CLI 一致，容器文件搬运优先走 `wslc cp`（与 docker cp 语义相同）。
-    // 个别部署若缺少 cp 子命令，可退回 exec + base64 的文本通道（见
-    // WriteTextToContainerAsync / ReadTextFromContainerAsync，符号面板补丁同款路径）。
+    // wslc 3.x 将 cp 收敛到子命令 `container cp`（顶层 `wslc cp` 在 3.0.1 上不可用），
+    // 与 docker cp 语义相同；个别部署若仍不提供该子命令，可退回 exec + base64 的文本通道
+    // （见 WriteTextToContainerAsync / ReadTextFromContainerAsync，符号面板补丁同款路径）。
 
     /// <summary>
     /// 把单个 wslc 参数加引号（含空格/中文的 Windows 路径必需；引号在 C# 侧
@@ -174,14 +174,14 @@ public static class WslcInterop
     /// </summary>
     public static Task<WslResult> CopyToContainerAsync(string container, string localPath, string containerPath,
         int timeoutMs = 120_000, CancellationToken ct = default) =>
-        RunAsync($"cp {Quote(localPath)} {Quote($"{container}:{containerPath}")}", timeoutMs, ct);
+        RunAsync($"container cp {Quote(localPath)} {Quote($"{container}:{containerPath}")}", timeoutMs, ct);
 
     /// <summary>
     /// 把容器内文件复制到宿主机（wslc cp，语义同 docker cp）。
     /// </summary>
     public static Task<WslResult> CopyFromContainerAsync(string container, string containerPath, string localPath,
         int timeoutMs = 120_000, CancellationToken ct = default) =>
-        RunAsync($"cp {Quote($"{container}:{containerPath}")} {Quote(localPath)}", timeoutMs, ct);
+        RunAsync($"container cp {Quote($"{container}:{containerPath}")} {Quote(localPath)}", timeoutMs, ct);
 
     /// <summary>
     /// 在容器内执行命令并取回 base64 编码的 stdout（用于小文件读取：
@@ -214,9 +214,27 @@ public static class WslcInterop
         int timeoutMs = 60_000, CancellationToken ct = default)
     {
         var b64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(content ?? ""));
-        var r = await RunAsync(
-            $"exec {container} sh -c \"echo {b64} | base64 -d > {EscapeSingle(containerPath)}\"", timeoutMs, ct).ConfigureAwait(false);
-        return r.IsSuccess;
+        var path = EscapeSingle(containerPath);
+        // 小负载走单条命令；大负载按 4 的倍数切段（每段可独立 base64 解码），
+        // 规避 Windows 命令行 ~32K 长度上限导致的写入失败（首段 > 覆盖，其余 >> 追加）。
+        const int chunkSize = 16000; // 4 的倍数
+        if (b64.Length <= chunkSize)
+        {
+            var single = await RunAsync(
+                $"exec {container} sh -c \"echo {b64} | base64 -d > {path}\"", timeoutMs, ct).ConfigureAwait(false);
+            return single.IsSuccess;
+        }
+
+        for (var offset = 0; offset < b64.Length; offset += chunkSize)
+        {
+            var len = Math.Min(chunkSize, b64.Length - offset);
+            var segment = b64.Substring(offset, len);
+            var redirect = offset == 0 ? ">" : ">>";
+            var r = await RunAsync(
+                $"exec {container} sh -c \"echo {segment} | base64 -d {redirect} {path}\"", timeoutMs, ct).ConfigureAwait(false);
+            if (!r.IsSuccess) return false;
+        }
+        return true;
     }
 
     /// <summary>

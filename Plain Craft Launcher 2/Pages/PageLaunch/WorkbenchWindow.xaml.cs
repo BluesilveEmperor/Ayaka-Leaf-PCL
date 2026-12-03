@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Microsoft.Web.WebView2.Core;
 using PCL.Core.App;
 using PCL.Core.Ayakaleaf;
+using PCL.Core.Ayakaleaf.Agent;
 using PCL.Core.Ayakaleaf.Collab;
 using PCL.Core.Logging;
 
@@ -84,8 +85,6 @@ public partial class WorkbenchWindow
         InitializeComponent();
         _account = account;
         _sid = sessionId;
-        // 本地同步入口仅本地模式可用（访客无本地服务，无法绑定本地文件夹）
-        BtnFolderSync.Visibility = System.Windows.Visibility.Visible;
         // 路径规范化：空白回退默认 /project；确保以 / 开头
         var path = string.IsNullOrWhiteSpace(initialPath) ? "/project" : initialPath.Trim();
         _initialPath = path.StartsWith('/') ? path : "/" + path;
@@ -826,50 +825,6 @@ public partial class WorkbenchWindow
         return match.Success ? match.Groups[1].Value : null;
     }
 
-    /// <summary>
-    /// 打开本地同步管理窗口（US11）：传入当前打开的项目 ID（未打开项目则传空，
-    /// 由管理窗口引导先进入项目）；项目显示名取页面标题（仅用于界面展示，取不到退回 ID）。
-    /// </summary>
-    private async void BtnFolderSync_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
-    {
-        if (_isGuestMode) return;
-        try
-        {
-            string? projectId = null;
-            string? projectName = null;
-            try
-            {
-                var current = Web.CoreWebView2?.Source ?? Web.Source?.ToString();
-                projectId = ExtractProjectId(current);
-            }
-            catch
-            {
-                // WebView 可能尚未初始化：按未打开项目处理
-            }
-
-            if (projectId is not null)
-            {
-                try
-                {
-                    var titleJson = await Web.CoreWebView2.ExecuteScriptAsync("document.title");
-                    var title = JsonSerializer.Deserialize<string>(titleJson);
-                    if (!string.IsNullOrEmpty(title))
-                        projectName = title.Replace(" - Overleaf", string.Empty).Trim();
-                }
-                catch
-                {
-                    // 标题取不到时由管理窗口退回项目 ID 展示
-                }
-            }
-
-            new SyncBindingsWindow(projectId, projectName).Show();
-        }
-        catch (Exception ex)
-        {
-            LogWrapper.Warn(ex, "[Ayakaleaf] 打开本地同步管理窗口失败");
-        }
-    }
-
     [GeneratedRegex(@"/project/([0-9a-fA-F]{24})(?![0-9a-zA-Z])")]
     private static partial Regex ProjectIdRegex();
 
@@ -947,11 +902,14 @@ public partial class WorkbenchWindow
         // 3. 会话失效重试（既有逻辑）；访客模式无本地账号，不自动重登
         try
         {
+            // 成功加载正常页面即视为会话已恢复：重置计数，避免累计两次 /login 后永久放弃
+            if (!uri.Contains("/login")) _retryCount = 0;
             if (_isGuestMode || !uri.Contains("/login") || _retryCount >= 2) return;
 
-            // 会话失效：重新登录并注入，最多重试 2 次
+            // 会话失效：作废缓存后重新登录并注入（复用共享会话缓存，避免多窗口并发登录触发限流）
             _retryCount++;
-            _sid = await AyakaleafAccountService.LoginAsync(_account);
+            OverleafProjectContentService.InvalidateSession();
+            _sid = await OverleafProjectContentService.LoginSessionAsync();
             InjectSession();
             Web.Source = new Uri(InitialUrl);
         }
@@ -959,9 +917,11 @@ public partial class WorkbenchWindow
         {
             // 续期失败必须可见：无论是否达到重试上限都展示原因（Message 为账号服务的分类中文文案），
             // 否则工作台会静默停在登录页，用户无从得知是服务未启动、账号密码失效还是本地用户缺失。
+            // 提示条（LabLoading）会被 WebView2 遮挡（HWND airspace），因此同时弹出气泡提示。
             LogWrapper.Warn(ex, "[Ayakaleaf] 工作台会话续期失败");
             LabLoading.Text = "自动登录失败：" + ex.Message;
             LabLoading.Visibility = System.Windows.Visibility.Visible;
+            HintService.Hint("工作台自动登录失败：" + ex.Message, HintType.Error);
         }
     }
 }

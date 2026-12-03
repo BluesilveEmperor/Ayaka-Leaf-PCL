@@ -18,8 +18,10 @@ namespace PCL.Core.Ayakaleaf.Agent;
 /// 启动器本机 MCP 服务（MCP Streamable HTTP，JSON 响应模式，无状态）。
 /// <para>
 /// 仅绑定 <see cref="IPAddress.Loopback"/>，要求 <c>Authorization: Bearer &lt;token&gt;</c>
-/// （或 <c>?token=</c>）；提供 Ayakaleaf 服务管理工具与 Overleaf 项目发现工具。
-/// 项目内容读写由 Overleaf 自带 MCP（<c>/project/:id/mcp</c>）承担，见设置页生成的客户端配置。
+/// （或 <c>?token=</c>）；提供 Ayakaleaf 服务管理工具、项目发现工具，
+/// 以及项目文件列出 / 读取 / 写入与编译工具。
+/// 项目内容读写与编译经由启动器本机 MCP 单连接完成（见 <see cref="OverleafProjectContentService"/>），
+/// 不再依赖 Overleaf 自带 MCP 或个人访问令牌。
 /// </para>
 /// </summary>
 public sealed class AgentMcpServer : HttpServer
@@ -180,11 +182,16 @@ public sealed class AgentMcpServer : HttpServer
                 ["version"] = ServerVersion,
             },
             ["instructions"] =
-                "本服务管理本机 Ayakaleaf（Overleaf）服务栈，并提供 Overleaf 项目列表与项目 MCP 地址。\n" +
-                "服务管理：ayakaleaf_status / ayakaleaf_start / ayakaleaf_stop / ayakaleaf_deploy / ayakaleaf_logs。" +
-                "启停与部署为异步执行，调用后轮询 ayakaleaf_status 查看进度；服务未运行时项目工具会报错。\n" +
-                "项目内容读写：请连接对应项目的 Overleaf MCP（overleaf_mcp_endpoint 返回地址，鉴权用 Overleaf 个人访问令牌，" +
-                "可在启动器『设置 → Ayakaleaf → AI Agent 接入』中一键生成客户端配置）。",
+                "本服务管理本机 Ayakaleaf（Overleaf）服务栈，并让 Agent 仅经这一个连接即可在工作台内" +
+                "直接列出 / 读取 / 写入项目文件并触发编译（无需 git 或本地克隆）。\n" +
+                "① 首先调用 overleaf_context：一次获得服务状态、默认项目、文件树概要与快速上手说明。\n" +
+                "② 项目工具的 project_id 可省略，缺省作用于设置页选中的默认项目；未设置默认项目时，" +
+                "请在设置页选择默认项目或在调用时显式传入 project_id。\n" +
+                "③ 编辑闭环：overleaf_read_file → overleaf_write_file → overleaf_compile" +
+                "（编译返回日志尾部，可选返回 PDF 本机路径）。\n" +
+                "④ 写入与编辑器保存同通道，工作台与在线协作者实时可见；语义为整文件替换『最后写入者胜』。\n" +
+                "⑤ 服务未运行时先调用 ayakaleaf_start，待状态变为运行中后再重试；本服务不提供文件删除工具" +
+                "（删除 / 重命名请在 Overleaf 工作台操作）。",
         };
     }
 

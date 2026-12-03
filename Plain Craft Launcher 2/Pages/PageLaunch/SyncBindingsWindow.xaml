@@ -19,6 +19,10 @@
                 <StackPanel Margin="20,40,20,15">
                     <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="#666666"
                                Text="将 Ayakaleaf 项目与本地文件夹建立双向同步：本地编辑器保存的修改会自动推送到工作台，工作台中的修改会自动拉回本地。同一文件双端都修改时双方版本均保留（本地生成 .conflict- 时间戳副本），绝不静默覆盖。" />
+                    <StackPanel x:Name="PanProjectPicker" Margin="0,12,0,0" Visibility="Collapsed">
+                        <TextBlock FontSize="12" Foreground="#666666" Text="选择要绑定的项目：" />
+                        <local:MyComboBox x:Name="ComboProject" Height="36" Margin="0,8,0,0" DisplayMemberPath="Name" />
+                    </StackPanel>
                     <TextBlock x:Name="LabBindHint" Margin="0,10,0,0" FontSize="12" TextWrapping="Wrap" Foreground="#666666"
                                Text="请先在工作台打开要绑定的项目，再点击下方按钮。" />
                     <local:MyButton x:Name="BtnBind" Height="34" Width="200" Margin="0,12,0,0"

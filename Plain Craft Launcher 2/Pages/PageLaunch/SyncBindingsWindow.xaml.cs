@@ -9,6 +9,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using Microsoft.Win32;
 using PCL.Core.Ayakaleaf;
+using PCL.Core.Ayakaleaf.Agent;
 using PCL.Core.Logging;
 
 namespace PCL;
@@ -31,11 +32,43 @@ public partial class SyncBindingsWindow
         _projectId = projectId;
         _projectName = projectName;
         if (string.IsNullOrEmpty(_projectId))
-            LabBindHint.Text = "当前未打开任何项目：请先在工作台打开一个项目，再回到本窗口绑定。";
+        {
+            // 未携带项目（如从服务页入口打开）：在窗口内选择项目建立绑定
+            PanProjectPicker.Visibility = Visibility.Visible;
+            LabBindHint.Text = "选择一个项目后，点击下方按钮建立绑定。";
+        }
         // 通知到达时刷新状态行（提示气泡由应用级订阅弹出，这里不重复提示）
         FolderSyncService.NoticeReceived += FolderSyncService_NoticeReceived;
         Closed += (_, _) => FolderSyncService.NoticeReceived -= FolderSyncService_NoticeReceived;
-        Loaded += (_, _) => RefreshList();
+        Loaded += async (_, _) =>
+        {
+            RefreshList();
+            if (string.IsNullOrEmpty(_projectId))
+                await LoadProjectsAsync();
+        };
+    }
+
+    /// <summary>从服务读取当前本地用户的项目列表，填充绑定目标下拉框。</summary>
+    private async Task LoadProjectsAsync()
+    {
+        try
+        {
+            var projects = await OverleafProjectCatalog.ListAsync();
+            if (!IsLoaded) return;
+            ComboProject.ItemsSource = projects;
+            if (projects.Count == 0)
+            {
+                LabBindHint.Text = "当前本地用户没有可绑定的项目。";
+                return;
+            }
+            ComboProject.SelectedIndex = 0;
+        }
+        catch (Exception ex)
+        {
+            LogWrapper.Warn(ex, "[Ayakaleaf] 读取本地同步可选项目失败");
+            if (IsLoaded)
+                LabBindHint.Text = "读取项目列表失败：" + ex.Message;
+        }
     }
 
     /// <summary>同步通知到达：调度到 UI 线程刷新绑定列表（最近同步时间 / 状态）。</summary>
@@ -68,12 +101,19 @@ public partial class SyncBindingsWindow
 
         try
         {
-            if (string.IsNullOrEmpty(_projectId))
+            var projectId = _projectId;
+            var projectName = _projectName;
+            if (string.IsNullOrEmpty(projectId))
             {
-                HintService.Hint("请先在工作台打开一个项目，再绑定本地文件夹。", HintType.Info);
-                return;
+                if (ComboProject.SelectedItem is not OverleafProjectInfo selected)
+                {
+                    HintService.Hint("请先在列表中选择要绑定的项目。", HintType.Info);
+                    return;
+                }
+                projectId = selected.Id;
+                projectName = selected.Name;
             }
-            if (FolderSyncService.FindBindingByProject(_projectId) is not null)
+            if (FolderSyncService.FindBindingByProject(projectId) is not null)
             {
                 HintService.Hint("该项目已建立本地同步绑定，无需重复绑定。", HintType.Info);
                 return;
@@ -99,7 +139,7 @@ public partial class SyncBindingsWindow
             }
 
             LabBindHint.Text = "正在建立绑定并执行首轮同步，请稍候…";
-            var binding = await FolderSyncService.BindAsync(path, _projectId, _projectName ?? _projectId);
+            var binding = await FolderSyncService.BindAsync(path, projectId, projectName ?? projectId);
             LogWrapper.Info($"[Ayakaleaf] 本地同步绑定成功：{binding.LocalPath} ↔ {binding.ProjectName}");
             HintService.Hint($"已绑定「{binding.ProjectName}」，项目文件已同步到：{binding.LocalPath}", HintType.Success);
             LabBindHint.Text = $"项目「{binding.ProjectName}」已绑定到：{binding.LocalPath}";
