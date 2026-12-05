@@ -20,10 +20,13 @@ Release 不再附带运行时包；对外分发统一使用网盘提供的 runti
     高中版 sharelatex-server-pro-hs）
   与 .sha256 伴生文件一致，防止产出残缺或被篡改的运行时包。
 
-轻量协作客户端安装包（US9）：
-  release/AyakaCollabLite_<版本>_<平台>.zip（≤ 50MB）+ .sha256。
-  已存在则校验哈希后纳入产物清单；--with-collab-lite 时先经
-  tools/collab-lite/build-collab-lite.ps1 构建（首次需联网下载 EasyTier 组件）。
+轻量协作客户端安装包（US9，两种实现）：
+  PowerShell 版：release/AyakaCollabLite_<版本>_<平台>.zip（≤ 50MB）+ .sha256
+  Rust 版：      release/AyakaCollabLite-Rust_<版本>_<平台>.zip + .sha256
+  已存在则校验哈希后纳入产物清单；--with-collab-lite / --with-rust-collab-lite
+  时先分别经 tools/collab-lite/build-collab-lite.ps1 / tools/collab-lite-rs/package.ps1
+  自动构建（首次需联网下载 EasyTier 组件）。两个开关在本地打包与 --upload 发布
+  模式下均生效：--upload 时按 --platform 列表逐平台自动打包并随 Release 附带。
 
 本机运行目录：dist\ 存在时（本机日常运行布局），发布后自动同步新 exe 到 dist\AyakaLauncher.exe；
 exe 被占用（启动器正在运行）时只告警不失败。
@@ -36,11 +39,12 @@ ARM64/AArch64 → arm64），显式指定 --platform x64/arm64 可覆盖；
 runtime.zip 与 CPU 架构无关，任意目标平台均会产出（通用运行时包）。
 
 用法：python release.py [--configuration Release] [--platform auto] [--with-bundle]
-                        [--with-collab-lite]
+                        [--with-collab-lite] [--with-rust-collab-lite]
       python release.py --bump [--version X.Y.Z] [--code N]     # 版本号同步升级
       python release.py --upload [--platform x64[,arm64]] [--tag vX.Y.Z]
+                               [--with-collab-lite] [--with-rust-collab-lite]
                                [--release-title 标题] [--notes-file 文件] [--prerelease]
-                                                                # 构建并上传 GitHub Release
+                                                                 # 构建并上传 GitHub Release
 """
 
 from __future__ import annotations
@@ -277,9 +281,10 @@ def validate_images_manifest() -> None:
     print(f"镜像清单校验通过：{len(manifest)} 个镜像包（含多变体主镜像）")
 
 
-def find_collab_lite() -> Path | None:
-    """定位 release 下最新的轻量端安装包（AyakaCollabLite_<版本>_<平台>.zip）。"""
-    candidates = [p for p in RELEASE_DIR.glob("AyakaCollabLite_*_*.zip") if p.is_file()]
+def find_collab_lite(platform: str | None = None) -> Path | None:
+    """定位 release 下最新的轻量端安装包（AyakaCollabLite_<版本>_<平台>.zip）；platform 非空时按平台过滤。"""
+    pattern = f"AyakaCollabLite_*_{platform}.zip" if platform else "AyakaCollabLite_*_*.zip"
+    candidates = [p for p in RELEASE_DIR.glob(pattern) if p.is_file()]
     return max(candidates, key=lambda p: p.stat().st_mtime) if candidates else None
 
 
@@ -309,9 +314,9 @@ def provision_collab_lite(platform: str, with_build: bool) -> Path | None:
     """
     if with_build:
         build_collab_lite(platform)
-    lite = find_collab_lite()
+    lite = find_collab_lite(platform)
     if lite is None:
-        print("警告：未找到轻量端安装包（release\\AyakaCollabLite_*.zip）。"
+        print("警告：未找到轻量端安装包（release\\AyakaCollabLite_*_" + platform + ".zip）。"
               "可运行 tools/collab-lite/build-collab-lite.ps1 生成，或加 --with-collab-lite 随发布一并构建。")
         return None
     digest = sha256_of(lite)
@@ -327,9 +332,10 @@ def provision_collab_lite(platform: str, with_build: bool) -> Path | None:
     return lite
 
 
-def find_rust_collab_lite() -> Path | None:
-    """定位 release 下最新的 Rust 版轻量端安装包（AyakaCollabLite-Rust_<版本>_<平台>.zip）。"""
-    candidates = [p for p in RELEASE_DIR.glob("AyakaCollabLite-Rust_*_*.zip") if p.is_file()]
+def find_rust_collab_lite(platform: str | None = None) -> Path | None:
+    """定位 release 下最新的 Rust 版轻量端安装包（AyakaCollabLite-Rust_<版本>_<平台>.zip）；platform 非空时按平台过滤。"""
+    pattern = f"AyakaCollabLite-Rust_*_{platform}.zip" if platform else "AyakaCollabLite-Rust_*_*.zip"
+    candidates = [p for p in RELEASE_DIR.glob(pattern) if p.is_file()]
     return max(candidates, key=lambda p: p.stat().st_mtime) if candidates else None
 
 
@@ -359,9 +365,9 @@ def provision_rust_collab_lite(platform: str, with_build: bool) -> Path | None:
     """
     if with_build:
         build_rust_collab_lite(platform)
-    lite = find_rust_collab_lite()
+    lite = find_rust_collab_lite(platform)
     if lite is None:
-        print("警告：未找到 Rust 版轻量端安装包（release\\AyakaCollabLite-Rust_*.zip）。"
+        print("警告：未找到 Rust 版轻量端安装包（release\\AyakaCollabLite-Rust_*_" + platform + ".zip）。"
               "可运行 tools/collab-lite-rs/package.ps1 生成，或加 --with-rust-collab-lite 随发布一并构建。")
         return None
     digest = sha256_of(lite)
@@ -455,9 +461,12 @@ def bump(version: str | None, code: int | None) -> str:
 
 
 def upload(platform_list: list[str], tag: str | None, title: str | None,
-           notes_file: str | None, prerelease: bool) -> None:
+           notes_file: str | None, prerelease: bool,
+           with_collab_lite: bool = False, with_rust_collab_lite: bool = False) -> None:
     """构建 → 计算 SHA256 → 生成伴生 .sha256 → gh release create。
 
+    with_collab_lite / with_rust_collab_lite 为真时，按 platform_list 逐平台
+    自动构建两种轻量协作客户端安装包并纳入附件；为假时仅附带已有产物。
     gh CLI 不可用时打印完整手动上传清单后退出。
     """
     base = load_metadata()["version"]["base"]
@@ -480,28 +489,26 @@ def upload(platform_list: list[str], tag: str | None, title: str | None,
         files.extend([asset, sha_file])
         print(f"产物就绪：{asset.name}（{human_size(asset)}）sha256={digest}")
 
-    # ---- 1.5 轻量协作客户端安装包（US9）纳入 Release 附件清单（≤ 50MB，C5 分发契约）----
-    lite = find_collab_lite()
-    if lite is not None:
-        sidecar = lite.with_name(lite.name + ".sha256")
-        files.append(lite)
-        if sidecar.exists():
-            files.append(sidecar)
-        print(f"附件纳入轻量端安装包：{lite.name}（{human_size(lite)}）")
-    else:
-        print("警告：未找到轻量端安装包（release\\AyakaCollabLite_*.zip），本次 Release 不附带；"
-              "可运行 tools/collab-lite/build-collab-lite.ps1 生成。")
+    # ---- 1.5 / 1.6 轻量协作客户端（US9，PowerShell 版 + Rust 版）：按平台自动打包并纳入附件 ----
+    seen_assets: set[Path] = set()
 
-    # ---- 1.6 Rust 版协作轻量端（tools/collab-lite-rs）纳入 Release 附件清单 ----
-    rust_lite = find_rust_collab_lite()
-    if rust_lite is not None:
-        sidecar = rust_lite.with_name(rust_lite.name + ".sha256")
-        files.append(rust_lite)
+    def attach_asset(asset: Path, label: str) -> None:
+        if asset in seen_assets:
+            return
+        seen_assets.add(asset)
+        files.append(asset)
+        sidecar = asset.with_name(asset.name + ".sha256")
         if sidecar.exists():
             files.append(sidecar)
-        print(f"附件纳入 Rust 轻量端安装包：{rust_lite.name}（{human_size(rust_lite)}）")
-    else:
-        print("警告：未找到 Rust 版轻量端安装包（release\\AyakaCollabLite-Rust_*.zip），本次 Release 不附带。")
+        print(f"附件纳入{label}：{asset.name}（{human_size(asset)}）")
+
+    for plat in platform_list:
+        lite = provision_collab_lite(plat, with_collab_lite)
+        if lite is not None:
+            attach_asset(lite, "轻量端安装包")
+        rust_lite = provision_rust_collab_lite(plat, with_rust_collab_lite)
+        if rust_lite is not None:
+            attach_asset(rust_lite, "Rust 轻量端安装包")
 
     # ---- 2. 上传（gh CLI）----
     if shutil.which("gh") is None:
@@ -540,9 +547,9 @@ def main() -> None:
     parser.add_argument("--platform", default="auto", help="目标平台（默认 auto：自动探测本机架构 x86_64→x64 / ARM64→arm64；--upload 模式支持逗号分隔多平台）")
     parser.add_argument("--with-bundle", action="store_true", help="额外打包 exe + runtime 整合包")
     parser.add_argument("--with-collab-lite", action="store_true",
-                        help="先经 tools/collab-lite/build-collab-lite.ps1 构建轻量端安装包（缺失时自动补建）")
+                        help="先经 tools/collab-lite/build-collab-lite.ps1 构建轻量端安装包（本地打包与 --upload 模式均生效，--upload 时逐平台自动打包）")
     parser.add_argument("--with-rust-collab-lite", action="store_true",
-                        help="先经 tools/collab-lite-rs/package.ps1 构建 Rust 版轻量端安装包（缺失时自动补建）")
+                        help="先经 tools/collab-lite-rs/package.ps1 构建 Rust 版轻量端安装包（本地打包与 --upload 模式均生效，--upload 时逐平台自动打包）")
     parser.add_argument("--bump", action="store_true", help="同步升级版本号（metadata.json + csproj）")
     parser.add_argument("--version", default=None, help="--bump 指定版本号 X.Y.Z（缺省 minor+1、patch 归零）")
     parser.add_argument("--code", type=int, default=None, help="--bump 指定版本 code（缺省 +1）")
@@ -564,7 +571,8 @@ def main() -> None:
             detected, raw_arch = detect_platform()
             print(f"自动探测本机架构：{raw_arch} → 目标平台 {detected}")
             platform_list = [detected if p.lower() == "auto" else p for p in platform_list]
-        upload(platform_list, args.tag, args.release_title, args.notes_file, args.prerelease)
+        upload(platform_list, args.tag, args.release_title, args.notes_file, args.prerelease,
+               args.with_collab_lite, args.with_rust_collab_lite)
         return
 
     configuration, platform = args.configuration, args.platform
