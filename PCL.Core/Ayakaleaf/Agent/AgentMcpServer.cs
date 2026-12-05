@@ -189,8 +189,10 @@ public sealed class AgentMcpServer : HttpServer
                 "请在设置页选择默认项目或在调用时显式传入 project_id。\n" +
                 "③ 编辑闭环：overleaf_read_file → overleaf_write_file → overleaf_compile" +
                 "（编译返回日志尾部，可选返回 PDF 本机路径）。\n" +
-                "④ 写入与编辑器保存同通道，工作台与在线协作者实时可见；语义为整文件替换『最后写入者胜』。\n" +
-                "⑤ 服务未运行时先调用 ayakaleaf_start，待状态变为运行中后再重试；本服务不提供文件删除工具" +
+                "④ 图片 / PDF 等二进制文件用 overleaf_upload_file 从本机绝对路径上传" +
+                "（父目录自动创建；重名会被拒绝，覆盖需先在工作台删除原文件）。\n" +
+                "⑤ 写入与编辑器保存同通道，工作台与在线协作者实时可见；语义为整文件替换『最后写入者胜』。\n" +
+                "⑥ 服务未运行时先调用 ayakaleaf_start，待状态变为运行中后重试；本服务不提供文件删除工具" +
                 "（删除 / 重命名请在 Overleaf 工作台操作）。",
         };
     }

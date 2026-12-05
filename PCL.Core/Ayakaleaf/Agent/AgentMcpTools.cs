@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -181,7 +182,7 @@ internal static partial class AgentMcpTools
             "把文本内容写回项目：既有文本文档走编辑器保存同通道、整文件替换（『最后写入者胜』），" +
             "工作台与在线协作者数秒内实时可见；未知路径将新建文件并自动创建父目录。" +
             "project_id 可省略（默认项目）。注意：不提供删除工具（删除/重命名请在 Overleaf 工作台操作）；" +
-            "已存在的二进制文件不会被文本覆盖（会被明确拒绝）。",
+            "已存在的二进制文件不会被文本覆盖（会被明确拒绝）；图片 / PDF 等二进制文件请用 overleaf_upload_file 上传。",
             new JsonObject
             {
                 ["type"] = "object",
@@ -202,6 +203,33 @@ internal static partial class AgentMcpTools
                 ["required"] = new JsonArray("path", "content"),
             },
             (args, ct) => WriteFileAsync(args, ct)),
+
+        new McpToolDefinition(
+            "overleaf_upload_file",
+            "上传本机文件到 Overleaf 项目（图片 / PDF 等二进制文件的主要写入通道，也可上传其他非文本类型）。" +
+            "从本机绝对路径读取文件并经 Overleaf 上传接口写入项目，父目录自动创建，工作台与在线协作者数秒内可见。" +
+            "目标路径已存在同名文件时会被拒绝（上传接口不支持覆盖：请先在 Overleaf 工作台删除原文件，或更换目标路径）。" +
+            "project_id 可省略（默认项目）；文本类文件（.tex/.bib/.md 等）请改用 overleaf_write_file，保证与编辑器同通道。",
+            new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = new JsonObject
+                {
+                    ["project_id"] = ProjectIdProperty("可选：24 位十六进制项目标识；省略则作用于默认项目。"),
+                    ["local_path"] = new JsonObject
+                    {
+                        ["type"] = "string",
+                        ["description"] = "本机文件的绝对路径（如 C:\\Users\\me\\pictures\\plot.png），文件必须存在。",
+                    },
+                    ["path"] = new JsonObject
+                    {
+                        ["type"] = "string",
+                        ["description"] = "可选：项目内目标相对路径（含文件名，如 figures/plot.png）；省略则使用本机文件的文件名。",
+                    },
+                },
+                ["required"] = new JsonArray("local_path"),
+            },
+            (args, ct) => UploadLocalFileAsync(args, ct)),
 
         new McpToolDefinition(
             "overleaf_compile",
@@ -555,11 +583,14 @@ internal static partial class AgentMcpTools
 
             if (tree.Files.ContainsKey(path))
                 return McpToolResult.Fail(
-                    $"目标路径「{path}」已存在二进制文件，无法以文本方式覆盖。请在工作台项目页替换该文件（本工具不处理二进制写入）。");
+                    $"目标路径「{path}」已存在二进制文件，无法以文本方式覆盖。" +
+                    "如需替换：请先在 Overleaf 工作台删除该文件，再用 overleaf_upload_file 上传新文件；" +
+                    "或直接用 overleaf_upload_file 上传到新路径。");
 
             if (!OverleafProjectContentService.IsDocFile(path))
                 return McpToolResult.Fail(
-                    $"「{path}」不是受支持的文本文件类型，无法新建。本工具仅创建文本文档（.tex/.bib/.sty/.md 等）；二进制文件请在 Overleaf 工作台上传。");
+                    $"「{path}」不是受支持的文本文件类型，无法新建。本工具仅创建文本文档（.tex/.bib/.sty/.md 等）；" +
+                    "图片 / PDF 等二进制文件请用 overleaf_upload_file 从本机路径上传。");
 
             var sid = await OverleafProjectContentService.LoginSessionAsync(ct).ConfigureAwait(false);
             var csrf = await OverleafProjectContentService.GetSessionCsrfAsync(sid, ct).ConfigureAwait(false);
@@ -582,6 +613,80 @@ internal static partial class AgentMcpTools
         return action + "：" + path + "\n" +
                "写入与编辑器保存同通道，工作台与在线协作者数秒内可见；语义为整文件替换『最后写入者胜』。" +
                "如需删除或重命名文件，请在 Overleaf 工作台操作（本服务不提供删除工具）。";
+    }
+
+    private static async Task<McpToolResult> UploadLocalFileAsync(JsonObject? args, CancellationToken ct)
+    {
+        var offline = await EnsureServiceRunningOrFailAsync(ct).ConfigureAwait(false);
+        if (offline is not null) return offline;
+
+        var (id, error) = ResolveProjectId(args);
+        if (id is null) return McpToolResult.Fail(error!);
+
+        var localPath = GetString(args, "local_path")?.Trim().Trim('"');
+        if (string.IsNullOrEmpty(localPath))
+            return McpToolResult.Fail("local_path 不能为空：请提供本机文件的绝对路径。");
+        localPath = Path.GetFullPath(localPath);
+        if (!File.Exists(localPath))
+            return McpToolResult.Fail($"本机文件不存在：「{localPath}」（需为启动器同机可访问的绝对路径）。");
+        if (Directory.Exists(localPath))
+            return McpToolResult.Fail($"「{localPath}」是目录而非文件，请提供具体文件路径。");
+
+        var explicitPath = GetString(args, "path");
+        var targetPath = OverleafProjectContentService.NormalizeProjectPath(
+            string.IsNullOrWhiteSpace(explicitPath) ? Path.GetFileName(localPath) : explicitPath);
+        if (string.IsNullOrEmpty(targetPath))
+            return McpToolResult.Fail(
+                "目标路径不合法：必须是项目内相对路径（如 figures/plot.png），不能包含 ..、盘符或非法字符。");
+
+        if (OverleafProjectContentService.IsDocFile(targetPath))
+            return McpToolResult.Fail(
+                $"「{targetPath}」是文本类文件。文本请改用 overleaf_write_file 写入（与编辑器同通道、可整文件更新），" +
+                "本工具仅用于图片 / PDF 等二进制文件。");
+
+        try
+        {
+            await OverleafProjectContentService.EnsureProjectAccessAsync(id, ct).ConfigureAwait(false);
+            var tree = await OverleafProjectContentService.GetProjectTreeAsync(id, ct).ConfigureAwait(false);
+            if (tree is null) return McpToolResult.Fail($"项目 {id} 不存在或无法读取文件树。");
+
+            if (tree.Docs.ContainsKey(targetPath))
+                return McpToolResult.Fail(
+                    $"项目内已存在同名文本文档「{targetPath}」。请更换目标路径，或先在 Overleaf 工作台删除该文档。");
+            if (tree.Files.ContainsKey(targetPath))
+                return McpToolResult.Fail(
+                    $"项目内已存在同名二进制文件「{targetPath}」。Overleaf 上传接口不支持覆盖：" +
+                    "请先在 Overleaf 工作台删除该文件后重新上传，或在 path 参数中指定其他目标路径。");
+
+            var size = new FileInfo(localPath).Length;
+            var sid = await OverleafProjectContentService.LoginSessionAsync(ct).ConfigureAwait(false);
+            var csrf = await OverleafProjectContentService.GetSessionCsrfAsync(sid, ct).ConfigureAwait(false);
+            if (string.IsNullOrEmpty(csrf))
+                return McpToolResult.Fail("获取会话令牌失败：服务未就绪或会话已失效，请重启服务后重试。");
+
+            await OverleafProjectContentService.UploadFileFromPathAsync(
+                sid, csrf, id, tree.RootFolderId, targetPath, localPath, ct).ConfigureAwait(false);
+
+            var payload = new JsonObject
+            {
+                ["path"] = targetPath,
+                ["sizeBytes"] = size,
+                ["note"] = "已上传（新建文件，父目录自动创建）；工作台与在线协作者数秒内可见。",
+            };
+
+            // 图片类给出可直接使用的 includegraphics 片段（路径省略扩展名，由编译器自行解析）
+            var extension = Path.GetExtension(targetPath).ToLowerInvariant();
+            if (extension is ".png" or ".jpg" or ".jpeg" or ".pdf" or ".eps")
+            {
+                var noExt = targetPath[..^extension.Length];
+                payload["latexHint"] = $"\\includegraphics[width=0.8\\linewidth]{{{noExt}}}";
+            }
+            return McpToolResult.Ok(payload.ToJsonString());
+        }
+        catch (Exception ex)
+        {
+            return McpToolResult.Fail(ex.Message);
+        }
     }
 
     private static async Task<McpToolResult> CompileAsync(JsonObject? args, CancellationToken ct)
@@ -792,6 +897,7 @@ internal static partial class AgentMcpTools
         if (!hasDefault)
             sb.Append("当前未确定默认项目：请在「设置 → Ayakaleaf → AI Agent 接入（MCP）→ 项目」选择一个默认项目，或在调用时显式传入 project_id。\n");
         sb.Append("写入与编辑器保存同通道，工作台与在线协作者实时可见；语义为整文件替换『最后写入者胜』。\n");
+        sb.Append("图片 / PDF 等二进制文件用 overleaf_upload_file 从本机绝对路径上传（重名会被拒绝）。\n");
         sb.Append("本服务不提供删除工具，删除 / 重命名请在工作台操作。\n");
         sb.Append("服务未运行时先调用 ayakaleaf_start，待状态变为运行中后重试。");
         return sb.ToString();

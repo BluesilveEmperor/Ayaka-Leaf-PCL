@@ -170,7 +170,7 @@ Expose the local Ayakaleaf instance to local AI coding assistants (DevEco Code /
 2. Start the service, click **Refresh** and pick a **default project** in the dropdown (project tools may omit `project_id` and then act on it)
 3. Click **Copy Claude Code / DevEco Code / ZCode / generic JSON** for your client and paste the config (**single local MCP server only**; no Overleaf personal access token)
 4. Restart the client; once connected, call `overleaf_context` once to get service status, the default project, a file-tree summary and quick-start notes
-5. Then run the `overleaf_list_files → overleaf_read_file → overleaf_write_file → overleaf_compile` loop
+5. Then run the `overleaf_list_files → overleaf_read_file → overleaf_write_file → overleaf_compile` loop; upload images / PDFs and other binary files from local paths with `overleaf_upload_file`
 
 **Notes**:
 

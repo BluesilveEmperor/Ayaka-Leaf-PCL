@@ -170,7 +170,7 @@ AyakaLauncher 是 [Ayakaleaf](https://github.com/ayaka-notes/ayakaleaf-pro)（Ov
 2. 啟動服務後點「重新整理」，於專案下拉選單選擇**預設專案**（專案工具的 `project_id` 可省略，缺省作用於該專案）
 3. 依使用的用戶端點「複製 Claude Code / DevEco Code / ZCode / 通用 JSON」，把設定貼到對應用戶端（**僅含本機一個 MCP 伺服器**，不含 Overleaf 個人存取權杖）
 4. 重新啟動用戶端；agent 連線後先呼叫一次 `overleaf_context`，即可取得服務狀態、預設專案、檔案樹概要與上手說明
-5. 之後即可完成 `overleaf_list_files → overleaf_read_file → overleaf_write_file → overleaf_compile` 閉環
+5. 之後即可完成 `overleaf_list_files → overleaf_read_file → overleaf_write_file → overleaf_compile` 閉環；圖片 / PDF 等二進位檔案用 `overleaf_upload_file` 從本機路徑上傳
 
 **說明**：
 
