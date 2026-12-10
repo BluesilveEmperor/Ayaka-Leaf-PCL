@@ -188,6 +188,9 @@ public static partial class FolderSyncService
 
         /// <summary>服务端限流（HTTP 429）后的退避截止时间；期间轮询直接跳过，避免持续触发限流。</summary>
         public DateTime BackoffUntilUtc = DateTime.MinValue;
+
+        /// <summary>连续限流退避次数（渐进退避 3→6→12 分钟，任一周期成功后清零）。</summary>
+        public int BackoffStreak;
     }
 
     private static readonly object RuntimeGate = new();
@@ -242,10 +245,10 @@ public static partial class FolderSyncService
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName |
                                NotifyFilters.LastWrite | NotifyFilters.Size,
             };
-            watcher.Changed += (_, _) => TriggerDebouncedCycle(runtime);
-            watcher.Created += (_, _) => TriggerDebouncedCycle(runtime);
-            watcher.Deleted += (_, _) => TriggerDebouncedCycle(runtime);
-            watcher.Renamed += (_, _) => TriggerDebouncedCycle(runtime);
+            watcher.Changed += (_, e) => OnWatcherEvent(binding, runtime, e.FullPath);
+            watcher.Created += (_, e) => OnWatcherEvent(binding, runtime, e.FullPath);
+            watcher.Deleted += (_, e) => OnWatcherEvent(binding, runtime, e.FullPath);
+            watcher.Renamed += (_, e) => OnWatcherEvent(binding, runtime, e.OldFullPath, e.FullPath);
             watcher.Error += (_, e) =>
             {
                 LogWrapper.Warn($"[Ayakaleaf] 本地同步监听异常（{binding.ProjectName}）：{e.GetException().Message}");
@@ -263,6 +266,35 @@ public static partial class FolderSyncService
         Runtimes[binding.BindingId] = runtime;
         LogWrapper.Info($"[Ayakaleaf] 本地同步已启动：{binding.LocalPath} ↔ {binding.ProjectName}（{binding.ProjectId}）");
         return runtime;
+    }
+
+    /// <summary>
+    /// watcher 事件入口：同步自身产物（清单及其临时文件、冲突副本、编译产物等）不触发同步周期。
+    /// 否则每轮末尾的清单落盘会再次触发 watcher，形成「写清单→触发→下载 zip→再写清单」的
+    /// 自激循环，几十秒内打爆服务端 zip 下载限流（HTTP 429），同步永久卡死。
+    /// </summary>
+    private static void OnWatcherEvent(SyncBinding binding, BindingRuntime runtime, params string[] fullPaths)
+    {
+        foreach (var fullPath in fullPaths)
+        {
+            if (!IsWatcherPathExcluded(binding, fullPath))
+            {
+                TriggerDebouncedCycle(runtime);
+                return;
+            }
+        }
+    }
+
+    /// <summary>该 watcher 事件路径是否应忽略（清单及临时文件 / 冲突副本 / 编译产物 / 根目录本身）。</summary>
+    private static bool IsWatcherPathExcluded(SyncBinding binding, string fullPath)
+    {
+        var root = binding.LocalPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (fullPath.Length <= root.Length ||
+            !fullPath.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            return true;
+        var relPath = NormalizeRelativePath(
+            fullPath[(root.Length + 1)..].Replace(Path.DirectorySeparatorChar, '/'));
+        return relPath is null || IsExcludedLocalFile(relPath);
     }
 
     /// <summary>本地事件防抖：聚合连续保存，静置后触发一轮同步。</summary>
@@ -303,6 +335,10 @@ public static partial class FolderSyncService
             }
         });
     }
+
+    /// <summary>连续限流退避分钟数：第 1 次 3 分钟，逐次翻倍至 12 分钟封顶。</summary>
+    private static int BackoffMinutes(int streak) =>
+        Math.Min(3 << Math.Min(streak - 1, 2), 12);
 
     /// <summary>
     /// 立即执行一轮完整同步（绑定管理界面的「立即同步」按钮）。
@@ -490,7 +526,10 @@ public static partial class FolderSyncService
         catch (Exception ex)
         {
             if (ex.Message.Contains("429", StringComparison.Ordinal))
-                runtime.BackoffUntilUtc = DateTime.UtcNow.AddMinutes(3);
+            {
+                runtime.BackoffStreak++;
+                runtime.BackoffUntilUtc = DateTime.UtcNow.AddMinutes(BackoffMinutes(runtime.BackoffStreak));
+            }
             RaiseError(runtime, "本地同步登录失败：" + ex.Message);
             return new SyncCycleStats(0, 0, 0, 1, ex.Message);
         }
@@ -503,16 +542,22 @@ public static partial class FolderSyncService
         }
         catch (Exception ex)
         {
-            // HTTP 429：Overleaf 限流触发，退避 3 分钟（限流窗口为 120 秒），期间跳过轮询
+            // HTTP 429：Overleaf zip 下载限流（10 次/60 秒，被拒请求同样计数），
+            // 渐进退避避免固定短间隔重试反复撞限流
             if (ex.Message.Contains("429", StringComparison.Ordinal))
             {
-                runtime.BackoffUntilUtc = DateTime.UtcNow.AddMinutes(3);
+                runtime.BackoffStreak++;
+                var minutes = BackoffMinutes(runtime.BackoffStreak);
+                runtime.BackoffUntilUtc = DateTime.UtcNow.AddMinutes(minutes);
                 LogWrapper.Warn(
-                    $"[Ayakaleaf][Sync] {binding.ProjectName}：服务端限流（HTTP 429），暂停同步 3 分钟后自动恢复");
+                    $"[Ayakaleaf][Sync] {binding.ProjectName}：服务端限流（HTTP 429），暂停同步 {minutes} 分钟后自动恢复");
             }
-            RaiseError(runtime, "下载项目内容失败：" + ex.Message);
+            RaiseError(runtime, ex.Message);
             return new SyncCycleStats(0, 0, 0, 1, ex.Message);
         }
+
+        // 本轮通过下载阶段：清零连续限流计数
+        runtime.BackoffStreak = 0;
 
         var manifest = LoadManifest(binding);
         var remoteFiles = ExtractZipToTemp(zipBytes, out var tempDir);
@@ -566,6 +611,7 @@ public static partial class FolderSyncService
                         // 本地已删除、远端有修改：远端版本落盘（删除不传播，修改优先）
                         CopyFile(remoteAbs, localAbs);
                         manifestEntry.Sha256 = remoteSha;
+                        manifest.Dirty = true;
                         pulled++;
                     }
                     else
@@ -574,6 +620,7 @@ public static partial class FolderSyncService
                         MakeConflictCopy(localAbs);
                         CopyFile(remoteAbs, localAbs);
                         manifestEntry.Sha256 = remoteSha;
+                        manifest.Dirty = true;
                         conflicts++;
                         RaiseNotice(SyncNoticeKind.Conflict, runtime,
                             $"「{relPath}」在本地与 Overleaf 两端都被修改：本地修改已保存为冲突副本，远端版本覆盖当前文件，请对照两份内容手工合并。");
@@ -584,6 +631,7 @@ public static partial class FolderSyncService
                     // 远端改、本地未改：直接应用
                     CopyFile(remoteAbs, localAbs);
                     manifestEntry.Sha256 = remoteSha;
+                    manifest.Dirty = true;
                     pulled++;
                 }
                 else if (localChanged)
@@ -671,10 +719,13 @@ public static partial class FolderSyncService
                 }
             }
 
-            // 5) 清单与绑定时间落盘（仅在有实际动作时写配置，避免空转刷盘）
-            manifest.ProjectId = binding.ProjectId;
-            manifest.LastSyncAtUtc = DateTime.UtcNow;
-            SaveManifest(binding, manifest);
+            // 5) 清单与绑定时间落盘（清单仅在内容变化时写，避免每轮空转刷盘；
+            //    清单写入也正是 watcher 自激循环的源头，见 OnWatcherEvent）
+            if (manifest.Dirty)
+            {
+                manifest.LastSyncAtUtc = DateTime.UtcNow;
+                SaveManifest(binding, manifest);
+            }
             if (pulled + pushed + conflicts > 0)
             {
                 binding.LastSyncAtUtc = DateTime.UtcNow;
@@ -768,8 +819,11 @@ public static partial class FolderSyncService
     {
         public int Version { get; set; } = 1;
         public string ProjectId { get; set; } = "";
-        public DateTime LastSyncAtUtc { get; set; }
+        public DateTime LastSyncAtUtc { get; set; } = default;
         public List<ManifestEntry> Files { get; set; } = [];
+
+        /// <summary>本轮周期内清单内容是否发生变化（字段不参与序列化）；仅在变化时落盘。</summary>
+        public bool Dirty;
     }
 
     private sealed class ManifestEntry
@@ -828,6 +882,7 @@ public static partial class FolderSyncService
         entry.Sha256 = sha256;
         entry.Size = 0;
         entry.Kind = IsDocFile(relPath) ? "doc" : "file";
+        manifest.Dirty = true;
     }
 
     // ---------------- 文件工具 ----------------
@@ -858,7 +913,8 @@ public static partial class FolderSyncService
     internal static bool IsExcludedLocalFile(string relPath)
     {
         var fileName = Path.GetFileName(relPath);
-        if (fileName.Equals(ManifestFileName, StringComparison.OrdinalIgnoreCase)) return true;
+        // 含 .ayaka-sync.json.tmp 等落盘中间文件
+        if (fileName.StartsWith(ManifestFileName, StringComparison.Ordinal)) return true;
         if (ConflictCopyRegex().IsMatch(fileName)) return true;
         if (fileName is "Thumbs.db" or "desktop.ini") return true;
         if (fileName.StartsWith("~$", StringComparison.Ordinal)) return true; // Office 锁定文件
