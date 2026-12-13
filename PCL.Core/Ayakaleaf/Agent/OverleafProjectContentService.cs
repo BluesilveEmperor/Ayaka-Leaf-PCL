@@ -32,7 +32,8 @@ public sealed class ProjectTree
 /// <param name="Path">产物路径（站点内路径）。</param>
 /// <param name="Url">产物下载地址（站点相对路径）。</param>
 /// <param name="Type">产物类型（pdf / log / …）。</param>
-public sealed record CompileOutputFile(string Path, string Url, string Type);
+/// <param name="Build">产物所属编译构建 ID（服务端 <c>outputFiles[].build</c>，模板发布时回传；可能为空）。</param>
+public sealed record CompileOutputFile(string Path, string Url, string Type, string? Build = null);
 
 /// <summary>一次编译的强类型结果。</summary>
 public sealed class CompileResult
@@ -694,7 +695,8 @@ public static partial class OverleafProjectContentService
                     outputs.Add(new CompileOutputFile(
                         GetStringProp(item, "path"),
                         GetStringProp(item, "url"),
-                        GetStringProp(item, "type")));
+                        GetStringProp(item, "type"),
+                        GetOptionalStringProp(item, "build")));
                 }
             }
 
@@ -724,6 +726,12 @@ public static partial class OverleafProjectContentService
         element.TryGetProperty(name, out var node) && node.ValueKind == JsonValueKind.String
             ? node.GetString() ?? ""
             : "";
+
+    /// <summary>读取可选字符串属性（缺失、非字符串或 null 时返回 null，不与「空串」混淆）。</summary>
+    private static string? GetOptionalStringProp(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var node) && node.ValueKind == JsonValueKind.String
+            ? node.GetString()
+            : null;
 
     /// <summary>按类型查找编译产物（如 "pdf" / "log"）；不存在返回 null。</summary>
     public static CompileOutputFile? FindOutputFile(CompileResult result, string type) =>

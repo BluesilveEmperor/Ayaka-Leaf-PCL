@@ -2684,6 +2684,17 @@
     <sys:String x:Key="Setup.Ayakaleaf.Template.Categories">模板分类</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Template.Description">启用后站点侧栏出现模板页；管理员可在管理面板中将项目发布为模板。</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Template.Enable">启用模板画廊</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Disabled">模板画廊未启用。开启开关并重启服务后，服务就绪时会自动把内置模板导入画廊。</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.FailedItem">· {0}：{1}</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.ForceUpdate">强制更新（重新发布全部模板）</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Importing">导入中…</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.NotRun">尚未导入内置模板。服务启动就绪后会自动导入一次，也可点击下方按钮手动导入。</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Reimport">重新导入</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Running">正在导入内置模板…</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.ServiceOffline">Ayakaleaf 服务未运行，请先启动服务后再导入。</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Summary">上次导入（{0}，{1}）：成功 {2} / 跳过 {3} / 失败 {4}</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Trigger.Auto">自动</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Trigger.Manual">手动</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Template.Title">模板画廊</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Template.UserId">模板用户 ID（可选）</sys:String>
 

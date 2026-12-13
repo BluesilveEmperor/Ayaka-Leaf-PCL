@@ -179,9 +179,11 @@ internal static partial class AgentMcpTools
 
         new McpToolDefinition(
             "overleaf_write_file",
-            "把文本内容写回项目：既有文本文档走编辑器保存同通道、整文件替换（『最后写入者胜』），" +
+            "把文本内容整文件写回项目：既有文本文档走编辑器保存同通道、整文件替换（『最后写入者胜』），" +
             "工作台与在线协作者数秒内实时可见；未知路径将新建文件并自动创建父目录。" +
-            "project_id 可省略（默认项目）。注意：不提供删除工具（删除/重命名请在 Overleaf 工作台操作）；" +
+            "project_id 可省略（默认项目）。注意：仅需局部修改时请改用 overleaf_edit_file" +
+            "（只传搜索/替换片段，无需整文件内容，带读回校验）；" +
+            "不提供删除工具（删除/重命名请在 Overleaf 工作台操作）；" +
             "已存在的二进制文件不会被文本覆盖（会被明确拒绝）；图片 / PDF 等二进制文件请用 overleaf_upload_file 上传。",
             new JsonObject
             {
@@ -203,6 +205,57 @@ internal static partial class AgentMcpTools
                 ["required"] = new JsonArray("path", "content"),
             },
             (args, ct) => WriteFileAsync(args, ct)),
+
+        new McpToolDefinition(
+            "overleaf_edit_file",
+            "对项目内既有文本文档做精准局部修改：只需提交变更片段（搜索/替换对），无需读取或传输整个文件。" +
+            "补丁按顺序在内存中应用，任一补丁无法唯一命中则整体失败、不写入任何变更（全或无）；" +
+            "写入后自动读回校验，与编辑器保存同通道，工作台与在线协作者数秒内实时可见。" +
+            "project_id 可省略（默认项目）。新建文件请用 overleaf_write_file；图片 / PDF 等二进制文件请用 overleaf_upload_file。",
+            new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = new JsonObject
+                {
+                    ["project_id"] = ProjectIdProperty("可选：24 位十六进制项目标识；省略则作用于默认项目。"),
+                    ["path"] = new JsonObject
+                    {
+                        ["type"] = "string",
+                        ["description"] = "项目内相对路径（如 main.tex 或 sections/intro.tex），必须已存在。",
+                    },
+                    ["edits"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["minItems"] = 1,
+                        ["description"] = "按顺序应用的补丁列表；任一条失败则整体不写入（全或无）。",
+                        ["items"] = new JsonObject
+                        {
+                            ["type"] = "object",
+                            ["properties"] = new JsonObject
+                            {
+                                ["old_string"] = new JsonObject
+                                {
+                                    ["type"] = "string",
+                                    ["description"] = "待查找文本；默认必须恰好命中一次（多处命中需扩大上下文或设置 replace_all）。",
+                                },
+                                ["new_string"] = new JsonObject
+                                {
+                                    ["type"] = "string",
+                                    ["description"] = "替换文本；可为空字符串（删除片段）；与 old_string 相同则跳过该条。",
+                                },
+                                ["replace_all"] = new JsonObject
+                                {
+                                    ["type"] = "boolean",
+                                    ["description"] = "默认 false；true 时替换全部命中。",
+                                },
+                            },
+                            ["required"] = new JsonArray("old_string", "new_string"),
+                        },
+                    },
+                },
+                ["required"] = new JsonArray("path", "edits"),
+            },
+            (args, ct) => EditFileAsync(args, ct)),
 
         new McpToolDefinition(
             "overleaf_upload_file",
@@ -615,6 +668,164 @@ internal static partial class AgentMcpTools
                "如需删除或重命名文件，请在 Overleaf 工作台操作（本服务不提供删除工具）。";
     }
 
+    private static async Task<McpToolResult> EditFileAsync(JsonObject? args, CancellationToken ct)
+    {
+        var offline = await EnsureServiceRunningOrFailAsync(ct).ConfigureAwait(false);
+        if (offline is not null) return offline;
+
+        var (id, error) = ResolveProjectId(args);
+        if (id is null) return McpToolResult.Fail(error!);
+
+        var path = OverleafProjectContentService.NormalizeProjectPath(GetString(args, "path"));
+        if (string.IsNullOrEmpty(path))
+            return McpToolResult.Fail("path 不能为空，且必须是项目内相对路径（如 main.tex）。");
+
+        if (args?["edits"] is not JsonArray editItems || editItems.Count == 0)
+            return McpToolResult.Fail("edits 不能为空：请提供至少一条 {old_string, new_string} 补丁。");
+
+        // 先解析并校验全部补丁：格式错误在读取文档前即失败（无副作用）
+        var edits = new List<(string OldString, string NewString, bool ReplaceAll)>(editItems.Count);
+        for (var i = 0; i < editItems.Count; i++)
+        {
+            if (editItems[i] is not JsonObject item)
+                return McpToolResult.Fail($"第 {i + 1} 条补丁格式错误：必须是包含 old_string / new_string 的对象。");
+            var oldString = GetString(item, "old_string");
+            var newString = GetString(item, "new_string");
+            if (string.IsNullOrEmpty(oldString))
+                return McpToolResult.Fail(
+                    $"第 {i + 1} 条补丁的 old_string 缺失或为空：局部修改必须提供待查找文本；整文件重写请用 overleaf_write_file。");
+            if (newString is null)
+                return McpToolResult.Fail($"第 {i + 1} 条补丁缺少 new_string（删除片段可传空字符串，但不能缺省）。");
+            // 客户端可能以 CRLF 提交补丁：与文档一并归一化为 LF 后再匹配
+            edits.Add((
+                oldString.Replace("\r\n", "\n", StringComparison.Ordinal),
+                newString.Replace("\r\n", "\n", StringComparison.Ordinal),
+                GetBool(item, "replace_all", false)));
+        }
+
+        try
+        {
+            await OverleafProjectContentService.EnsureProjectAccessAsync(id, ct).ConfigureAwait(false);
+            var tree = await OverleafProjectContentService.GetProjectTreeAsync(id, ct).ConfigureAwait(false);
+            if (tree is null) return McpToolResult.Fail($"项目 {id} 不存在或无法读取文件树。");
+
+            if (!tree.Docs.TryGetValue(path, out var docId))
+            {
+                if (tree.Files.ContainsKey(path))
+                    return McpToolResult.Fail(
+                        $"「{path}」是二进制文件（如图片 / PDF），不支持文本编辑。" +
+                        "如需替换：请先在 Overleaf 工作台删除该文件，再用 overleaf_upload_file 上传新文件。");
+                return McpToolResult.Fail(
+                    $"项目内不存在文件「{path}」，无法编辑。可先调用 overleaf_list_files 查看准确路径；" +
+                    "如需新建文件请用 overleaf_write_file 写入完整内容。");
+            }
+
+            // 读取当前内容：主通道失败时回退项目整包读取（同 overleaf_read_file）
+            string content;
+            try
+            {
+                content = await OverleafProjectContentService.ReadDocAsync(id, docId, ct).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                var fallback = await OverleafProjectContentService
+                    .ReadProjectFileTextAsync(id, path, ct).ConfigureAwait(false);
+                if (fallback is null)
+                    return McpToolResult.Fail(
+                        $"读取文档「{path}」失败：文档读取通道与回退通道均不可用，请重试或查看服务日志。");
+                content = fallback;
+            }
+            content = content.Replace("\r\n", "\n", StringComparison.Ordinal);
+
+            // 依序在内存副本上应用补丁：任一条失败立即返回，不写入任何变更（全或无）
+            var appliedCount = 0;
+            var skippedCount = 0;
+            var replacementCount = 0;
+            var working = content;
+            for (var i = 0; i < edits.Count; i++)
+            {
+                var (oldString, newString, replaceAll) = edits[i];
+                if (oldString == newString)
+                {
+                    skippedCount++;
+                    continue;
+                }
+                var hits = CountOccurrences(working, oldString);
+                if (hits == 0)
+                    return McpToolResult.Fail(
+                        $"第 {i + 1} 条补丁未在「{path}」中找到待修改内容（old_string 零命中）。" +
+                        "文档可能已发生变化：请调用 overleaf_read_file 获取最新内容后重试。本次未写入任何变更。");
+                if (hits > 1 && !replaceAll)
+                    return McpToolResult.Fail(
+                        $"第 {i + 1} 条补丁的 old_string 匹配到 {hits} 处，无法确定修改位置。" +
+                        "请扩大 old_string 的上下文使其唯一命中，或设置 replace_all=true 替换全部。本次未写入任何变更。");
+                working = working.Replace(oldString, newString, StringComparison.Ordinal);
+                appliedCount++;
+                replacementCount += replaceAll ? hits : 1;
+            }
+
+            if (working == content)
+            {
+                var noChange = new JsonObject
+                {
+                    ["path"] = path,
+                    ["appliedEdits"] = 0,
+                    ["skippedEdits"] = skippedCount,
+                    ["changed"] = false,
+                    ["note"] = "所有补丁均为同值替换（old_string == new_string），文档内容无变化，未触发写入。",
+                };
+                return McpToolResult.Ok(noChange.ToJsonString());
+            }
+
+            var originalLength = content.Length;
+            await OverleafProjectContentService.WriteDocAsync(id, docId, working, ct: ct).ConfigureAwait(false);
+
+            // 读回校验：捕获写入前后的并发修改
+            string verified;
+            try
+            {
+                verified = await OverleafProjectContentService.ReadDocAsync(id, docId, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                return McpToolResult.Fail(
+                    $"已写入「{path}」，但读回校验失败（{ex.Message}）。请调用 overleaf_read_file 确认最终内容。");
+            }
+            if (verified.Replace("\r\n", "\n", StringComparison.Ordinal) != working)
+                return McpToolResult.Fail(
+                    $"写入「{path}」后读回校验失败：文档内容在写入后再次发生变化，可能存在并发修改。" +
+                    "请调用 overleaf_read_file 获取最新内容，确认是否需要重新应用补丁。");
+
+            var payload = new JsonObject
+            {
+                ["path"] = path,
+                ["appliedEdits"] = appliedCount,
+                ["skippedEdits"] = skippedCount,
+                ["replacements"] = replacementCount,
+                ["lengthChange"] = working.Length - originalLength,
+                ["note"] = "已按补丁局部修改并读回校验通过；写入与编辑器保存同通道，工作台与在线协作者数秒内可见。",
+            };
+            return McpToolResult.Ok(payload.ToJsonString());
+        }
+        catch (Exception ex)
+        {
+            return McpToolResult.Fail(ex.Message);
+        }
+    }
+
+    /// <summary>统计子串出现次数（区分大小写，不重叠）。</summary>
+    private static int CountOccurrences(string haystack, string needle)
+    {
+        var count = 0;
+        var index = 0;
+        while ((index = haystack.IndexOf(needle, index, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            index += needle.Length;
+        }
+        return count;
+    }
+
     private static async Task<McpToolResult> UploadLocalFileAsync(JsonObject? args, CancellationToken ct)
     {
         var offline = await EnsureServiceRunningOrFailAsync(ct).ConfigureAwait(false);
@@ -892,11 +1103,11 @@ internal static partial class AgentMcpTools
     private static string BuildQuickStart(bool hasDefault)
     {
         var sb = new StringBuilder();
-        sb.Append("工作流：overleaf_context（本工具）→ overleaf_list_files / overleaf_read_file → overleaf_write_file → overleaf_compile。\n");
+        sb.Append("工作流：overleaf_context（本工具）→ overleaf_list_files / overleaf_read_file → overleaf_edit_file（局部修改，推荐）/ overleaf_write_file（整文件重写 / 新建）→ overleaf_compile。\n");
         sb.Append("project_id 可省略，缺省作用于设置页选中的默认项目。\n");
         if (!hasDefault)
             sb.Append("当前未确定默认项目：请在「设置 → Ayakaleaf → AI Agent 接入（MCP）→ 项目」选择一个默认项目，或在调用时显式传入 project_id。\n");
-        sb.Append("写入与编辑器保存同通道，工作台与在线协作者实时可见；语义为整文件替换『最后写入者胜』。\n");
+        sb.Append("写入与编辑器保存同通道，工作台与在线协作者实时可见；overleaf_write_file 为整文件替换『最后写入者胜』，overleaf_edit_file 为精准局部修改（全或无、写后读回校验）。\n");
         sb.Append("图片 / PDF 等二进制文件用 overleaf_upload_file 从本机绝对路径上传（重名会被拒绝）。\n");
         sb.Append("本服务不提供删除工具，删除 / 重命名请在工作台操作。\n");
         sb.Append("服务未运行时先调用 ayakaleaf_start，待状态变为运行中后重试。");

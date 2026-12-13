@@ -2684,6 +2684,17 @@
     <sys:String x:Key="Setup.Ayakaleaf.Template.Categories">Template categories</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Template.Description">When enabled, the templates page appears in the site sidebar; admins can publish projects as templates from the admin panel.</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Template.Enable">Enable template gallery</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Disabled">The template gallery is not enabled. After enabling it and restarting the service, built-in templates will be imported into the gallery automatically once the service is ready.</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.FailedItem">· {0}: {1}</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.ForceUpdate">Force update (republish all templates)</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Importing">Importing…</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.NotRun">Built-in templates have not been imported yet. They are imported automatically once the service is ready, or click the button below to import manually.</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Reimport">Reimport</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Running">Importing built-in templates…</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.ServiceOffline">The Ayakaleaf service is not running. Please start the service before importing.</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Summary">Last import ({0}, {1}): {2} succeeded / {3} skipped / {4} failed</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Trigger.Auto">automatic</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Trigger.Manual">manual</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Template.Title">Template gallery</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Template.UserId">Template user ID (optional)</sys:String>
 

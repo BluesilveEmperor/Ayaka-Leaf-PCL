@@ -8,6 +8,7 @@ using PCL.Core.App.Configuration;
 using PCL.Core.App.Localization;
 using PCL.Core.Ayakaleaf;
 using PCL.Core.Ayakaleaf.Agent;
+using PCL.Core.Users;
 
 namespace PCL;
 
@@ -72,6 +73,7 @@ public partial class PageSetupAyakaleaf
         CheckTemplate.SetChecked(cfg.EnableTemplateGallery, false);
         TextTemplateCategories.Text = cfg.TemplateCategories;
         TextTemplateUserId.Text = cfg.TemplatesUserId;
+        _ = RefreshTemplateImportStatusAsync();
 
         // Git 双向同步
         CheckGithub.SetChecked(cfg.EnableGithubSync, false);
@@ -301,6 +303,154 @@ public partial class PageSetupAyakaleaf
             ModBase.Log(ex, "[Ayakaleaf] 复制 MCP 客户端配置失败");
         }
         return Task.CompletedTask;
+    }
+
+    // ---------------- 模板画廊导入（US3 / US4） ----------------
+
+    /// <summary>手动导入进行中标记（防按钮重复触发，与导入服务的信号量重入保护互补）。</summary>
+    private bool _templateImporting;
+
+    /// <summary>
+    ///     刷新模板画廊导入区块（US3）：开关关闭时明示「模板画廊未启用」（US4 / FR-009）；
+    ///     服务未运行时置灰按钮并提示需先启动服务；否则展示最近一次导入结果
+    ///     （成功 / 跳过 / 失败计数 + 触发方式与时间）与失败明细（FR-005 / FR-010）。
+    /// </summary>
+    private async Task RefreshTemplateImportStatusAsync()
+    {
+        var galleryEnabled = Config.Ayakaleaf.EnableTemplateGallery;
+        var run = TemplateGalleryImportService.LastRun;
+        var importing = _templateImporting || TemplateGalleryImportService.IsImporting;
+
+        bool serviceRunning;
+        try
+        {
+            serviceRunning = await AyakaleafService.IsContainerRunningAsync(AyakaleafService.OverleafContainer);
+        }
+        catch (Exception)
+        {
+            serviceRunning = false; // 探测失败按未运行处理，不阻塞设置页
+        }
+
+        // 黄色提示行：开关关闭 → 未启用；开启但服务未运行 → 需先启动服务
+        if (!galleryEnabled)
+        {
+            HintTemplateImport.Text = Lang.Text("Setup.Ayakaleaf.Template.Import.Disabled");
+            HintTemplateImport.Visibility = Visibility.Visible;
+        }
+        else if (!serviceRunning)
+        {
+            HintTemplateImport.Text = Lang.Text("Setup.Ayakaleaf.Template.Import.ServiceOffline");
+            HintTemplateImport.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            HintTemplateImport.Visibility = Visibility.Collapsed;
+        }
+
+        // 状态行：导入进行中 ＞ 从未导入 ＞ 上次运行结果
+        if (importing)
+        {
+            LabTemplateImportStatus.Text = Lang.Text("Setup.Ayakaleaf.Template.Import.Running");
+            LabTemplateImportFailures.Visibility = Visibility.Collapsed;
+        }
+        else if (run is null)
+        {
+            LabTemplateImportStatus.Text = Lang.Text("Setup.Ayakaleaf.Template.Import.NotRun");
+            LabTemplateImportFailures.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            var trigger = Lang.Text(run.Trigger == GalleryImportTrigger.Auto
+                ? "Setup.Ayakaleaf.Template.Import.Trigger.Auto"
+                : "Setup.Ayakaleaf.Template.Import.Trigger.Manual");
+            var finishedAt = (run.FinishedAtUtc ?? run.StartedAtUtc).ToLocalTime();
+            var successCount = run.Items.Count(i => i.Status == TemplateImportStatus.Success);
+            var skippedCount = run.Items.Count(i => i.Status == TemplateImportStatus.Skipped);
+            var failedCount = run.Items.Count(i => i.Status == TemplateImportStatus.Failed);
+            LabTemplateImportStatus.Text = Lang.Text("Setup.Ayakaleaf.Template.Import.Summary",
+                trigger, Lang.Date(finishedAt), successCount, skippedCount, failedCount);
+
+            // 失败明细：整轮全局原因 + 逐模板失败原因（US3 验收 3）
+            var failureLines = new List<string>();
+            if (!string.IsNullOrEmpty(run.NotSupportedReason))
+                failureLines.Add(run.NotSupportedReason);
+            failureLines.AddRange(run.Items
+                .Where(i => i.Status == TemplateImportStatus.Failed)
+                .Select(i => Lang.Text("Setup.Ayakaleaf.Template.Import.FailedItem", i.Title, i.Message)));
+            if (failureLines.Count > 0)
+            {
+                LabTemplateImportFailures.Text = string.Join("\n", failureLines);
+                LabTemplateImportFailures.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                LabTemplateImportFailures.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        // 按钮与复选状态：开关开启 + 服务运行 + 未在导入时才可触发
+        BtnTemplateReimport.IsEnabled = galleryEnabled && serviceRunning && !importing;
+        BtnTemplateReimport.Text = importing
+            ? Lang.Text("Setup.Ayakaleaf.Template.Import.Importing")
+            : Lang.Text("Setup.Ayakaleaf.Template.Import.Reimport");
+        CheckTemplateForceUpdate.IsEnabled = galleryEnabled && !importing;
+    }
+
+    /// <summary>
+    ///     模板画廊开关切换：复用通用逻辑（写配置 + 重启服务提示），
+    ///     并联动刷新导入区块（US4：关闭明示未启用、开启提示重启生效）。
+    /// </summary>
+    private void TemplateCheckChange(object senderRaw, bool user)
+    {
+        CheckBoxChange(senderRaw, user);
+        _ = RefreshTemplateImportStatusAsync();
+    }
+
+    /// <summary>
+    ///     手动「重新导入」（US3）：服务未运行时提示先启动；强制更新取复选值
+    ///     （服务端对已存在同名模板覆盖发布、版本号递增）；
+    ///     导入中按钮禁用并显示「导入中…」，完成后刷新状态行与失败明细。
+    /// </summary>
+    private async void BtnTemplateReimport_OnClick(object sender, MouseButtonEventArgs e)
+    {
+        if (_templateImporting || !Config.Ayakaleaf.EnableTemplateGallery)
+            return;
+        if (!await AyakaleafService.IsContainerRunningAsync(AyakaleafService.OverleafContainer))
+        {
+            HintService.Hint(Lang.Text("Setup.Ayakaleaf.Template.Import.ServiceOffline"), log: false);
+            return;
+        }
+
+        var forceUpdate = CheckTemplateForceUpdate.Checked == true;
+        _templateImporting = true;
+        BtnTemplateReimport.IsEnabled = false;
+        BtnTemplateReimport.Text = Lang.Text("Setup.Ayakaleaf.Template.Import.Importing");
+        LabTemplateImportStatus.Text = Lang.Text("Setup.Ayakaleaf.Template.Import.Running");
+        LabTemplateImportFailures.Visibility = Visibility.Collapsed;
+        try
+        {
+            // 本地用户名取值与账号服务调用处一致（LocalUserSession 既有惯例）
+            var userName = LocalUserSession.Instance.Current?.UserName ?? string.Empty;
+            var run = await TemplateGalleryImportService.ImportAllAsync(
+                userName, forceUpdate, GalleryImportTrigger.Manual);
+            var successCount = run.Items.Count(i => i.Status == TemplateImportStatus.Success);
+            var skippedCount = run.Items.Count(i => i.Status == TemplateImportStatus.Skipped);
+            var failedCount = run.Items.Count(i => i.Status == TemplateImportStatus.Failed);
+            HintService.Hint(Lang.Text("Setup.Ayakaleaf.Template.Import.Summary",
+                Lang.Text("Setup.Ayakaleaf.Template.Import.Trigger.Manual"),
+                Lang.Date((run.FinishedAtUtc ?? run.StartedAtUtc).ToLocalTime()),
+                successCount, skippedCount, failedCount), log: false);
+        }
+        catch (Exception ex)
+        {
+            ModBase.Log(ex, "[Ayakaleaf] 手动导入模板画廊失败");
+            HintService.Hint(ex.Message, log: false);
+        }
+        finally
+        {
+            _templateImporting = false;
+            await RefreshTemplateImportStatusAsync();
+        }
     }
 
     /// <summary>

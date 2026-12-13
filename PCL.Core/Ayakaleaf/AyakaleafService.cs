@@ -17,6 +17,7 @@ using Microsoft.Data.Sqlite;
 using PCL.Core.App;
 using PCL.Core.App.Configuration;
 using PCL.Core.Logging;
+using PCL.Core.Users;
 
 namespace PCL.Core.Ayakaleaf;
 
@@ -1232,12 +1233,44 @@ public static class AyakaleafService
                 await VerifyLanguageSwitchAsync();
                 // 导入管道（pandoc）可用性探测：失败只影响 Word/Markdown 导入，不阻断启动
                 await ImportPipelineConfig.ProbeAsync(ct);
+                // 模板画廊自动导入（US2 / FR-001）：就绪点后台触发，不改变启动控制流
+                RunTemplateGalleryAutoImport();
                 return;
             }
             await Task.Delay(2000, ct);
         }
         LanguageSwitchAvailable = false;
         throw new Exception($"等待服务就绪超时（{StartProbeTimeoutSeconds} 秒），请查看服务日志");
+    }
+
+    /// <summary>
+    /// 服务就绪后自动把内置模板发布进画廊（US2，T008）：
+    /// fire-and-forget 后台执行——画廊开关关闭时直接跳过（FR-009）；
+    /// 任何异常吞掉只记日志，不阻塞启动主流程、不影响就绪探测控制流。
+    /// </summary>
+    private static void RunTemplateGalleryAutoImport()
+    {
+        if (!Config.Ayakaleaf.EnableTemplateGallery)
+        {
+            LogWrapper.Info("[Ayakaleaf] 模板画廊开关未启用，跳过自动导入（FR-009）");
+            return;
+        }
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                // 本地用户名取值与账号服务调用处一致（OverleafProjectContentService 等三处既有惯例）
+                var userName = LocalUserSession.Instance.Current?.UserName ?? string.Empty;
+                await TemplateGalleryImportService.ImportAllAsync(
+                    userName,
+                    forceUpdate: false,
+                    trigger: GalleryImportTrigger.Auto).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                LogWrapper.Warn(ex, "[Ayakaleaf] 模板画廊自动导入异常（不影响服务运行）");
+            }
+        });
     }
 
     /// <summary>

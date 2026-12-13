@@ -2637,6 +2637,17 @@
     <sys:String x:Key="Setup.Ayakaleaf.Template.Categories">範本分類</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Template.Description">啟用後站點側欄出現範本頁；管理員可在管理面板中將專案發布為範本。</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Template.Enable">啟用範本庫</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Disabled">範本畫廊未啟用。開啟開關並重新啟動服務後，服務就緒時會自動把內建範本匯入畫廊。</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.FailedItem">· {0}：{1}</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.ForceUpdate">強制更新（重新發布全部範本）</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Importing">匯入中…</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.NotRun">尚未匯入內建範本。服務啟動就緒後會自動匯入一次，也可點擊下方按鈕手動匯入。</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Reimport">重新匯入</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Running">正在匯入內建範本…</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.ServiceOffline">Ayakaleaf 服務未執行，請先啟動服務後再匯入。</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Summary">上次匯入（{0}，{1}）：成功 {2} / 跳過 {3} / 失敗 {4}</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Trigger.Auto">自動</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Trigger.Manual">手動</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Template.Title">範本庫</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Template.UserId">範本使用者 ID（可選）</sys:String>
 

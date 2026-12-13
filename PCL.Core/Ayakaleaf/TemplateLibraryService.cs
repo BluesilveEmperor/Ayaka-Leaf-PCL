@@ -288,8 +288,9 @@ public static class TemplateLibraryService
     /// <summary>
     /// 把模板包内 <c>content/</c> 树重打包为上传 zip（条目前缀剥离，<c>main.tex</c> 落在 zip 根）。
     /// 上传后服务端解压即得项目目录树；<c>template.json</c>/<c>preview.png</c> 等元数据不进项目。
+    /// 供「一键新建」与模板画廊导入（TemplateGalleryImportService）共用。
     /// </summary>
-    private static byte[] BuildUploadZip(TemplateInfo template, out int entryCount)
+    internal static byte[] BuildUploadZip(TemplateInfo template, out int entryCount)
     {
         using var package = OpenPackage(template, out _);
         if (package is null)
@@ -321,8 +322,9 @@ public static class TemplateLibraryService
     /// 取会话 CSRF 令牌：<c>GET /user/settings</c>（带会话 Cookie）解析 <c>ol-csrfToken</c>。
     /// 非 200（含会话失效跳登录页）返回 null。与账号服务同名私有实现策略一致，
     /// 但本服务不经共享 Cookie 容器，改为手动附加 <c>overleaf.sid</c>。
+    /// 供「一键新建」与模板画廊导入（TemplateGalleryImportService）共用。
     /// </summary>
-    private static async Task<string?> GetSessionCsrfTokenAsync(string sessionId, CancellationToken ct)
+    internal static async Task<string?> GetSessionCsrfTokenAsync(string sessionId, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(
             HttpMethod.Get, AyakaleafService.BaseUrl + "/user/settings");
@@ -339,8 +341,8 @@ public static class TemplateLibraryService
         return match.Success ? match.Groups[1].Value : null;
     }
 
-    /// <summary>上传模板内容并创建项目；解析响应 <c>{ success, project_id }</c>。</summary>
-    private static async Task<TemplateCreateResult> UploadAndCreateAsync(
+    /// <summary>上传模板内容并创建项目；解析响应 <c>{ success, project_id }</c>。供「一键新建」与模板画廊导入共用。</summary>
+    internal static async Task<TemplateCreateResult> UploadAndCreateAsync(
         AyakaleafAccount account,
         string sessionId,
         string csrf,
