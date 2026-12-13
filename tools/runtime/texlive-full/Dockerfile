@@ -3,7 +3,8 @@
 # -------------------------------------------------
 # 在已发布的 Overleaf 成品镜像之上安装 scheme-full（约 4900 个包，含全部
 # 语言、字体、期刊模板与文档），产出"开箱即全"的运行时镜像，再通过
-# `wslc save` 导出为 runtime/images/sharelatex-server-pro.tar.gz。
+# `wslc save` 导出为 runtime/images/sharelatex-server-pro-tex2026.tar.gz
+# （2026-12-13 起主镜像导出名由 sharelatex-server-pro.tar.gz 更名而来）。
 #
 # 与 texlive-packages/Dockerfile（精选集合）的区别：scheme-full 是超集，
 # 覆盖 ctex/xecjk、全部 collection-*、systeme 等所有包，无需逐个列举。
@@ -13,10 +14,10 @@
 #     -t sharelatex/sharelatex:server-pro-tex-full tools/runtime/texlive-full \
 #     --build-arg TEXLIVE_MIRROR=https://mirrors.tuna.tsinghua.edu.cn/CTAN/systems/texlive/tlnet
 #
-# 验证通过后转正为启动器默认 tag 并导出（覆盖 sharelatex-server-pro.tar.gz）：
+# 验证通过后转正为启动器默认 tag 并导出为 sharelatex-server-pro-tex2026.tar.gz：
 #   wslc tag sharelatex/sharelatex:server-pro-tex-full sharelatex/sharelatex:server-pro
-#   wslc save -o sharelatex-server-pro.tar sharelatex/sharelatex:server-pro
-#   gzip -6 -c sharelatex-server-pro.tar > sharelatex-server-pro.tar.gz
+#   wslc save -o sharelatex-server-pro-tex2026.tar sharelatex/sharelatex:server-pro
+#   gzip -6 -c sharelatex-server-pro-tex2026.tar > sharelatex-server-pro-tex2026.tar.gz
 #
 # 体积与耗时提示：scheme-full 使 texlive 增至约 7-8GB（含文档），
 # 从 CTAN 镜像下载约 4-5GB，安装约 4900 个包，构建通常需要 1 小时上下。

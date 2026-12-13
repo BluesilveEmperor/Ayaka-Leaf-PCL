@@ -81,8 +81,11 @@ public static class AyakaleafService
     public const string MongoImage = "mongo:8.0";
     public const string RedisImage = "redis:7";
     public const string OverleafImage = "sharelatex/sharelatex:server-pro";
-    public const string OverleafImageCn = "sharelatex/sharelatex:server-pro-cn";
     public const string OverleafImageHs = "sharelatex/sharelatex:server-pro-hs";
+    // 主镜像 TeX Live 年度变体（完整版等价，TeX Live 固定为历史年份，
+    // 供依赖旧版宏包行为的文档使用；只新建、不覆盖 server-pro）。
+    public const string OverleafImage2025 = "sharelatex/sharelatex:server-pro-2025";
+    public const string OverleafImage2024 = "sharelatex/sharelatex:server-pro-2024";
     public const string GitBridgeImage = "ghcr.io/ayaka-notes/overleaf-pro/git-bridge:latest";
 
     /// <summary>Overleaf 镜像变体定义（US3）。</summary>
@@ -99,9 +102,10 @@ public static class AyakaleafService
     /// </summary>
     public static readonly IReadOnlyList<OverleafImageVariant> OverleafVariants = new[]
     {
-        new OverleafImageVariant("full", "完整版", OverleafImage, "sharelatex-server-pro.tar.gz", "约 3.5GB"),
-        new OverleafImageVariant("cn", "中文常用版（精简）", OverleafImageCn, "sharelatex-server-pro-cn.tar.gz", "约 1.7GB"),
+        new OverleafImageVariant("full", "完整版（TeX Live 2026）", OverleafImage, "sharelatex-server-pro-tex2026.tar.gz", "约 3.5GB"),
         new OverleafImageVariant("hs", "高中版（精简）", OverleafImageHs, "sharelatex-server-pro-hs.tar.gz", "约 1.7GB"),
+        new OverleafImageVariant("2025", "完整版（TeX Live 2025）", OverleafImage2025, "sharelatex-server-pro-tex2025.tar.gz", "约 3.3GB"),
+        new OverleafImageVariant("2024", "完整版（TeX Live 2024）", OverleafImage2024, "sharelatex-server-pro-tex2024.tar.gz", "约 3.2GB"),
     };
 
     /// <summary>当前选中的镜像变体（配置值未识别时回落完整版）。</summary>

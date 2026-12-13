@@ -415,8 +415,8 @@ public static partial class Config
 
         /// <summary>
         /// Overleaf 镜像变体（US3）："full" = 完整版（下载约 3.5GB）；
-        /// "cn" = 中文常用版精简镜像（下载约 1.7GB，仅保留中文常用宏包集，
-        /// 缺失宏包可经宏包管理面板在线补装）。
+        /// "hs" = 高中版精简镜像（下载约 1.7GB）；
+        /// "2025" / "2024" = TeX Live 年度完整版变体（下载约 3.3GB / 3.2GB）。
         /// 部署时决定加载哪个镜像包；修改后需重新部署/重启服务生效。
         /// 显式 AyakaleafOverleafImage 覆盖优先生效时本项仅影响部署加载。
         /// </summary>

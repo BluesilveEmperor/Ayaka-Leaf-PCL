@@ -3,22 +3,32 @@ r"""AyakaLauncher 发布打包脚本（release.ps1 的 Python 版，功能与参
 
 默认产出：
   release/AyakaLauncher_<配置>_<平台>.exe   —— 可执行文件（命名与 Release 附件对齐）
-  release/runtime.zip                       —— 内嵌运行时（约 7.7GB，含主镜像三变体
-                                              sharelatex-server-pro / -cn / -hs 及
-                                              git-bridge / mongo-8.0 / redis-7；主镜像
+  release/runtime.zip                       —— 内嵌运行时（含全部 Overleaf 镜像变体
+                                              与 git-bridge / mongo-8.0 / redis-7；
+                                              可用 --images 精选变体控制体积；主镜像
                                               超过 GitHub 普通仓库 100MB 单文件限制，
                                               故不入库）
 Release 不再附带运行时包；对外分发统一使用网盘提供的 runtime.7z，
 本机生成的 release/runtime.zip 仅供整合包与离线分发，不上传到 Release。
 
 可选产出（--with-bundle）：
-  release/AyakaLauncher_<版本>_<配置>_<平台>.zip —— exe + runtime 的整合包（约 7.7GB）
+  release/AyakaLauncher_<版本>_<配置>_<平台>.zip —— exe + runtime 的整合包
+
+--images 镜像变体白名单（runtime.zip 与整合包均生效）：
+  逗号分隔的 Overleaf 变体：2026 / hs / 2025 / 2024，或 all（默认，全部打包）。
+  其中 2026 即启动器里的「完整版」（sharelatex-server-pro-tex2026.tar.gz，
+  TeX Live 2026 主镜像，镜像 tag 仍为 sharelatex/sharelatex:server-pro）。
+  变体 tar.gz 与其 .sha256 伴生成对打包或成对跳过；mongo/redis/git-bridge 等
+  基础镜像始终打包。选中的变体包缺失时直接报错（避免产出残缺运行时）。
 
 镜像变体校验（0.3 前置检查）：
   runtime/images/images-manifest.json 在时，逐一校验清单声明的镜像包
-  （三变体主镜像：完整版 sharelatex-server-pro / 中文常用版 sharelatex-server-pro-cn /
-    高中版 sharelatex-server-pro-hs）
+  （多变体主镜像：完整版 sharelatex-server-pro-tex2026 /
+    高中版 sharelatex-server-pro-hs / 年度变体 sharelatex-server-pro-tex2025 /
+    sharelatex-server-pro-tex2024）
   与 .sha256 伴生文件一致，防止产出残缺或被篡改的运行时包。
+  清单声明但本地缺失的镜像包仅告警（可能已归档或经网盘分发）；
+  --images 选中的变体缺失时仍直接报错。
 
 轻量协作客户端安装包（US9，两种实现）：
   PowerShell 版：release/AyakaCollabLite_<版本>_<平台>.zip（≤ 50MB）+ .sha256
@@ -39,6 +49,7 @@ ARM64/AArch64 → arm64），显式指定 --platform x64/arm64 可覆盖；
 runtime.zip 与 CPU 架构无关，任意目标平台均会产出（通用运行时包）。
 
 用法：python release.py [--configuration Release] [--platform auto] [--with-bundle]
+                        [--images 2026,hs,2025,2024|all]
                         [--with-collab-lite] [--with-rust-collab-lite]
       python release.py --bump [--version X.Y.Z] [--code N]     # 版本号同步升级
       python release.py --upload [--platform x64[,arm64]] [--tag vX.Y.Z]
@@ -70,8 +81,21 @@ RUNTIME_IMAGES = RUNTIME_DIR / "images"
 IMAGES_MANIFEST = RUNTIME_IMAGES / "images-manifest.json"
 COLLAB_LITE_BUILD = ROOT / "tools" / "collab-lite" / "build-collab-lite.ps1"
 RUST_COLLAB_LITE_BUILD = ROOT / "tools" / "collab-lite-rs" / "package.ps1"
-# git-bridge.tar.gz 为 Git-Bridge / MCP / 三方同步的必选镜像（启用对应功能时容器必需）
-REQUIRED_IMAGES = ["sharelatex-server-pro.tar.gz", "git-bridge.tar.gz", "mongo-8.0.tar.gz", "redis-7.tar.gz"]
+# 2026 主镜像 tar.gz 已更名（sharelatex-server-pro → sharelatex-server-pro-tex2026，
+# 与 2025/2024 命名对齐）；git-bridge.tar.gz 为 Git-Bridge / MCP / 三方同步的
+# 必选镜像（启用对应功能时容器必需）
+REQUIRED_IMAGES = ["sharelatex-server-pro-tex2026.tar.gz", "git-bridge.tar.gz", "mongo-8.0.tar.gz", "redis-7.tar.gz"]
+# Overleaf 镜像变体注册表（--images 白名单的合法取值）。
+# 与 PCL.Core/Ayakaleaf/AyakaleafService.cs 的 OverleafVariants 保持同步；
+# 注意 id 映射：release 侧 "2026" 对应启动器注册表里的 "full"（同一 tarball，
+# release 侧按年份命名）；hs/2025/2024 与启动器 id 一致。
+# 变体 tar.gz 与其 .sha256 伴生在打包过滤时成对取舍。
+OVERLEAF_VARIANT_TARBALLS = {
+    "2026": "sharelatex-server-pro-tex2026.tar.gz",
+    "hs": "sharelatex-server-pro-hs.tar.gz",
+    "2025": "sharelatex-server-pro-tex2025.tar.gz",
+    "2024": "sharelatex-server-pro-tex2024.tar.gz",
+}
 # tar.gz 等已压缩数据用最低压缩级（对已 gzip 内容再压缩几乎无收益，可大幅提速），
 # 其余文件用常规压缩级；与 PS 版 Fastest/Optimal 分级一致
 FASTEST_SUFFIX = re.compile(r"\.(gz|tgz|zip|7z|rar|png|jpe?g|webp|mp4|vhdx)$", re.IGNORECASE)
@@ -236,13 +260,59 @@ def publish(configuration: str, platform: str) -> None:
         fail(f"dotnet publish 失败（{result.returncode}）")
 
 
-def runtime_entries() -> list[tuple[Path, str]]:
-    """runtime 目录全部文件 → (源路径, zip 内条目名)（前缀 runtime/，与 PS 版一致）。"""
-    entries = []
+def resolve_image_variants(spec: str | None) -> set[str] | None:
+    """解析 --images 白名单：None/空/"all" → 全部（返回 None）；否则校验并返回变体 id 集。
+
+    未知变体 id、或选中变体的 tar.gz 缺失时直接报错（避免产出残缺运行时包）。
+    """
+    if spec is None or spec.strip().lower() in ("", "all"):
+        return None
+    ids = {s.strip().lower() for s in spec.split(",") if s.strip()}
+    unknown = ids - set(OVERLEAF_VARIANT_TARBALLS)
+    if unknown:
+        fail(f"--images 含未知变体：{', '.join(sorted(unknown))}；"
+             f"可选值：{', '.join(OVERLEAF_VARIANT_TARBALLS)} 或 all")
+    missing = [OVERLEAF_VARIANT_TARBALLS[i] for i in sorted(ids)
+               if not (RUNTIME_IMAGES / OVERLEAF_VARIANT_TARBALLS[i]).exists()]
+    if missing:
+        fail("--images 选中变体的镜像包缺失：" + "; ".join(missing) +
+             "。请先经 tools/runtime/build-images.py 导出，或调整 --images。")
+    return ids
+
+
+def runtime_entries(selected_variants: set[str] | None = None) -> list[tuple[Path, str]]:
+    """runtime 目录文件 → (源路径, zip 内条目名)（前缀 runtime/，与 PS 版一致）。
+
+    selected_variants 为 None → 打包全部（现状）。否则 Overleaf 变体镜像按
+    白名单过滤：变体 tar.gz 与其 .sha256 伴生成对打包或成对跳过，其余文件
+    （mongo/redis/git-bridge、images-manifest.json 等）不受影响。
+    """
+    variant_tarballs = set(OVERLEAF_VARIANT_TARBALLS.values())
+    include_tarballs = None
+    if selected_variants is not None:
+        include_tarballs = {OVERLEAF_VARIANT_TARBALLS[v] for v in selected_variants}
+    entries: list[tuple[Path, str]] = []
+    skipped: list[str] = []
     for path in sorted(RUNTIME_DIR.rglob("*")):
-        if path.is_file():
-            rel = path.relative_to(RUNTIME_DIR).as_posix()
-            entries.append((path, "runtime/" + rel))
+        if not path.is_file():
+            continue
+        name = path.name
+        if include_tarballs is not None:
+            lowered = name.lower()
+            if lowered in variant_tarballs and lowered not in include_tarballs:
+                skipped.append(path.relative_to(RUNTIME_DIR).as_posix())
+                continue
+            if lowered.endswith(".sha256"):
+                tarball = lowered[:-len(".sha256")] + ".tar.gz"
+                if tarball in variant_tarballs and tarball not in include_tarballs:
+                    skipped.append(path.relative_to(RUNTIME_DIR).as_posix())
+                    continue
+        rel = path.relative_to(RUNTIME_DIR).as_posix()
+        entries.append((path, "runtime/" + rel))
+    if skipped:
+        print("按 --images 白名单过滤，跳过镜像包：")
+        for s in skipped:
+            print(f"  - {s}")
     return entries
 
 
@@ -256,19 +326,25 @@ def sha256_of(path: Path) -> str:
 
 
 def validate_images_manifest() -> None:
-    """0.3 镜像变体清单校验（三变体主镜像产物：完整版 server-pro / 中文常用版 server-pro-cn / 高中版 server-pro-hs）。
+    """0.3 镜像变体清单校验（多变体主镜像产物：完整版 server-pro /
+    高中版 server-pro-hs / 年度变体 server-pro-2025、server-pro-2024）。
 
-    清单存在 → 清单声明的每个镜像包必须存在，且 .sha256 伴生文件与清单一致
-    （防残缺/防篡改）；清单缺失 → 旧版 runtime 布局，仅告警不阻断。
+    清单存在 → 逐条核对：tar.gz 存在时校验 .sha256 伴生一致（防残缺/防篡改，
+    不一致即失败）；tar.gz 缺失时仅告警跳过（镜像可能已归档或经网盘分发，
+    打包子集由 --images 决定，选中变体缺失由 resolve_image_variants 报错兜底）。
+    清单缺失 → 旧版 runtime 布局，仅告警不阻断。
     """
     if not IMAGES_MANIFEST.exists():
         print("警告：未找到 runtime\\images\\images-manifest.json（旧版 runtime 布局），跳过镜像清单校验。")
         return
     manifest = json.loads(IMAGES_MANIFEST.read_text(encoding="utf-8"))
+    checked = 0
+    missing = []
     for name, entry in manifest.items():
         tar_path = RUNTIME_IMAGES / name
         if not tar_path.exists():
-            fail(f"镜像清单声明了 {name}，但文件缺失：{tar_path}。请先补齐变体镜像包（tools/runtime/build-images.py）。")
+            missing.append(name)
+            continue
         # 边车命名与 AyakaleafService.VerifyTarballChecksum 一致：".tar.gz" → ".sha256"
         # （刻意不含 ".tar"，避免被部署流程的 *.tar* 通配误加载）
         sidecar_name = name[:-len(".tar.gz")] + ".sha256" if name.lower().endswith(".tar.gz") else name + ".sha256"
@@ -278,7 +354,12 @@ def validate_images_manifest() -> None:
         sidecar_hash = sidecar.read_text(encoding="utf-8").strip().split(" ")[0]
         if sidecar_hash != entry["sha256"]:
             fail(f"{name} 的 .sha256 伴生文件与 images-manifest.json 不一致（{sidecar_hash} ≠ {entry['sha256']}）。请重新导出镜像。")
-    print(f"镜像清单校验通过：{len(manifest)} 个镜像包（含多变体主镜像）")
+        checked += 1
+    if missing:
+        print("警告：清单声明但本地缺失的镜像包（打包请用 --images 选择存在的变体）：")
+        for name in missing:
+            print(f"  - {name}")
+    print(f"镜像清单校验通过：{checked}/{len(manifest)} 个镜像包哈希一致（缺失 {len(missing)} 个仅告警）")
 
 
 def find_collab_lite(platform: str | None = None) -> Path | None:
@@ -546,6 +627,12 @@ def main() -> None:
     parser.add_argument("--configuration", default="Release", help="构建配置（默认 Release）")
     parser.add_argument("--platform", default="auto", help="目标平台（默认 auto：自动探测本机架构 x86_64→x64 / ARM64→arm64；--upload 模式支持逗号分隔多平台）")
     parser.add_argument("--with-bundle", action="store_true", help="额外打包 exe + runtime 整合包")
+    parser.add_argument("--images", default=None,
+                        help="Overleaf 镜像变体白名单（逗号分隔：2026/hs/2025/2024，"
+                             "或 all=全部，默认 all；2026 即启动器的完整版 server-pro）。"
+                             "控制 runtime.zip 与整合包打包哪些 sharelatex-*.tar.gz"
+                             "（.sha256 伴生成对取舍）；mongo/redis/git-bridge "
+                             "等基础镜像始终打包")
     parser.add_argument("--with-collab-lite", action="store_true",
                         help="先经 tools/collab-lite/build-collab-lite.ps1 构建轻量端安装包（本地打包与 --upload 模式均生效，--upload 时逐平台自动打包）")
     parser.add_argument("--with-rust-collab-lite", action="store_true",
@@ -591,8 +678,13 @@ def main() -> None:
         if not image_path.exists():
             fail(f"缺少运行时镜像：{image_path}。请先补齐镜像包（可从网盘 runtime.7z 解压到 runtime\\ 目录）后重试。")
 
-    # 0.3 镜像变体清单校验（三变体主镜像产物，与 PS 版一致）
+    # 0.3 镜像变体清单校验（多变体主镜像产物，与 PS 版一致）
     validate_images_manifest()
+
+    # 0.4 解析 --images 白名单（None = 全部打包）
+    selected_images = resolve_image_variants(args.images)
+    if selected_images is not None:
+        print(f"--images 白名单：{', '.join(sorted(selected_images))}")
 
     # ---- 1. Release 发布 ----
     publish(configuration, platform)
@@ -623,8 +715,9 @@ def main() -> None:
 
     # ---- 3. 打包 runtime.zip ----
     zip_runtime = RELEASE_DIR / "runtime.zip"
-    print("打包 runtime.zip（runtime 约 7.7GB，稍候）…")
-    entries = runtime_entries()
+    entries = runtime_entries(selected_images)
+    runtime_total_gib = sum(src.stat().st_size for src, _ in entries) / 1073741824
+    print(f"打包 runtime.zip（runtime 共 {runtime_total_gib:.1f} GB，稍候）…")
     compress_entries(zip_runtime, "打包 runtime.zip", entries)
 
     # ---- 3.5 轻量协作客户端安装包（US9）：构建（--with-collab-lite）或校验已有产物 ----
@@ -637,7 +730,9 @@ def main() -> None:
     bundle = None
     if args.with_bundle:
         bundle = RELEASE_DIR / f"AyakaLauncher_{version}_{configuration}_{platform}.zip"
-        print("打包整合包（exe + runtime，约 7.7GB，稍候）…")
+        bundle_total_gib = (exe.stat().st_size +
+                            sum(src.stat().st_size for src, _ in entries)) / 1073741824
+        print(f"打包整合包（exe + runtime，共 {bundle_total_gib:.1f} GB，稍候）…")
         compress_entries(bundle, "打包整合包", [(exe, "AyakaLauncher.exe")] + entries)
 
     # ---- 5. 产物清单 ----

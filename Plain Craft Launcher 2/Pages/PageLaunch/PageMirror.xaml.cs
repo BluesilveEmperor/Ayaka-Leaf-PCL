@@ -14,14 +14,28 @@ namespace PCL;
 public partial class PageMirror
 {
     private int _busy;
+    private readonly List<MyRadioBox> _variantRadios = new();
+    private readonly Dictionary<MyRadioBox, string> _variantIds = new();
 
     public PageMirror()
     {
         InitializeComponent();
-        // 变体选项文案来自服务注册表（含体积标注，US3/SC-003）
-        RadioVariantFull.Text = $"{AyakaleafService.OverleafVariants[0].Label}（{AyakaleafService.OverleafVariants[0].SizeLabel}）";
-        RadioVariantCn.Text = $"{AyakaleafService.OverleafVariants[1].Label}（{AyakaleafService.OverleafVariants[1].SizeLabel}）";
-        RadioVariantHs.Text = $"{AyakaleafService.OverleafVariants[2].Label}（{AyakaleafService.OverleafVariants[2].SizeLabel}）";
+        // 变体选项按服务注册表动态生成（含体积标注，US3/SC-003）：
+        // 注册表新增变体时此页无需改动。
+        for (var i = 0; i < AyakaleafService.OverleafVariants.Count; i++)
+        {
+            var variant = AyakaleafService.OverleafVariants[i];
+            var radio = new MyRadioBox
+            {
+                Height = 24,
+                Margin = i == 0 ? new Thickness(0) : new Thickness(0, 8, 0, 0),
+                Text = $"{variant.Label}（{variant.SizeLabel}）",
+            };
+            radio.Check += RadioVariant_Check;
+            _variantRadios.Add(radio);
+            _variantIds.Add(radio, variant.Id);
+            PanVariants.Children.Add(radio);
+        }
         RefreshVariantSelection();
         Loaded += (_, _) => RefreshImages();
     }
@@ -32,9 +46,8 @@ public partial class PageMirror
     private void RefreshVariantSelection()
     {
         var selected = AyakaleafService.SelectedOverleafVariant;
-        RadioVariantFull.SetChecked(selected.Id == AyakaleafService.OverleafVariants[0].Id, false);
-        RadioVariantCn.SetChecked(selected.Id == AyakaleafService.OverleafVariants[1].Id, false);
-        RadioVariantHs.SetChecked(selected.Id == AyakaleafService.OverleafVariants[2].Id, false);
+        foreach (var radio in _variantRadios)
+            radio.SetChecked(_variantIds[radio] == selected.Id, false);
         RefreshVariantHint();
     }
 
@@ -57,12 +70,8 @@ public partial class PageMirror
     /// <summary>变体切换：持久化选择并刷新提示（US3）。</summary>
     private void RadioVariant_Check(object sender, ModBase.RouteEventArgs e)
     {
-        if (sender == RadioVariantFull)
-            Config.Ayakaleaf.ImageVariant = AyakaleafService.OverleafVariants[0].Id;
-        else if (sender == RadioVariantCn)
-            Config.Ayakaleaf.ImageVariant = AyakaleafService.OverleafVariants[1].Id;
-        else if (sender == RadioVariantHs)
-            Config.Ayakaleaf.ImageVariant = AyakaleafService.OverleafVariants[2].Id;
+        if (sender is MyRadioBox radio && _variantIds.TryGetValue(radio, out var id))
+            Config.Ayakaleaf.ImageVariant = id;
         RefreshVariantHint();
     }
 

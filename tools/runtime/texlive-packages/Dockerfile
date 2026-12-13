@@ -4,7 +4,9 @@
 # 上游 ayakaleaf-pro 的 server-ce/Dockerfile-base 已把同样的包列表固化进
 # 其 tlmgr install 层。本文件用于在不重建 baseimage / apt / Node / yarn 的
 # 前提下，基于已发布的 Overleaf 成品镜像产出等价的运行时镜像，
-# 再通过 `wslc save` 导出为 runtime/images/sharelatex-server-pro.tar.gz。
+# 再通过 `wslc save` 导出为 runtime/images/sharelatex-server-pro-tex2026.tar.gz
+# （2026-12-13 起主镜像导出名由 sharelatex-server-pro.tar.gz 更名而来，
+#   镜像 tag 不变，仍为 sharelatex/sharelatex:server-pro）。
 #
 # 构建（验证用临时 tag）：
 #   wslc build -f tools/runtime/texlive-packages/Dockerfile \
@@ -15,8 +17,8 @@
 #   wslc build -f tools/runtime/texlive-packages/Dockerfile \
 #     -t sharelatex/sharelatex:server-pro tools/runtime/texlive-packages \
 #     --build-arg TEXLIVE_MIRROR=https://mirrors.tuna.tsinghua.edu.cn/CTAN/systems/texlive/tlnet
-#   wslc save -o sharelatex-server-pro.tar sharelatex/sharelatex:server-pro
-#   gzip -6 -c sharelatex-server-pro.tar > sharelatex-server-pro.tar.gz
+#   wslc save -o sharelatex-server-pro-tex2026.tar sharelatex/sharelatex:server-pro
+#   gzip -6 -c sharelatex-server-pro-tex2026.tar > sharelatex-server-pro-tex2026.tar.gz
 #
 # 包集合说明：
 #   collection-latexrecommended  常用 LaTeX 推荐包（babel、microtype 等）

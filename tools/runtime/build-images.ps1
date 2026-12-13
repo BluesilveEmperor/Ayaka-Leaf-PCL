@@ -6,7 +6,7 @@
 #   pwsh tools/runtime/build-images.ps1 -SkipPandoc           # 复用已构建的 pandoc 层
 #   pwsh tools/runtime/build-images.ps1 -NoSave               # 只构建不导出
 param(
-    [ValidateSet("packages", "full", "cn", "hs")]
+    [ValidateSet("packages", "full", "hs", "2025", "2024")]
     [string]$Variant = "packages",
     [switch]$SkipPandoc,
     [switch]$NoSave,

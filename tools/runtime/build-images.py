@@ -6,10 +6,10 @@
     已发布 sharelatex/sharelatex:server-pro（Dockerfile-base 产物）
       └─ ① pandoc 层   tools/runtime/pandoc/Dockerfile
                         → sharelatex/sharelatex:server-pro-pandoc
-      └─ ② texlive 层  --variant 选择（packages / full / cn / hs）
-                        → sharelatex/sharelatex:server-pro[-cn|-hs]
+      └─ ② texlive 层  --variant 选择（packages / full / hs / 2025 / 2024）
+                        → sharelatex/sharelatex:server-pro[-hs|-2025|-2024]
       └─ ③ wslc save + gzip -6
-                        → runtime/images/sharelatex-server-pro[...].tar.gz
+                         → runtime/images/sharelatex-server-pro-tex2026[-hs|-tex2025|-tex2024].tar.gz
       └─ ④ SHA256 + images-manifest.json 清单
 
 用法示例（在仓库根目录执行）：
@@ -17,8 +17,9 @@
     python tools/runtime/build-images.py                        # 精选集合变体（默认）
     python tools/runtime/build-images.py --variant full         # scheme-full 超集
     python tools/runtime/build-images.py --skip-pandoc          # 复用已构建的 pandoc 层
-    python tools/runtime/build-images.py --variant cn           # 精简中文变体（见 texlive-cn）
     python tools/runtime/build-images.py --variant hs           # 高中学科专用变体（见 texlive-hs）
+    python tools/runtime/build-images.py --variant 2025 --skip-fetch   # TL2025 年度变体（只新建，不覆盖 server-pro）
+    python tools/runtime/build-images.py --variant 2024 --skip-fetch   # TL2024 年度变体（同上）
     python tools/runtime/build-images.py --no-save              # 只构建不导出（验证用）
     python tools/runtime/build-images.py --mirror https://mirrors.tuna.tsinghua.edu.cn/CTAN/systems/texlive/tlnet
 
@@ -49,33 +50,25 @@ PANDOC_DIR = REPO_ROOT / "tools" / "runtime" / "pandoc"
 FINAL_TAG = "sharelatex/sharelatex:server-pro"
 PANDOC_STAGE_TAG = "sharelatex/sharelatex:server-pro-pandoc"
 
-# 变体注册表：T011 的 cn 变体在此追加即可，无需改动编排逻辑。
+# 变体注册表：新变体在此追加即可，无需改动编排逻辑。
 VARIANTS: dict[str, dict] = {
     # 精选集合（与上游 Dockerfile-base 固化列表等价），默认发布形态
+    # （导出名 2026-12-13 起更名：sharelatex-server-pro → sharelatex-server-pro-tex2026，
+    #   与 tex2025/tex2024 命名对齐；镜像 tag 不变，仍为 sharelatex/sharelatex:server-pro）
     "packages": {
         "dockerfile": "tools/runtime/texlive-packages/Dockerfile",
         "context": "tools/runtime/texlive-packages",
         "tag": FINAL_TAG,
-        "filename": "sharelatex-server-pro",
+        "filename": "sharelatex-server-pro-tex2026",
     },
     # scheme-full 超集（约 7-8GB texlive，构建约 1 小时）
     "full": {
         "dockerfile": "tools/runtime/texlive-full/Dockerfile",
         "context": "tools/runtime/texlive-full",
         "tag": FINAL_TAG,
-        "filename": "sharelatex-server-pro",
+        "filename": "sharelatex-server-pro-tex2026",
     },
-    # 精简「中文常用版」变体（US3/T011）：tlmgr 裁剪 + FROM scratch 单层 squash，
-    # 构建内置「保留集 kpsewhich 校验 + 典型中文文档编译」双验收门；
-    # gzip -9 保证镜像下载体积 ≤ 2GB（SC-003）。
-    "cn": {
-        "dockerfile": "tools/runtime/texlive-cn/Dockerfile",
-        "context": "tools/runtime/texlive-cn",
-        "tag": "sharelatex/sharelatex:server-pro-cn",
-        "filename": "sharelatex-server-pro-cn",
-        "gzip_level": 9,
-    },
-    # 高中学科专用变体（hs）：cn 保留集 + 卷面通用 + 九科/技术学科包，
+    # 高中学科专用变体（hs）：基础保留集 + 卷面通用 + 九科/技术学科包，
     # trim + squash 双阶段，构建内置「保留集 kpsewhich 校验 + 六道学科
     # 编译门」双验收门；gzip -9 保证镜像下载体积 ≤ 2GB。
     "hs": {
@@ -84,6 +77,25 @@ VARIANTS: dict[str, dict] = {
         "tag": "sharelatex/sharelatex:server-pro-hs",
         "filename": "sharelatex-server-pro-hs",
         "gzip_level": 9,
+    },
+    # 主镜像 TeX Live 年度变体（2025 / 2024）：与主镜像等价的
+    # scheme-full「完整版」，但 TeX Live 固定为历史年份（TUG historic
+    # 的 tlnet-final 冻结仓库，TUNA 镜像 tex-historic-archive）。
+    # 只新建、不覆盖：tag 与导出文件名独立，不触碰现有 server-pro
+    # tag 与主镜像导出包 sharelatex-server-pro-tex2026.tar.gz。
+    "2025": {
+        "dockerfile": "tools/runtime/texlive-year/Dockerfile",
+        "context": "tools/runtime/texlive-year",
+        "tag": "sharelatex/sharelatex:server-pro-2025",
+        "filename": "sharelatex-server-pro-tex2025",
+        "build_args": {"TEXLIVE_YEAR": "2025"},
+    },
+    "2024": {
+        "dockerfile": "tools/runtime/texlive-year/Dockerfile",
+        "context": "tools/runtime/texlive-year",
+        "tag": "sharelatex/sharelatex:server-pro-2024",
+        "filename": "sharelatex-server-pro-tex2024",
+        "build_args": {"TEXLIVE_YEAR": "2024"},
     },
 }
 
@@ -210,6 +222,9 @@ def main() -> int:
     build_args = ["build", "-f", str(dockerfile), "-t", final_tag,
                   "--build-arg", f"OVERLEAF_BASE_TAG={PANDOC_STAGE_TAG}",
                   str(context)]
+    # 变体级 build-arg（如年份变体的 TEXLIVE_YEAR）
+    for arg_key, arg_value in variant.get("build_args", {}).items():
+        build_args += ["--build-arg", f"{arg_key}={arg_value}"]
     if args.mirror:
         build_args += ["--build-arg", f"TEXLIVE_MIRROR={args.mirror}"]
     print(f"构建变体 {args.variant} → {final_tag}")

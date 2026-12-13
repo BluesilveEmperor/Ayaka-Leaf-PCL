@@ -2,22 +2,32 @@
 # ---------------------------------------------------------------------------
 # 默认产出：
 #   release\AyakaLauncher_<配置>_<平台>.exe   —— 可执行文件（命名与 Release 附件对齐）
-#   release\runtime.zip                       —— 内嵌运行时（约 7.7GB，含主镜像三变体
-#                                                sharelatex-server-pro / -cn / -hs 及
-#                                                git-bridge / mongo-8.0 / redis-7；主镜像
+#   release\runtime.zip                       —— 内嵌运行时（含全部 Overleaf 镜像变体
+#                                                及 git-bridge / mongo-8.0 / redis-7；
+#                                                可用 -Images 精选变体控制体积；主镜像
 #                                                约 3.5GB，超过 GitHub 普通仓库 100MB
 #                                                单文件限制，故不入库）
 # Release 不再附带运行时包；对外分发统一使用网盘提供的 runtime.7z，
 # 本机生成的 release\runtime.zip 仅供整合包与离线分发，不上传到 Release。
 #
 # 可选产出（-WithBundle）：
-#   release\AyakaLauncher_<版本>_<配置>_<平台>.zip —— exe + runtime 的整合包（约 7.7GB）
+#   release\AyakaLauncher_<版本>_<配置>_<平台>.zip —— exe + runtime 的整合包
+#
+# -Images 镜像变体白名单（runtime.zip 与整合包均生效）：
+#   逗号分隔的 Overleaf 变体：2026 / hs / 2025 / 2024，或 all（默认，全部打包）。
+#   其中 2026 即启动器里的「完整版」（sharelatex-server-pro-tex2026.tar.gz，
+#   TeX Live 2026 主镜像，镜像 tag 仍为 sharelatex/sharelatex:server-pro）。
+#   变体 tar.gz 与其 .sha256 伴生成对打包或成对跳过；mongo/redis/git-bridge 等
+#   基础镜像始终打包。选中的变体包缺失时直接报错（避免产出残缺运行时）。
 #
 # 镜像变体校验（0.3 前置检查）：
 #   runtime\images\images-manifest.json 在时，逐一校验清单声明的镜像包
-#   （三变体主镜像：完整版 sharelatex-server-pro / 中文常用版 sharelatex-server-pro-cn /
-#     高中版 sharelatex-server-pro-hs）
+#   （多变体主镜像：完整版 sharelatex-server-pro-tex2026 /
+#     高中版 sharelatex-server-pro-hs / 年度变体 sharelatex-server-pro-tex2025 /
+#     sharelatex-server-pro-tex2024）
 #   与 .sha256 伴生文件一致，防止产出残缺或被篡改的运行时包。
+#   清单声明但本地缺失的镜像包仅告警（可能已归档或经网盘分发）；
+#   -Images 选中的变体缺失时仍直接报错。
 #
 # 轻量协作客户端安装包（US9）：
 #   release\AyakaCollabLite_<版本>_<平台>.zip（≤ 50MB）+ .sha256。
@@ -44,11 +54,13 @@
 #   打包 runtime.zip / 整合包时显示字节级进度条（Write-Progress）。
 #
 # 用法：pwsh release.ps1 [-Configuration Release] [-Platform auto]
-#                      [-WithBundle] [-WithCollabLite]
+#                      [-WithBundle] [-Images 2026,hs,2025,2024|all]
+#                      [-WithCollabLite] [-WithRustCollabLite]
 param(
     [string]$Configuration = 'Release',
     [string]$Platform = 'auto',
     [switch]$WithBundle,
+    [string]$Images = 'all',
     [switch]$WithCollabLite,
     [switch]$WithRustCollabLite
 )
@@ -64,8 +76,22 @@ $artifact = Join-Path $root 'artifact'
 $releaseDir = Join-Path $root 'release'
 $runtimeDir = Join-Path $root 'runtime'
 $runtimeImages = Join-Path $runtimeDir 'images'
-# git-bridge.tar.gz 为 Git-Bridge / MCP / 三方同步的必选镜像（启用对应功能时容器必需）
-$requiredImages = @('sharelatex-server-pro.tar.gz', 'git-bridge.tar.gz', 'mongo-8.0.tar.gz', 'redis-7.tar.gz')
+# 2026 主镜像 tar.gz 已更名（sharelatex-server-pro → sharelatex-server-pro-tex2026，
+# 与 2025/2024 命名对齐）；git-bridge.tar.gz 为 Git-Bridge / MCP / 三方同步的
+# 必选镜像（启用对应功能时容器必需）
+$requiredImages = @('sharelatex-server-pro-tex2026.tar.gz', 'git-bridge.tar.gz', 'mongo-8.0.tar.gz', 'redis-7.tar.gz')
+# Overleaf 镜像变体注册表（-Images 白名单的合法取值）。
+# 与 PCL.Core\Ayakaleaf\AyakaleafService.cs 的 OverleafVariants 保持同步；
+# 注意 id 映射：release 侧 "2026" 对应启动器注册表里的 "full"（同一 tarball，
+# release 侧按年份命名）；hs/2025/2024 与启动器 id 一致。
+# 数字样式的键必须加引号（裸 2026= 会成为 int 键，字符串查找会失配）。
+# 变体 tar.gz 与其 .sha256 伴生在打包过滤时成对取舍。
+$overleafVariantTarballs = @{
+    '2026' = 'sharelatex-server-pro-tex2026.tar.gz'
+    hs     = 'sharelatex-server-pro-hs.tar.gz'
+    '2025' = 'sharelatex-server-pro-tex2025.tar.gz'
+    '2024' = 'sharelatex-server-pro-tex2024.tar.gz'
+}
 
 # 压缩所需程序集（Windows PowerShell 5.1 自带）
 Add-Type -AssemblyName System.IO.Compression | Out-Null
@@ -119,12 +145,50 @@ function Compress-Entries {
     Write-Progress -Activity $Activity -Completed
 }
 
-# runtime 目录全部文件 → 条目列表（zip 内前缀 runtime/，与原 bsdtar 产物一致）
+# runtime 目录文件 → 条目列表（zip 内前缀 runtime/，与原 bsdtar 产物一致）。
+# $SelectedVariants 为 $null → 打包全部（现状）；否则 Overleaf 变体镜像按白名单
+# 过滤：变体 tar.gz 与其 .sha256 伴生成对打包或成对跳过，其余文件不受影响。
 function Get-RuntimeEntries {
+    param([AllowNull()][hashtable]$SelectedTarballs)
+    $skipTarballs = $null
+    if ($null -ne $SelectedTarballs) {
+        $skipTarballs = @($overleafVariantTarballs.Values | Where-Object { $_ -notin $SelectedTarballs.Values })
+    }
     Get-ChildItem -LiteralPath $runtimeDir -Recurse -File | Sort-Object FullName | ForEach-Object {
         $rel = $_.FullName.Substring($runtimeDir.Length).TrimStart('\', '/').Replace('\', '/')
+        if ($null -ne $skipTarballs) {
+            $lower = $_.Name.ToLowerInvariant()
+            if ($lower -in $skipTarballs) { return }
+            if ($lower.EndsWith('.sha256')) {
+                $tarball = $lower.Substring(0, $lower.Length - '.sha256'.Length) + '.tar.gz'
+                if ($tarball -in $skipTarballs) { return }
+            }
+        }
         @{ Src = $_.FullName; Name = ('runtime/' + $rel) }
     }
+}
+
+# ---- 解析 -Images 白名单：all/空 → $null（全部）；否则校验并返回 tar.gz 集 ----
+# 未知变体 id、或选中变体的 tar.gz 缺失时直接报错（避免产出残缺运行时包）。
+function Resolve-ImageVariants {
+    param([string]$Spec)
+    if ([string]::IsNullOrWhiteSpace($Spec) -or $Spec.Trim().ToLowerInvariant() -eq 'all') {
+        return $null
+    }
+    $ids = @($Spec.Split(',') | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })
+    $unknown = @($ids | Where-Object { -not $overleafVariantTarballs.ContainsKey($_) })
+    if ($unknown.Count -gt 0) {
+        throw "-Images 含未知变体：$($unknown -join ', ')；可选值：$(($overleafVariantTarballs.Keys -join ', ')) 或 all"
+    }
+    $missing = @($ids | ForEach-Object { $overleafVariantTarballs[$_] } | Where-Object {
+            -not (Test-Path (Join-Path $runtimeImages $_))
+        })
+    if ($missing.Count -gt 0) {
+        throw "-Images 选中变体的镜像包缺失：$($missing -join '; ')。请先经 tools\runtime\build-images.py 导出，或调整 -Images。"
+    }
+    $selected = @{}
+    foreach ($id in $ids) { $selected[$id] = $overleafVariantTarballs[$id] }
+    return $selected
 }
 
 # ---- 平台自动探测：x86_64/AMD64 → x64；ARM64/AArch64 → arm64 ----
@@ -165,18 +229,23 @@ foreach ($image in $requiredImages) {
     }
 }
 
-# 0.3 镜像变体清单校验（三变体主镜像产物：完整版 server-pro / 中文常用版 server-pro-cn / 高中版 server-pro-hs）。
-# 清单存在 → 清单声明的每个镜像包必须存在，且 .sha256 伴生文件与清单一致（防残缺/防篡改）；
-# 清单缺失 → 旧版 runtime 布局，仅告警不阻断。
+# 0.3 镜像变体清单校验（多变体主镜像产物：完整版 server-pro /
+# 高中版 server-pro-hs / 年度变体 server-pro-2025、server-pro-2024）。
+# 清单存在 → 逐条核对：tar.gz 存在时校验 .sha256 伴生一致（防残缺/防篡改，不一致即失败）；
+# tar.gz 缺失时仅告警跳过（镜像可能已归档或经网盘分发，打包子集由 -Images 决定，
+# 选中变体缺失由 Resolve-ImageVariants 报错兜底）；清单缺失 → 旧版 runtime 布局，仅告警不阻断。
 $imagesManifestPath = Join-Path $runtimeImages 'images-manifest.json'
 if (Test-Path $imagesManifestPath) {
     $imagesManifest = Get-Content $imagesManifestPath -Raw | ConvertFrom-Json
     $manifestEntries = @($imagesManifest.PSObject.Properties)
+    $checkedCount = 0
+    $missingEntries = @()
     foreach ($prop in $manifestEntries) {
         $entry = $prop.Value
         $tarPath = Join-Path $runtimeImages $prop.Name
         if (-not (Test-Path $tarPath)) {
-            throw "镜像清单声明了 $($prop.Name)，但文件缺失：$tarPath。请先补齐变体镜像包（tools\runtime\build-images.ps1）。"
+            $missingEntries += $prop.Name
+            continue
         }
         # 边车命名与 AyakaleafService.VerifyTarballChecksum 一致：".tar.gz" → ".sha256"
         # （刻意不含 ".tar"，避免被部署流程的 *.tar* 通配误加载）
@@ -193,10 +262,21 @@ if (Test-Path $imagesManifestPath) {
         if ($sidecarHash -ne $entry.sha256) {
             throw "$($prop.Name) 的 .sha256 伴生文件与 images-manifest.json 不一致（$sidecarHash ≠ $($entry.sha256)）。请重新导出镜像。"
         }
+        $checkedCount++
     }
-    Write-Host ("镜像清单校验通过：{0} 个镜像包（含多变体主镜像）" -f $manifestEntries.Count)
+    if ($missingEntries.Count -gt 0) {
+        Write-Host '警告：清单声明但本地缺失的镜像包（打包请用 -Images 选择存在的变体）：'
+        foreach ($name in $missingEntries) { Write-Host "  - $name" }
+    }
+    Write-Host ("镜像清单校验通过：{0}/{1} 个镜像包哈希一致（缺失 {2} 个仅告警）" -f $checkedCount, $manifestEntries.Count, $missingEntries.Count)
 } else {
     Write-Host '警告：未找到 runtime\images\images-manifest.json（旧版 runtime 布局），跳过镜像清单校验。'
+}
+
+# 0.4 解析 -Images 白名单（$null = 全部打包）
+$selectedTarballs = Resolve-ImageVariants -Spec $Images
+if ($null -ne $selectedTarballs) {
+    Write-Host ("-Images 白名单：{0}" -f (($selectedTarballs.Keys | Sort-Object) -join ', '))
 }
 
 # ---- 1. Release 发布（成功时保持安静，仅失败时输出 MSBuild 日志）----
@@ -235,8 +315,9 @@ if (Test-Path $distDir) {
 
 # ---- 3. 打包 runtime.zip（字节级进度条；条目结构与原 bsdtar 产物一致）----
 $zipRuntime = Join-Path $releaseDir 'runtime.zip'
-Write-Host '打包 runtime.zip（runtime 约 7.7GB，稍候）…'
-$runtimeEntries = @(Get-RuntimeEntries)
+$runtimeEntries = @(Get-RuntimeEntries -SelectedTarballs $selectedTarballs)
+$runtimeTotalGB = [math]::Round((($runtimeEntries | ForEach-Object { (Get-Item -LiteralPath $_.Src).Length } | Measure-Object -Sum).Sum) / 1GB, 1)
+Write-Host ("打包 runtime.zip（runtime 共 {0} GB，稍候）…" -f $runtimeTotalGB)
 Compress-Entries -ZipPath $zipRuntime -Activity '打包 runtime.zip' -Entries $runtimeEntries
 
 # ---- 3.5 轻量协作客户端安装包（US9）：构建（-WithCollabLite）或校验已有产物 ----
@@ -312,7 +393,9 @@ if ($null -ne $rustCollabLite) {
 $bundle = $null
 if ($WithBundle) {
     $bundle = Join-Path $releaseDir "AyakaLauncher_${version}_${Configuration}_${Platform}.zip"
-    Write-Host '打包整合包（exe + runtime，约 7.7GB，稍候）…'
+    $bundleTotalGB = [math]::Round(((Get-Item $exe).Length +
+            (($runtimeEntries | ForEach-Object { (Get-Item -LiteralPath $_.Src).Length } | Measure-Object -Sum).Sum)) / 1GB, 1)
+    Write-Host ("打包整合包（exe + runtime，共 {0} GB，稍候）…" -f $bundleTotalGB)
     $bundleEntries = @(@{ Src = (Join-Path $artifact 'AyakaLauncher.exe'); Name = 'AyakaLauncher.exe' }) + $runtimeEntries
     Compress-Entries -ZipPath $bundle -Activity '打包整合包' -Entries $bundleEntries
 }

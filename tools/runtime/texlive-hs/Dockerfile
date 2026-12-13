@@ -6,7 +6,7 @@
 # 科研向宏包，缺包时经「服务台 → 宏包管理」在线补装。
 #
 # 保留集（详见 trim.sh 注释，需求来源 shijuan-paiban 试卷排版 skill 实测）：
-#   cn 保留集 + 卷面通用（tasks / diagbox / newtxmath / eso-pic 等）
+#   基础保留集（中文排版 + 常用宏包）+ 卷面通用（tasks / diagbox / newtxmath / eso-pic 等）
 #   + 学科包：数学 tkz-euclide / tikz-3dplot / mathtools，语文 xpinyin，
 #   英语 tipa，物理 physics / siunitx / circuitikz，化学 mhchem / chemfig /
 #   chemformula，生物 forest，政治 tcolorbox，历史 chronosys，地理
@@ -14,7 +14,7 @@
 #   algorithmicx / algorithm2e。
 # 兼容启动器内置四模板（minImageVariant: full = 任意变体可编译）。
 #
-# 双阶段构造（与 texlive-cn 相同）：
+# 双阶段构造（与 texlive-year 相同）：
 #   阶段一 trim：tlmgr remove 裁剪 —— 文件系统变小，但 Docker 层仍叠加，
 #               直接 save 体积不变；
 #   阶段二 squash：FROM scratch + COPY --from=trim / / —— 把裁剪后的根文件
