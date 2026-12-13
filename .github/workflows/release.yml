@@ -65,6 +65,24 @@ jobs:
             Write-Host "$dst  sha256=$hash  $([math]::Round((Get-Item $dst).Length / 1MB, 1)) MB"
           }
 
+      - name: Resolve release notes
+        shell: pwsh
+        run: |
+          # 版本更新说明：优先使用 .github/release-notes/<tag>.md（手写，说明更新 / 修复了什么），
+          # 缺失时回落一句话占位（仍会附加下方自动生成的提交清单）。
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          $notes = ".github/release-notes/${{ github.ref_name }}.md"
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          if (Test-Path $notes) {
+            $body = [System.IO.File]::ReadAllText((Resolve-Path $notes))
+            if ($body.Length -gt 0 -and $body[0] -eq [char]0xFEFF) { $body = $body.Substring(1) }
+            Write-Host "使用手写更新说明：$notes"
+          } else {
+            $body = "## 更新内容`n`n完整变更见下方自动生成的提交清单。`n"
+            Write-Host "未找到手写更新说明（$notes），回落自动生成"
+          }
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "release/release-notes.md"), $body, $utf8NoBom)
+
       - name: Create GitHub Release and upload assets
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
@@ -77,6 +95,7 @@ jobs:
             release/AyakaCollabLite-Rust_*_x64.zip.sha256
             release/AyakaCollabLite-Rust_*_arm64.zip
             release/AyakaCollabLite-Rust_*_arm64.zip.sha256
+          body_path: release/release-notes.md
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
