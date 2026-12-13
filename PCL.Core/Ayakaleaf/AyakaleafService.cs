@@ -1177,7 +1177,7 @@ public static class AyakaleafService
         var languagePorts = GetEnabledLanguages().Select((_, i) => Config.Ayakaleaf.Port + i).ToList();
         // 资源限制一并进签名：改上限同样需要重建容器
         var resourceArgs = BuildResourceArgs();
-        var profile = $"{bindHost}:{string.Join(",", languagePorts)}|{siteUrl}|{secret}|{langMapping}|{fingerprint}|{Config.Ayakaleaf.MemoryLimitMb}|{Config.Ayakaleaf.CpuLimitCores}|logfix2";
+        var profile = $"{bindHost}:{string.Join(",", languagePorts)}|{siteUrl}|{secret}|{langMapping}|{fingerprint}|{Config.Ayakaleaf.MemoryLimitMb}|{Config.Ayakaleaf.CpuLimitCores}|logfix3";
 
         // 配置漂移（端口、局域网开关、本机 IP、邀请密钥、功能配置变化）→ 删除重建容器；数据卷不受影响
         if (Config.Ayakaleaf.ContainerProfile != profile && await ContainerExistsAsync(OverleafContainer))
@@ -1208,6 +1208,9 @@ public static class AyakaleafService
             // 本地实例未配置 SMTP，确认邮件无法发送：
             // 禁用邮箱确认，隐藏项目页“请确认您的主要电子邮件地址”横幅。
             "-e EMAIL_CONFIRMATION_DISABLED=true " +
+            // 上传体积上限（MB）：nginx client_max_body_size 与 web 端 multer
+            // 共用同一变量（镜像默认 50，会挡掉大型项目 zip / 大文件上传），放宽到 2GB。
+            "-e MAX_UPLOAD_SIZE=2048 " +
             $"{envArgs}" +
             $"-e OVERLEAF_SITE_URL={siteUrl} " +
             // 界面语言注册（镜像内置 18 语资源，按 EnabledLanguages 启用）：
