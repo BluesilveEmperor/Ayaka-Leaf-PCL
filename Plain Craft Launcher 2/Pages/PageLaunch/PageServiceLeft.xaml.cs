@@ -13,6 +13,7 @@ public partial class PageServiceLeft
     private readonly DispatcherTimer _timer;
     private int _busy;
     private int _openBusy;
+    private int _browserBusy;
     private bool _isLoaded;
 
     public PageServiceLeft()
@@ -59,10 +60,13 @@ public partial class PageServiceLeft
             AyakaleafStatus.NotDeployed => "首次使用请先在右侧完成内嵌运行时部署。",
             _ => "服务栈未运行。",
         };
-        LabSiteUrl.Text = status is AyakaleafStatus.Running ? AyakaleafService.BaseUrl : "";
+        LabSiteUrl.Text = status is AyakaleafStatus.Running
+            ? AyakaleafService.BrowserUrlForLanguage(Config.Ayakaleaf.InterfaceLanguage)
+            : "";
         BtnStart.IsEnabled = status is AyakaleafStatus.Stopped or AyakaleafStatus.Error or AyakaleafStatus.NotDeployed;
         BtnStop.IsEnabled = status is AyakaleafStatus.Running;
         BtnOpen.IsEnabled = status is AyakaleafStatus.Running;
+        BtnBrowser.IsEnabled = status is AyakaleafStatus.Running;
         if (status is not AyakaleafStatus.Starting && status is not AyakaleafStatus.Stopping)
             LabProgress.Visibility = Visibility.Collapsed;
     }
@@ -78,6 +82,9 @@ public partial class PageServiceLeft
                 return;
             }
             var alive = await AyakaleafService.ProbeAsync();
+            // 服务已在运行而启动器刚重启：补一次 https 探活，供状态行展示正确的入口地址
+            if (alive && !AyakaleafService.TlsAvailable)
+                await AyakaleafService.RefreshTlsAvailabilityAsync();
             SetStatus(alive ? AyakaleafStatus.Running : AyakaleafStatus.Stopped);
         }
         catch
@@ -97,6 +104,7 @@ public partial class PageServiceLeft
         BtnStart.IsEnabled = false;
         BtnStop.IsEnabled = false;
         BtnOpen.IsEnabled = false;
+        BtnBrowser.IsEnabled = false;
         LabProgress.Visibility = Visibility.Visible;
         LabProgress.Text = start ? "正在启动…" : "正在停止…";
         ModBase.RunInNewThread(() =>
@@ -108,7 +116,9 @@ public partial class PageServiceLeft
                 else
                     AyakaleafService.StopAsync(msg => ModBase.RunInUi(() => LabProgress.Text = msg)).GetAwaiter().GetResult();
                 ModBase.RunInUi(() =>
-                    HintService.Hint(start ? "Ayakaleaf 已就绪：" + AyakaleafService.BaseUrl : "服务栈已停止",
+                    HintService.Hint(start
+                        ? "Ayakaleaf 已就绪：" + AyakaleafService.BrowserUrlForLanguage(Config.Ayakaleaf.InterfaceLanguage)
+                        : "服务栈已停止",
                         start ? HintType.Success : HintType.Info));
             }
             catch (EnvironmentNotReadyException)
@@ -195,6 +205,43 @@ public partial class PageServiceLeft
         {
             ModBase.Log(ex, "[Ayakaleaf] 打开账户管理失败");
         }
+    }
+
+    /// <summary>
+    /// 在系统默认浏览器中打开 Ayakaleaf 站点并自动登录：
+    /// 复用工作台同款的自动开户与共享会话（不新增 /login 调用），
+    /// 经本机一次性令牌跳板把 overleaf.sid 注入浏览器（30 天持久 Cookie），
+    /// 免输入账号密码直达项目列表。会话过期后再点一次即无感恢复。
+    /// </summary>
+    private void BtnBrowser_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (Interlocked.Exchange(ref _browserBusy, 1) == 1) return;
+        ModBase.RunInNewThread(() =>
+        {
+            var failed = false;
+            try
+            {
+                AyakaleafBrowserLoginService.OpenInBrowserAsync().GetAwaiter().GetResult();
+            }
+            catch (AyakaleafAccountException ex)
+            {
+                // ex.Message 已是账号服务提供的分类中文文案，可直接展示：不拼接前缀、不改写
+                failed = true;
+                ModBase.Log(ex, "[Ayakaleaf] 在浏览器中打开失败");
+                HintService.Hint(ex.Message, HintType.Error);
+            }
+            catch (Exception ex)
+            {
+                failed = true;
+                ModBase.Log(ex, "[Ayakaleaf] 在浏览器中打开失败");
+                HintService.Hint("在浏览器中打开失败：" + ex.Message, HintType.Error);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _browserBusy, 0);
+                if (failed) ModBase.RunInUi(RefreshStatusAsync);
+            }
+        }, "Ayakaleaf OpenInBrowser");
     }
 
     /// <summary>

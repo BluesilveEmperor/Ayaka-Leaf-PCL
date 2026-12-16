@@ -71,18 +71,31 @@
                     <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Mcp.DefaultProject.Hint}" Opacity="0.6"
                                TextWrapping="Wrap" Margin="0,0,0,8" />
 
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                        <local:MyButton MinWidth="120" Text="{DynamicResource Setup.Ayakaleaf.Mcp.Copy.Claude}"
-                                        Click="BtnMcpCopyClaude_OnClick" />
-                        <local:MyButton MinWidth="120" Margin="8,0,0,0"
-                                        Text="{DynamicResource Setup.Ayakaleaf.Mcp.Copy.Deveco}"
-                                        Click="BtnMcpCopyDeveco_OnClick" />
-                        <local:MyButton MinWidth="120" Margin="8,0,0,0"
-                                        Text="{DynamicResource Setup.Ayakaleaf.Mcp.Copy.ZCode}"
-                                        Click="BtnMcpCopyZCode_OnClick" />
-                        <local:MyButton MinWidth="120" Margin="8,0,0,0"
-                                        Text="{DynamicResource Setup.Ayakaleaf.Mcp.Copy.Generic}"
-                                        Click="BtnMcpCopyGeneric_OnClick" />
+                    <StackPanel Margin="0,0,0,8">
+                        <StackPanel Orientation="Horizontal">
+                            <local:MyButton MinWidth="120" Text="{DynamicResource Setup.Ayakaleaf.Mcp.Copy.Claude}"
+                                            Click="BtnMcpCopyClaude_OnClick" />
+                            <local:MyButton MinWidth="120" Margin="8,0,0,0"
+                                            Text="{DynamicResource Setup.Ayakaleaf.Mcp.Copy.Deveco}"
+                                            Click="BtnMcpCopyDeveco_OnClick" />
+                            <local:MyButton MinWidth="120" Margin="8,0,0,0"
+                                            Text="{DynamicResource Setup.Ayakaleaf.Mcp.Copy.ZCode}"
+                                            Click="BtnMcpCopyZCode_OnClick" />
+                            <local:MyButton MinWidth="120" Margin="8,0,0,0"
+                                            Text="{DynamicResource Setup.Ayakaleaf.Mcp.Copy.WorkBuddy}"
+                                            Click="BtnMcpCopyWorkBuddy_OnClick" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <local:MyButton MinWidth="120"
+                                            Text="{DynamicResource Setup.Ayakaleaf.Mcp.Copy.ChatGpt}"
+                                            Click="BtnMcpCopyChatGpt_OnClick" />
+                            <local:MyButton MinWidth="120" Margin="8,0,0,0"
+                                            Text="{DynamicResource Setup.Ayakaleaf.Mcp.Copy.Antigravity}"
+                                            Click="BtnMcpCopyAntigravity_OnClick" />
+                            <local:MyButton MinWidth="120" Margin="8,0,0,0"
+                                            Text="{DynamicResource Setup.Ayakaleaf.Mcp.Copy.Generic}"
+                                            Click="BtnMcpCopyGeneric_OnClick" />
+                        </StackPanel>
                     </StackPanel>
 
                     <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Mcp.Hint.GitBridge}" Opacity="0.6"
@@ -92,85 +105,17 @@
                 </StackPanel>
             </local:MyCard>
 
-            <!-- 沙箱编译（WSL 容器环境不支持同级容器，仍置灰）/ Pandoc 文档导入（镜像内置，状态随镜像与容器运行状态显示） -->
-            <local:MyCard Margin="0,0,0,15" Title="{DynamicResource Setup.Ayakaleaf.Sandbox.Title}">
+            <!-- Pandoc 文档导入（镜像内置，状态随镜像与容器运行状态显示） -->
+            <local:MyCard Margin="0,0,0,15" Title="{DynamicResource Setup.Ayakaleaf.Pandoc.Title}">
                 <StackPanel Margin="25,40,25,15">
-                    <local:MyCheckBox x:Name="CheckSandboxedCompiles" IsEnabled="False" Height="22"
-                                      Text="{DynamicResource Setup.Ayakaleaf.Sandbox.Compiles}" />
                     <DockPanel Height="22">
                         <TextBlock x:Name="LabPandocStatus" DockPanel.Dock="Right" VerticalAlignment="Center"
                                    Opacity="0.6" Text="{DynamicResource Setup.Ayakaleaf.Pandoc.Checking}" />
                         <TextBlock VerticalAlignment="Center"
-                                   Text="{DynamicResource Setup.Ayakaleaf.Sandbox.Pandoc}" />
+                                   Text="{DynamicResource Setup.Ayakaleaf.Pandoc.Label}" />
                     </DockPanel>
-                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Sandbox.Description}" Opacity="0.6"
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Pandoc.Description}" Opacity="0.6"
                                TextWrapping="Wrap" Margin="0,6,0,0" />
-                </StackPanel>
-            </local:MyCard>
-
-            <!-- AI -->
-            <local:MyCard Margin="0,0,0,15" Title="{DynamicResource Setup.Ayakaleaf.Ai.Title}">
-                <StackPanel Margin="25,40,25,15">
-                    <local:MyCheckBox x:Name="CheckAi" Tag="AyakaleafEnableAi" Height="22"
-                                      Text="{DynamicResource Setup.Ayakaleaf.Ai.Enable}"
-                                      Change="CheckBoxChange" />
-                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Ai.Description}" Opacity="0.6"
-                               TextWrapping="Wrap" Margin="0,6,0,8" />
-                    <Grid Margin="0,0,0,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="130" />
-                            <ColumnDefinition Width="1*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Ai.BaseUrl}" />
-                        <local:MyTextBox Grid.Column="1" x:Name="TextAiBaseUrl" Tag="AyakaleafAiBaseUrl"
-                                         HintText="{DynamicResource Setup.Ayakaleaf.Ai.BaseUrl.Hint}"
-                                         LostFocus="TextLostFocus" />
-                    </Grid>
-                    <Grid Margin="0,0,0,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="130" />
-                            <ColumnDefinition Width="1*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Ai.ApiKey}" />
-                        <local:MyTextBox Grid.Column="1" x:Name="TextAiApiKey" Tag="AyakaleafAiApiKey"
-                                         LostFocus="TextLostFocus" />
-                    </Grid>
-                    <Grid Margin="0,0,0,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="130" />
-                            <ColumnDefinition Width="1*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Ai.Model}" />
-                        <local:MyTextBox Grid.Column="1" x:Name="TextAiModel" Tag="AyakaleafAiModel"
-                                         LostFocus="TextLostFocus" />
-                    </Grid>
-                    <Grid Margin="0,0,0,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="130" />
-                            <ColumnDefinition Width="1*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Ai.ImageModel}" />
-                        <local:MyTextBox Grid.Column="1" x:Name="TextAiImageModel" Tag="AyakaleafAiImageModel"
-                                         LostFocus="TextLostFocus" />
-                    </Grid>
-                    <Grid Margin="0,0,0,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="130" />
-                            <ColumnDefinition Width="1*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Ai.PdfModel}" />
-                        <local:MyTextBox Grid.Column="1" x:Name="TextAiPdfModel" Tag="AyakaleafAiPdfModel"
-                                         LostFocus="TextLostFocus" />
-                    </Grid>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="130" />
-                            <ColumnDefinition Width="1*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Ai.Quota}" />
-                        <local:MyTextBox Grid.Column="1" x:Name="TextAiQuota" Tag="AyakaleafAiTokenQuota"
-                                         LostFocus="TextLostFocus" />
-                    </Grid>
                 </StackPanel>
             </local:MyCard>
 
@@ -518,6 +463,17 @@
                                          ToolTip="{DynamicResource Setup.Ayakaleaf.Resources.Cpu.ToolTip}"
                                          LostFocus="TextLostFocus" />
                     </Grid>
+                </StackPanel>
+            </local:MyCard>
+
+            <!-- 磁盘维护：停止服务后自动压缩虚拟磁盘 -->
+            <local:MyCard Margin="0,0,0,15" Title="{DynamicResource Setup.Ayakaleaf.Disk.Title}">
+                <StackPanel Margin="25,40,25,15">
+                    <local:MyCheckBox x:Name="CheckCompactVhdx" Tag="AyakaleafCompactVhdxOnStop" Height="22"
+                                      Text="{DynamicResource Setup.Ayakaleaf.Disk.Compact}"
+                                      Change="CheckBoxChange" />
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Disk.Compact.Description}" Opacity="0.6"
+                               TextWrapping="Wrap" Margin="0,6,0,0" />
                 </StackPanel>
             </local:MyCard>
 

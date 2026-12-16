@@ -8,6 +8,7 @@ using System.Net.Http;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -301,6 +302,20 @@ public static class AyakaleafService
 
     /// <summary>指定语言是否已在 <c>EnabledLanguages</c> 中启用（lang 先归一化，"zh" 视同 "zh-CN"）。</summary>
     public static bool IsLanguageEnabled(string lang) => LanguageIndex(lang) > 0;
+
+    /// <summary>https（TLS）入口是否可达（证书与 nginx 监听就绪）。不可达时浏览器入口回落 http。</summary>
+    public static bool TlsAvailable { get; private set; }
+
+    /// <summary>
+    /// 指定界面语言绑定的本机 https 端口：排在全部 http 语言端口之后顺延分配
+    /// （默认 en,zh-CN → http 8080/8081、https 8082/8083）。
+    /// </summary>
+    public static int TlsPortForLanguage(string lang) =>
+        Config.Ayakaleaf.Port + GetEnabledLanguages().Count + LanguageIndex(lang);
+
+    /// <summary>浏览器入口 URL：https 就绪时走 TLS 端口（对抗网络层下载嗅探），否则回落 http 语言端口。</summary>
+    public static string BrowserUrlForLanguage(string lang) =>
+        TlsAvailable ? $"https://localhost:{TlsPortForLanguage(lang)}" : BaseUrlForLanguage(lang);
 
     /// <summary>
     /// 当前部署/运行状态（轻量判断，供 UI 初始显示）。
@@ -624,10 +639,14 @@ public static class AyakaleafService
         {
             var code = langs[i];
             var port = Config.Ayakaleaf.Port + i;
+            var tlsPort = Config.Ayakaleaf.Port + langs.Count + i;
             var key = SubdomainKeyFor(code);
             entries.Add($"\"{key}\":{{\"lngCode\":\"{code}\",\"url\":\"http://{host}:{port}\"}}");
             if (host != "localhost")
                 localEntries.Add($"\"{key}-local\":{{\"lngCode\":\"{code}\",\"url\":\"http://localhost:{port}\",\"hide\":true}}");
+            // https（TLS）条目：应用按 Host 头（host:port，与协议无关）匹配语言；
+            // hide 使其不进页脚选择器（页脚语言链接由注入脚本升级为 https）
+            localEntries.Add($"\"{key}-tls\":{{\"lngCode\":\"{code}\",\"url\":\"https://localhost:{tlsPort}\",\"hide\":true}}");
         }
         return "{" + string.Join(",", entries.Concat(localEntries)) + "}";
     }
@@ -833,13 +852,30 @@ public static class AyakaleafService
     }
 
     /// <summary>
-    /// 确保容器内 nginx 两项补丁（幂等，每次 StartAsync 都会执行）：
+    /// 确保容器内 nginx 各项补丁（幂等，每次 StartAsync 都会执行）：
     /// 1. 转发完整的 Host 头（$host → $http_host）：默认的 $host 不带端口，
     ///    web 服务按 Host 匹配界面语言时无法区分主端口（en）与 +1 端口（zh-CN）。
-    /// 2. 语言链接主机保持补丁：sub_filter 向每个 HTML 页面注入脚本，把指向
+    /// 2. 抑制上游压缩（Host 行追加 proxy_set_header Accept-Encoding ""）：web 应用
+    ///    对带 Accept-Encoding 的请求返回 gzip，sub_filter 无法改写压缩内容，
+    ///    真实浏览器请求从未被注入（历史根因）；抑制后 nginx 自身仍会按需压缩响应。
+    /// 3. 语言链接主机保持补丁：sub_filter 向每个 HTML 页面注入脚本，把指向
     ///    语言端口的链接重写为当前访问的主机名。语言映射中的链接使用局域网 IP，
     ///    localhost 访问者点击页脚语言选择器会跨主机跳转而丢失会话 Cookie，
     ///    重写后“在哪个主机访问就在哪个主机上切端口”，localhost 与 IP 均无缝。
+    /// 4. 浏览器通用界面语言注入：把内嵌脚本写入 web 静态目录（nginx root 直接
+    ///    命中）并经 sub_filter 向所有页面注入 AYAKA_LANGUAGES 与脚本引用，
+    ///    在编辑器“文件 → 设置”面板提供界面语言条目（编辑器页面无页脚，
+    ///    浏览器内无任何语言切换入口）。WebView2 工作台环境由脚本自行跳过
+    ///    （宿主注入版已处理，两套并存会互相覆盖）。
+    /// 注入脚本一律带 CSP nonce：web 应用（helmet）对每个响应签发 nonce 型 CSP，
+    /// strict-dynamic 下 'unsafe-inline' 被忽略，无 nonce 的脚本被浏览器拦截
+    /// （历史根因）；conf 内 map 从上游 CSP 头提取 nonce 供 sub_filter 引用。
+    /// 品牌替换把上游写死、不走 i18n 的 "Overleaf Community Edition"（页面标题）
+    /// 与 "DIGITAL SCIENCE"/"Digital Science"（页脚署名）统一替换为品牌名。
+    /// 5. https（TLS）访问：自签名证书 + server 级 8443 ssl 监听（与 http 同一
+    ///    server 块，全部 location 行为一致），对抗 IDM 等工具 WFP 内核驱动的
+    ///    网络层明文嗅探（URL/MIME 伪装对驱动无效）；证书加入当前用户受信任根，
+    ///    失败仅告警、浏览器入口回落 http。
     /// 任一补丁失败不阻断启动；nginx 已运行则重载配置。
     /// </summary>
     private static async Task EnsureNginxPatchesAsync(Action<string> progress)
@@ -862,23 +898,78 @@ public static class AyakaleafService
             await Task.Delay(2000);
         }
 
-        // 语言链接主机保持补丁 + 品牌替换：写入 conf.d（nginx.conf 已 include），内容经
-        // base64 传递以避开多层引号转义问题。品牌替换把上游写死、不走 i18n 的
-        // "Overleaf Community Edition"（页面标题）与 "DIGITAL SCIENCE"/"Digital Science"
-        //（页脚署名）统一替换为品牌名（品牌化未配置时用 Ayakaleaf）。
+        // 抑制上游压缩：location / 自带 proxy_set_header（http 级不继承），须直接补进
+        // overleaf.conf。模式锚定 "proxy_set_header Host "（避免误匹配 X-Forwarded-Host
+        // 行），行级 /Accept-Encoding/ 守卫防重复追加（幂等）。
+        const string sedAcceptEncoding = "/Accept-Encoding/!s/proxy_set_header Host .http_host;/proxy_set_header Host $http_host; proxy_set_header Accept-Encoding '';/g";
+        for (var attempt = 0; ; attempt++)
+        {
+            var r = await WslcInterop.RunAsync(
+                $"exec {OverleafContainer} sed -i \"{sedAcceptEncoding}\" /etc/nginx/sites-enabled/overleaf.conf", 30000);
+            if (r.IsSuccess) break;
+            if (attempt >= 2)
+            {
+                LogWrapper.Warn($"[Ayakaleaf] nginx 上游压缩抑制补丁执行失败：{r.ErrorText?.Trim()}");
+                progress("警告：浏览器内的界面语言切换可能不可用（压缩抑制补丁失败）");
+                LanguageSwitchAvailable = false;
+                break;
+            }
+            await Task.Delay(2000);
+        }
+
+        // 浏览器通用脚本资源（界面语言 + 下载防护）：写入 web 静态目录 +
+        // 注册 nginx 精确匹配 location。部署失败仅告警：注入引用仍会写入
+        // （脚本 404 时对应功能静默缺位），服务本身不受影响。
+        if (!await EnsureBrowserScriptAssetsAsync())
+            progress("警告：浏览器内的增强功能（界面语言切换 / 下载防护）可能不可用（脚本部署失败）");
+
+        // https（TLS）访问就绪（证书 + 监听配置 + 证书信任）：对抗 IDM 等工具
+        // WFP 内核驱动的网络层明文嗅探。失败仅告警，浏览器入口回落 http。
+        await EnsureTlsAsync(progress);
+
+        // 语言链接主机保持补丁 + 界面语言注入 + 品牌替换：写入 conf.d（nginx.conf 已 include），
+        // 内容经 base64 传递以避开多层引号转义问题。
         var languagePorts = string.Join("\",\"", GetEnabledLanguages().Select((_, i) => Config.Ayakaleaf.Port + i));
+        var tlsPorts = string.Join("\",\"", GetEnabledLanguages().Select((_, i) => Config.Ayakaleaf.Port + GetEnabledLanguages().Count + i));
+        // 注意：js 进入 nginx 单引号 sub_filter 字符串，内层不得出现单引号与 $
         var js =
-            "(function(){var ayakaPorts=[\"" + languagePorts + "\"];" +
-            "function fix(a){try{var u=new URL(a.href);" +
-            "if(u.hostname===location.hostname||ayakaPorts.indexOf(u.port)<0)return;" +
-            "u.hostname=location.hostname;a.href=u.href}catch(e){}}" +
+            "(function(){var ayakaPorts=[\"" + languagePorts + "\"];var ayakaTls=[\"" + tlsPorts + "\"];" +
+            "function fix(a){try{var u=new URL(a.href);var i=ayakaPorts.indexOf(u.port);if(i<0)return;" +
+            "u.hostname=location.hostname;" +
+            "if(location.protocol===\"https:\"&&ayakaTls[i]){u.protocol=\"https:\";u.port=ayakaTls[i]}" +
+            "else{u.port=ayakaPorts[i]}" +
+            "a.href=u.href}catch(e){}}" +
             "function run(){for(var l=document.links,i=0;i<l.length;i++)fix(l[i])}" +
             "var q=false;function s(){if(q)return;q=true;" +
             "requestAnimationFrame(function(){q=false;run()})}" +
-            "new MutationObserver(s).observe(document.documentElement,{childList:true,subtree:true});s()})()";
+            "new MutationObserver(s).observe(document.documentElement,{childList:true,subtree:true});s()})();" +
+            // http → https 自守卫跳转：真实浏览器（WebView2 工作台跳过）先探测 TLS 端口可达
+            // 且证书受信，成功才跳转——TLS 未就绪 / 证书不受信（局域网 IP 访问）/ WebView2 均保持 http。
+            // 探针走专用 /ayaka-tls-probe（204 + CORS/CORP 放开）：直接 fetch /login 会被
+            // web 应用的 Cross-Origin-Resource-Policy: same-origin 拦截（跨端口），探针恒败。
+            "(function(){if(location.protocol!==\"http:\"||(window.chrome&&window.chrome.webview))return;" +
+            "var p=[\"" + languagePorts + "\"];var t=[\"" + tlsPorts + "\"];" +
+            "var i=p.indexOf(location.port);if(i<0||!t[i])return;" +
+            "fetch(\"https://\"+location.hostname+\":\"+t[i]+\"" + BrowserTlsProbeUri + "\",{mode:\"cors\",cache:\"no-store\"})" +
+            ".then(function(r){if(r.status!==204)return;" +
+            "location.replace(\"https://\"+location.hostname+\":\"+t[i]+location.pathname+location.search+location.hash)},function(){})})();";
         var brand = string.IsNullOrWhiteSpace(Config.Ayakaleaf.AppName) ? "Ayakaleaf" : Config.Ayakaleaf.AppName.Trim().Replace("'", "");
+        // 浏览器脚本内容版本（内容哈希）：注入引用带 ?v= 查询，脚本更新后
+        // 引用 URL 随之变化，浏览器立即取新版本（否则需等 location 缓存过期）
+        var scriptVersion = ComputeBrowserScriptVersion();
         var conf =
-            "sub_filter '</head>' '<script>" + js + "</script></head>';\n" +
+            // 新增 header 后 nginx 默认 proxy_headers_hash 偏小会告警，显式加大
+            "proxy_headers_hash_max_size 1024;\n" +
+            // 从上游 CSP 头提取 nonce（具名捕获）；无 CSP 的响应回落空串（nonce=""
+            // 属性无害——此时本就没有 CSP 拦截）
+            "map $upstream_http_content_security_policy $ayaka_csp_nonce {\n" +
+            "    ~*nonce-(?<ayaka_nonce>[^']+) $ayaka_nonce;\n" +
+            "    default \"\";\n" +
+            "}\n" +
+            "sub_filter '</head>' '<script nonce=\"$ayaka_csp_nonce\">" + js + "</script>" +
+            "<script nonce=\"$ayaka_csp_nonce\">window.AYAKA_LANGUAGES=" + BuildBrowserLanguagesJson() + ";</script>" +
+            "<script nonce=\"$ayaka_csp_nonce\" src=\"" + BrowserInterfaceLanguageUri + "?v=" + scriptVersion + "\" defer></script>" +
+            "<script nonce=\"$ayaka_csp_nonce\" src=\"" + BrowserDownloadShieldUri + "?v=" + scriptVersion + "\" defer></script></head>';\n" +
             "sub_filter 'Overleaf Community Edition' '" + brand + "';\n" +
             "sub_filter 'DIGITAL SCIENCE' '" + brand + "';\n" +
             "sub_filter 'Digital Science' '" + brand + "';\n" +
@@ -917,7 +1008,9 @@ public static class AyakaleafService
     /// 运行时自检界面语言切换能力（探活通过后执行一次）：
     /// 1. <c>/etc/nginx/sites-enabled/overleaf.conf</c> 的 <c>proxy_set_header Host</c> 行带
     ///    <c>$http_host</c>（默认的 <c>$host</c> 丢掉端口，web 服务无法按 Host 区分界面语言）；
-    /// 2. <c>/etc/nginx/conf.d/ayaka-lang.conf</c> 存在（页脚语言链接主机保持补丁）。
+    /// 2. 同文件带 <c>proxy_set_header Accept-Encoding</c>（上游压缩抑制——
+    ///    web 应用对带 Accept-Encoding 的请求返回 gzip，sub_filter 无法改写）；
+    /// 3. <c>/etc/nginx/conf.d/ayaka-lang.conf</c> 存在（语言链接主机保持 + 界面语言注入补丁）。
     /// 任一不满足即视为不可用并告警；自检本身执行失败只告警，不影响 Running 状态。
     /// </summary>
     private static async Task VerifyLanguageSwitchAsync(int timeoutMs = 30000)
@@ -932,6 +1025,16 @@ public static class AyakaleafService
             {
                 LanguageSwitchAvailable = false;
                 LogWrapper.Warn("[Ayakaleaf] 界面语言切换不可用：nginx 未转发完整 Host 头（缺少 $http_host 补丁）");
+                return;
+            }
+
+            var acceptPatch = await WslcInterop.RunAsync(
+                $"exec {OverleafContainer} sh -c \"grep -q 'proxy_set_header Accept-Encoding' /etc/nginx/sites-enabled/overleaf.conf\"",
+                timeoutMs);
+            if (!acceptPatch.IsSuccess)
+            {
+                LanguageSwitchAvailable = false;
+                LogWrapper.Warn("[Ayakaleaf] 界面语言切换不可用：缺少上游压缩抑制补丁（sub_filter 无法改写 gzip 响应）");
                 return;
             }
 
@@ -952,6 +1055,310 @@ public static class AyakaleafService
             // 容器不可用等异常：保持不可用状态，但服务本身仍可处于 Running
             LanguageSwitchAvailable = false;
             LogWrapper.Warn(ex, "[Ayakaleaf] 界面语言切换自检失败");
+        }
+    }
+
+    // ---------------- 浏览器界面语言注入 ----------------
+
+    /// <summary>浏览器通用界面语言脚本资源名（PCL.Core 嵌入资源）。</summary>
+    private const string BrowserInterfaceLanguageResourceName = "PCL.Core.Ayakaleaf.Assets.interface-language-browser.js";
+
+    /// <summary>浏览器通用界面语言脚本的服务路径（位于 web 静态目录内，nginx root 直接命中）。</summary>
+    private const string BrowserInterfaceLanguageUri = "/ayaka-interface-language.js";
+
+    /// <summary>脚本在容器内的落盘路径（web 静态目录，nginx server 级 root 指向该目录）。</summary>
+    private const string BrowserInterfaceLanguageContainerPath = "/overleaf/services/web/public/ayaka-interface-language.js";
+
+    /// <summary>浏览器下载防护脚本资源名（PCL.Core 嵌入资源，拒绝 IDM 等下载扩展接管下载）。</summary>
+    private const string BrowserDownloadShieldResourceName = "PCL.Core.Ayakaleaf.Assets.download-shield-browser.js";
+
+    /// <summary>浏览器下载防护脚本的服务路径（位于 web 静态目录内，nginx root 直接命中）。</summary>
+    private const string BrowserDownloadShieldUri = "/ayaka-download-shield.js";
+
+    /// <summary>下载防护脚本在容器内的落盘路径。</summary>
+    private const string BrowserDownloadShieldContainerPath = "/overleaf/services/web/public/ayaka-download-shield.js";
+
+    /// <summary>
+    /// TLS 可达性探针路径（nginx 直出 204，带 Access-Control-Allow-Origin: * 与
+    /// Cross-Origin-Resource-Policy: cross-origin）。http→https 自守卫跳转脚本用
+    /// 跨源 fetch 探测 TLS 端口：TLS 就绪且证书受信才跳，否则留在 http。
+    /// </summary>
+    private const string BrowserTlsProbeUri = "/ayaka-tls-probe";
+
+    /// <summary>容器内 nginx server 级扩展配置目录（overleaf.conf 末尾 include 该目录下 *.conf）。</summary>
+    private const string NginxVhostExtrasDir = "/etc/nginx/vhost-extras/overleaf";
+
+    /// <summary>
+    /// 部署浏览器通用脚本资源（幂等，每次启动执行）：
+    /// 1. 界面语言脚本（编辑器设置面板“界面语言”条目）；
+    /// 2. 下载防护脚本（预览 iframe 别名改写 + showSaveFilePicker 直写磁盘，
+    ///    拒绝 IDM 等扩展接管浏览器内下载）。
+    /// 同时写入 server 级 nginx 配置：脚本 location（10 分钟缓存头）与
+    /// /ayaka-pdf 预览别名 rewrite（见方法内注释）。
+    private static async Task<bool> EnsureBrowserScriptAssetsAsync()
+    {
+        // server 级 include 指向的目录默认不存在，先创建（已存在时幂等）
+        var mkdir = await WslcInterop.RunAsync($"exec {OverleafContainer} mkdir -p {NginxVhostExtrasDir}", 30000);
+        if (!mkdir.IsSuccess)
+        {
+            LogWrapper.Warn($"[Ayakaleaf] 创建 nginx 扩展目录失败：{mkdir.ErrorText?.Trim()}");
+            return false;
+        }
+
+        // 单一 conf 文件承载全部脚本的精确匹配 location 与预览别名 location
+        // （幂等整体覆盖，防旧 location 残留）。
+        // /ayaka-view/ 为下载防护配套：编译预览 PDF 实际地址是
+        // /project/:id/user/:uid/build/:bid/output/output.pdf（build 产物），
+        // 站点配置将其直接代理到 clsi-nginx（127.0.0.1:8080，支持 Range）。
+        // IDM 等下载扩展除按 URL 扩展名外，还经 webRequest 按响应 Content-Type
+        // （application/pdf）嗅探 fetch/XHR 并弹捕获，仅去扩展名不够。防护脚本把
+        // 预览地址改写为无扩展名别名 /ayaka-view/...（保留完整真实路径），由本
+        // location 代理到 clsi-nginx 还原真实路径，同时屏蔽响应的 PDF MIME，
+        // 双通道规避捕获；代理参数与站点 clsi regex location 保持一致。
+        var vhostConf =
+            "location ^~ /ayaka-view/ {\n" +
+            "    rewrite ^/ayaka-view(/.*)$ $1.pdf break;\n" +
+            "    proxy_pass http://127.0.0.1:8080;\n" +
+            "    proxy_http_version 1.1;\n" +
+            "    proxy_set_header Host $http_host;\n" +
+            "    proxy_read_timeout 10m;\n" +
+            "    proxy_send_timeout 10m;\n" +
+            "    proxy_hide_header Content-Type;\n" +
+            "    add_header Content-Type text/plain always;\n" +
+            "}\n" +
+            $"location = {BrowserInterfaceLanguageUri} {{\n    expires 10m;\n    charset utf-8;\n}}\n" +
+            $"location = {BrowserDownloadShieldUri} {{\n    expires 10m;\n    charset utf-8;\n}}\n" +
+            // TLS 可达性探针（供 http→https 自守卫跳转脚本跨源探测）：
+            // web 应用给所有响应加 Cross-Origin-Resource-Policy: same-origin，
+            // 跨端口（http 8080 → https 8082）的 no-cors fetch/图片/脚本会被
+            // 浏览器以 ERR_BLOCKED_BY_RESPONSE.NotSameOrigin 拦截（历史根因：
+            // 探针永远失败，浏览器一直留在 http，IDM 驱动继续嗅探明文 PDF）。
+            // 独立 location 直出 204，显式放开 CORS 与 CORP，仅暴露“可达”这一比特。
+            $"location = {BrowserTlsProbeUri} {{\n" +
+            "    add_header Access-Control-Allow-Origin * always;\n" +
+            "    add_header Cross-Origin-Resource-Policy cross-origin always;\n" +
+            "    add_header Cache-Control \"no-store\" always;\n" +
+            "    return 204;\n" +
+            "}\n";
+        if (!await WslcInterop.WriteTextToContainerAsync(OverleafContainer, $"{NginxVhostExtrasDir}/ayaka-browser-lang.conf", vhostConf))
+        {
+            LogWrapper.Warn("[Ayakaleaf] 浏览器脚本 location 配置写入失败");
+            return false;
+        }
+
+        var langOk = await TryWriteBrowserScriptAsync(
+            BrowserInterfaceLanguageResourceName, BrowserInterfaceLanguageContainerPath, "浏览器界面语言脚本");
+        var shieldOk = await TryWriteBrowserScriptAsync(
+            BrowserDownloadShieldResourceName, BrowserDownloadShieldContainerPath, "浏览器下载防护脚本");
+        return langOk && shieldOk;
+    }
+
+    /// <summary>
+    /// 把嵌入脚本资源写入容器内 web 静态目录（读不到或写入失败仅告警）。
+    /// </summary>
+    private static async Task<bool> TryWriteBrowserScriptAsync(string resourceName, string containerPath, string displayName)
+    {
+        var script = ReadEmbeddedTextResource(resourceName);
+        if (string.IsNullOrEmpty(script))
+        {
+            LogWrapper.Warn($"[Ayakaleaf] 未找到{displayName}资源，对应浏览器功能不可用：" + resourceName);
+            return false;
+        }
+
+        if (!await WslcInterop.WriteTextToContainerAsync(OverleafContainer, containerPath, script))
+        {
+            LogWrapper.Warn($"[Ayakaleaf] {displayName}写入容器失败，对应浏览器功能不可用");
+            return false;
+        }
+
+        LogWrapper.Info($"[Ayakaleaf] {displayName}已部署");
+        return true;
+    }
+
+    // ---------------- https（TLS）访问 ----------------
+
+    /// <summary>TLS 证书在容器内的路径（overleaf_data 数据卷内，容器重建后复用，浏览器信任不失效）。</summary>
+    private const string TlsCertContainerPath = "/var/lib/overleaf/data/ayaka-tls/ayaka.crt";
+
+    /// <summary>TLS 私钥在容器内的路径（与证书同目录）。</summary>
+    private const string TlsKeyContainerPath = "/var/lib/overleaf/data/ayaka-tls/ayaka.key";
+
+    /// <summary>TLS 监听配置（server 级 vhost-extras）在容器内的路径。</summary>
+    private const string TlsConfContainerPath = NginxVhostExtrasDir + "/ayaka-tls.conf";
+
+    /// <summary>容器内 nginx 的 TLS 监听端口（经 -p 映射为本机各 https 语言端口）。</summary>
+    private const int TlsContainerPort = 8443;
+
+    /// <summary>
+    /// https 探活客户端：走默认证书校验——仅当 TLS 链路可达且证书已受当前用户信任时
+    /// 探活才通过（与浏览器行为一致；证书未受信时浏览器入口自动回落 http，
+    /// 不会把用户带到证书警告页）。
+    /// </summary>
+    private static readonly HttpClient TlsProbeClient = new() { Timeout = TimeSpan.FromSeconds(3) };
+
+    /// <summary>
+    /// 确保 https 访问就绪（幂等，每次启动执行）：生成自签名证书（存数据卷，跨容器
+    /// 重建稳定）→ 写 server 级 nginx 监听配置（与 http 同一 server 块，全部 location
+    /// ——含 /ayaka-view 预览别名——行为一致）→ 证书加入当前用户受信任根。
+    /// 任一步失败仅告警并清理残留配置，浏览器入口回落 http，服务本身不受影响。
+    /// 背景：IDM 等下载工具经 WFP 内核驱动在网络层嗅探明文 HTTP 响应——URL 扩展名、
+    /// Content-Type、响应体魔数在驱动处全部可读，URL/MIME 伪装无法对抗驱动级嗅探；
+    /// TLS 加密后驱动完全失明（扩展层另有别名 + MIME 屏蔽 + 例外名单规避）。
+    /// </summary>
+    private static async Task EnsureTlsAsync(Action<string> progress)
+    {
+        TlsAvailable = false;
+        var genCert = await WslcInterop.RunAsync(
+            $"exec {OverleafContainer} sh -c \"mkdir -p /var/lib/overleaf/data/ayaka-tls && " +
+            $"test -f {TlsCertContainerPath} || openssl req -x509 -newkey rsa:2048 -nodes " +
+            $"-keyout {TlsKeyContainerPath} -out {TlsCertContainerPath} -days 3650 " +
+            "-subj /CN=localhost -addext subjectAltName=DNS:localhost,IP:127.0.0.1\"",
+            120000);
+        if (!genCert.IsSuccess)
+        {
+            // 清理可能残留的监听配置：其引用的证书已缺失，保留会导致 nginx -t / 容器重启失败
+            await WslcInterop.RunAsync($"exec {OverleafContainer} rm -f {TlsConfContainerPath}", 30000);
+            LogWrapper.Warn($"[Ayakaleaf] TLS 证书生成失败，https 访问不可用（浏览器入口保持 http）：{genCert.ErrorText?.Trim()}");
+            progress("警告：https 访问不可用（TLS 证书生成失败）");
+            return;
+        }
+
+        // 证书就绪才写监听配置：避免 nginx 引用缺失证书导致 reload / 容器重启起不来
+        var conf =
+            $"listen {TlsContainerPort} ssl;\n" +
+            $"ssl_certificate {TlsCertContainerPath};\n" +
+            $"ssl_certificate_key {TlsKeyContainerPath};\n" +
+            "ssl_protocols TLSv1.2 TLSv1.3;\n";
+        if (!await WslcInterop.WriteTextToContainerAsync(OverleafContainer, TlsConfContainerPath, conf))
+        {
+            LogWrapper.Warn("[Ayakaleaf] TLS 监听配置写入失败，https 访问不可用（浏览器入口保持 http）");
+            progress("警告：https 访问不可用（TLS 配置写入失败）");
+            return;
+        }
+
+        await TryTrustTlsCertificateAsync();
+    }
+
+    /// <summary>
+    /// 把容器内 TLS 证书加入当前用户的受信任根（按指纹幂等，重复启动不重复添加）。
+    /// 失败仅告警：浏览器访问 https 时会显示证书警告（仍可手动继续）。
+    /// </summary>
+    private static async Task TryTrustTlsCertificateAsync()
+    {
+        try
+        {
+            var tempPath = Path.Combine(Path.GetTempPath(), "ayakaleaf-tls.crt");
+            var copy = await WslcInterop.CopyFromContainerAsync(OverleafContainer, TlsCertContainerPath, tempPath, 60000);
+            if (!copy.IsSuccess)
+            {
+                LogWrapper.Warn("[Ayakaleaf] TLS 证书取回失败，浏览器将显示证书警告：" + copy.ErrorText?.Trim());
+                return;
+            }
+            // 只加载证书本身（公钥）：容器里的私钥不取回。不能用 CreateFromPemFile——
+            // 单参数重载会把同一 PEM 当私钥解析，抛 "key contents do not contain a PEM"，
+            // 导致证书永远加不进受信任根、浏览器无法走 https、IDM 驱动继续嗅探明文 PDF。
+            using var cert = X509CertificateLoader.LoadCertificateFromFile(tempPath);
+            using var store = new X509Store(StoreName.Root, StoreLocation.CurrentUser);
+            store.Open(OpenFlags.ReadOnly);
+            var trusted = store.Certificates.Find(X509FindType.FindByThumbprint, cert.Thumbprint, false);
+            store.Close();
+            if (trusted.Count > 0) return;
+            store.Open(OpenFlags.ReadWrite);
+            store.Add(cert);
+            LogWrapper.Info($"[Ayakaleaf] TLS 证书已加入当前用户受信任根（指纹 {cert.Thumbprint}）");
+        }
+        catch (Exception ex)
+        {
+            LogWrapper.Warn(ex, "[Ayakaleaf] TLS 证书信任失败，浏览器将显示证书警告");
+        }
+    }
+
+    /// <summary>
+    /// 探测 https 入口是否可达（nginx TLS 监听 + 端口映射生效），更新 <see cref="TlsAvailable"/>。
+    /// 服务探活通过后与浏览器入口打开前调用（后者覆盖启动器刚重启、服务仍在运行的场景）；
+    /// 不可达时浏览器入口回落 http。
+    /// </summary>
+    public static async Task RefreshTlsAvailabilityAsync()
+    {
+        try
+        {
+            using var resp = await TlsProbeClient
+                .GetAsync($"https://localhost:{TlsPortForLanguage("en")}{Config.Ayakaleaf.ProbePath}")
+                .ConfigureAwait(false);
+            TlsAvailable = true;
+        }
+        catch
+        {
+            TlsAvailable = false;
+        }
+    }
+
+    /// <summary>
+    /// 构造注入浏览器的语言列表 JSON：<c>[{"code":"en","name":"English","port":8080,"tlsPort":8082},…]</c>。
+    /// name 取语言自称（NativeName）；port 为各启用语言绑定的本机 http 端口（en = 主端口，
+    /// 其后 +1），tlsPort 为对应的 https 端口（排在全部 http 端口之后顺延）。
+    /// 内容会进入 nginx 单引号 sub_filter 字符串与内联 &lt;script&gt;，因此剔除
+    /// 单引号（nginx 字符串边界）、$（nginx 变量插值）与双引号（JSON 边界）——
+    /// 内置语言名均不含这些字符，纯防御。
+    /// </summary>
+    private static string BuildBrowserLanguagesJson()
+    {
+        var sb = new StringBuilder("[");
+        var enabled = GetEnabledLanguages();
+        for (var i = 0; i < enabled.Count; i++)
+        {
+            if (i > 0) sb.Append(',');
+            var native = SupportedLanguages.FirstOrDefault(l => l.Code == enabled[i])?.NativeName ?? enabled[i];
+            var name = native.Replace("'", "").Replace("$", "").Replace("\"", "");
+            sb.Append("{\"code\":\"").Append(enabled[i])
+                .Append("\",\"name\":\"").Append(name)
+                .Append("\",\"port\":").Append(Config.Ayakaleaf.Port + i)
+                .Append(",\"tlsPort\":").Append(Config.Ayakaleaf.Port + enabled.Count + i)
+                .Append('}');
+        }
+        return sb.Append(']').ToString();
+    }
+
+    /// <summary>
+    /// 计算浏览器脚本的短内容哈希（8 位十六进制）：脚本内容变化时哈希变化，
+    /// 注入引用的 <c>?v=</c> 随之变化，浏览器立即加载新脚本而无需等缓存过期。
+    /// 读取失败返回 "0"（引用退化为固定版本，功能不受影响）。
+    /// </summary>
+    private static string ComputeBrowserScriptVersion()
+    {
+        try
+        {
+            var sb = new StringBuilder();
+            foreach (var name in new[] { BrowserInterfaceLanguageResourceName, BrowserDownloadShieldResourceName })
+            {
+                var script = ReadEmbeddedTextResource(name);
+                if (!string.IsNullOrEmpty(script)) sb.Append(script);
+            }
+            if (sb.Length == 0) return "0";
+            var hash = SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()));
+            return Convert.ToHexString(hash)[..8].ToLowerInvariant();
+        }
+        catch (Exception ex)
+        {
+            LogWrapper.Warn(ex, "[Ayakaleaf] 计算浏览器脚本版本失败，引用退化为固定版本");
+            return "0";
+        }
+    }
+
+    /// <summary>读取 PCL.Core 嵌入的文本资源（读不到返回 null，异常只告警）。</summary>
+    private static string? ReadEmbeddedTextResource(string name)
+    {
+        try
+        {
+            using var stream = typeof(AyakaleafService).Assembly.GetManifestResourceStream(name);
+            if (stream is null) return null;
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            return reader.ReadToEnd();
+        }
+        catch (Exception ex)
+        {
+            LogWrapper.Warn(ex, "[Ayakaleaf] 读取嵌入资源失败：" + name);
+            return null;
         }
     }
 
@@ -1047,21 +1454,7 @@ public static class AyakaleafService
         }
     }
 
-    private static string? ReadSymbolPatchScript()
-    {
-        try
-        {
-            using var stream = typeof(AyakaleafService).Assembly.GetManifestResourceStream(SymbolPatchResourceName);
-            if (stream is null) return null;
-            using var reader = new StreamReader(stream, Encoding.UTF8);
-            return reader.ReadToEnd();
-        }
-        catch (Exception ex)
-        {
-            LogWrapper.Warn(ex, "[Ayakaleaf] 读取符号面板补丁脚本失败");
-            return null;
-        }
-    }
+    private static string? ReadSymbolPatchScript() => ReadEmbeddedTextResource(SymbolPatchResourceName);
 
     /// <summary>解析补丁脚本输出，内容变化时置位缓存清理标记（解析失败只影响缓存清理）。</summary>
     private static void TryMarkSymbolPatchChanged(string stdout)
@@ -1177,7 +1570,7 @@ public static class AyakaleafService
         var languagePorts = GetEnabledLanguages().Select((_, i) => Config.Ayakaleaf.Port + i).ToList();
         // 资源限制一并进签名：改上限同样需要重建容器
         var resourceArgs = BuildResourceArgs();
-        var profile = $"{bindHost}:{string.Join(",", languagePorts)}|{siteUrl}|{secret}|{langMapping}|{fingerprint}|{Config.Ayakaleaf.MemoryLimitMb}|{Config.Ayakaleaf.CpuLimitCores}|logfix3";
+        var profile = $"{bindHost}:{string.Join(",", languagePorts)}|{siteUrl}|{secret}|{langMapping}|{fingerprint}|{Config.Ayakaleaf.MemoryLimitMb}|{Config.Ayakaleaf.CpuLimitCores}|tls1";
 
         // 配置漂移（端口、局域网开关、本机 IP、邀请密钥、功能配置变化）→ 删除重建容器；数据卷不受影响
         if (Config.Ayakaleaf.ContainerProfile != profile && await ContainerExistsAsync(OverleafContainer))
@@ -1201,6 +1594,9 @@ public static class AyakaleafService
         var created = await StartContainerAsync(OverleafContainer,
             $"run -d --name {OverleafContainer} --network {NetworkName} " +
             string.Join(" ", languagePorts.Select(p => $"-p {bindHost}:{p}:80")) + " " +
+            // https（TLS）语言端口（防 WFP 驱动网络层嗅探，详见 EnsureTlsAsync）：
+            // 与 http 语言端口一一对应，全部映射到容器内 nginx 的 TLS 监听端口
+            string.Join(" ", languagePorts.Select((_, i) => $"-p {bindHost}:{Config.Ayakaleaf.Port + languagePorts.Count + i}:{TlsContainerPort}")) + " " +
             "-v overleaf_data:/var/lib/overleaf/data -v overleaf_logs:/var/log/overleaf " +
             $"-e OVERLEAF_INVITE_TOKEN_SECRET={secret} " +
             "-e OVERLEAF_MONGO_URL=mongodb://mongo/sharelatex " +
@@ -1209,8 +1605,8 @@ public static class AyakaleafService
             // 禁用邮箱确认，隐藏项目页“请确认您的主要电子邮件地址”横幅。
             "-e EMAIL_CONFIRMATION_DISABLED=true " +
             // 上传体积上限（MB）：nginx client_max_body_size 与 web 端 multer
-            // 共用同一变量（镜像默认 50，会挡掉大型项目 zip / 大文件上传），放宽到 2GB。
-            "-e MAX_UPLOAD_SIZE=2048 " +
+            // 共用同一变量（镜像默认 50，会挡掉大型项目 zip / 大文件上传），放宽到 10GB。
+            "-e MAX_UPLOAD_SIZE=10240 " +
             $"{envArgs}" +
             $"-e OVERLEAF_SITE_URL={siteUrl} " +
             // 界面语言注册（镜像内置 18 语资源，按 EnabledLanguages 启用）：
@@ -1236,6 +1632,8 @@ public static class AyakaleafService
             ct.ThrowIfCancellationRequested();
             if (await ProbeAsync())
             {
+                // https 入口可达性探测（nginx 与 http 同进程：http 通即 TLS 配置也已加载）
+                await RefreshTlsAvailabilityAsync();
                 // 探活只证明主端口可访问，语言切换另需确认 nginx 补丁真的落地
                 await VerifyLanguageSwitchAsync();
                 // 导入管道（pandoc）可用性探测：失败只影响 Word/Markdown 导入，不阻断启动
@@ -1368,6 +1766,83 @@ public static class AyakaleafService
     }
 
     /// <summary>
+    /// 将指定邮箱账号的服务端密码直接对齐为给定值（托管栈凭据自愈专用）：
+    /// 在 overleaf 容器内以 web 工作区依赖解析原生 bcrypt 生成 <c>$2a$12$</c> 哈希
+    /// （对照服务端 AuthenticationManager 的 BCRYPT_ROUNDS/bcryptMinorVersion 约定），
+    /// 再经 mongosh 直写 <c>sharelatex.users.hashedPassword</c>。
+    /// 用于本机凭据与服务端密码失配（服务端数据被还原/重建、或跨启动器目录共用账号
+    /// 导致密码被轮换）时的自动修复；不经 <c>/user/password/update</c>，无需旧密码。
+    /// </summary>
+    /// <param name="email">目标账号邮箱。</param>
+    /// <param name="password">要把服务端密码对齐到的明文（仅允许安全字符：字母数字与常规符号）。</param>
+    /// <returns>是否对齐成功（容器不可达、哈希生成失败或服务端不存在该账号时返回 false，不抛异常）。</returns>
+    public static async Task<bool> TrySetServerPasswordAsync(string email, string password)
+    {
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrEmpty(password)) return false;
+        // 密码经 wslc 命令行直传，拒绝空白/引号/反斜杠等会被各层解析吃掉的字符
+        if (password.Any(char.IsWhiteSpace) || password.Contains('"') || password.Contains('\\') ||
+            password.Contains('\''))
+        {
+            LogWrapper.Warn("[Ayakaleaf] 对齐服务端密码被拒绝：密码包含命令行不安全字符");
+            return false;
+        }
+
+        // 辅助脚本置于 web 工作区目录内（Yarn PnP 按该包依赖解析原生 bcrypt）；
+        // 内容极小且幂等，每次对齐前重写以保证与代码一致
+        const string scriptPath = "/overleaf/services/web/ayaka-bcrypt-hash.cjs";
+        const string scriptBody =
+            "const bcrypt = require('bcrypt');" +
+            "const salt = bcrypt.genSaltSync(12, 'a');" +
+            "process.stdout.write(bcrypt.hashSync(process.argv[2], salt));";
+
+        var scriptB64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(scriptBody));
+        var write = await WslcInterop.RunAsync(
+            $"exec {OverleafContainer} sh -c \"echo {scriptB64} | base64 -d > {scriptPath}\"", 30000);
+        if (!write.IsSuccess)
+        {
+            LogWrapper.Warn($"[Ayakaleaf] 写入密码修复辅助脚本失败：{write.ErrorText.Trim()}");
+            return false;
+        }
+
+        // 生成哈希（$2a$12$ + 53 位 [./A-Za-z0-9] 字符，无反斜杠/竖线，wslc 直传安全）
+        var hashRun = await WslcInterop.RunAsync(
+            $"exec {OverleafContainer} node {scriptPath} {password}", 30000);
+        if (!hashRun.IsSuccess)
+        {
+            LogWrapper.Warn($"[Ayakaleaf] 生成服务端密码哈希失败：{hashRun.ErrorText.Trim()}");
+            return false;
+        }
+
+        var hashed = hashRun.Stdout.Trim();
+        if (!Regex.IsMatch(hashed, @"^\$2a\$12\$[./A-Za-z0-9]{53}$"))
+        {
+            var head = hashed.Length <= 16 ? hashed : hashed[..16];
+            LogWrapper.Warn($"[Ayakaleaf] 服务端密码哈希格式异常：{head}…");
+            return false;
+        }
+
+        // mongosh 直写（通道同 TryGrantServerAdminAsync；该通道已验证 $ 字符安全）
+        var safeEmail = email.Replace("\\", "\\\\").Replace("'", "\\'");
+        var js = $"db.getSiblingDB('sharelatex').users" +
+                 $".updateOne({{email:'{safeEmail}'}},{{$set:{{hashedPassword:'{hashed}'}}}})";
+        var r = await WslcInterop.RunAsync(
+            $"exec {MongoContainer} mongosh --quiet --eval \"{js}\"", 30000);
+        if (!r.IsSuccess)
+        {
+            LogWrapper.Warn($"[Ayakaleaf] 对齐服务端密码失败（{email}）：{r.ErrorText.Trim()}");
+            return false;
+        }
+
+        if (!Regex.IsMatch(r.Stdout, @"matchedCount\s*:\s*1"))
+        {
+            LogWrapper.Warn($"[Ayakaleaf] 对齐服务端密码失败（{email}）：服务端不存在该账号（{r.Stdout.Trim()}）");
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
     /// 停止服务栈（容器保留，数据卷不受影响；重新启动时复用容器）。
     /// </summary>
     public static async Task StopAsync(Action<string> progress, CancellationToken ct = default)
@@ -1383,6 +1858,9 @@ public static class AyakaleafService
                 if (!stop.IsSuccess)
                     LogWrapper.Info($"[Ayakaleaf] 停止容器 {name} 返回 exit={stop.ExitCode}（可能已停止）：{stop.ErrorText?.Trim()}");
             }
+
+            // 停止后自动压缩虚拟磁盘（设置页可关；best-effort，失败只记日志）
+            await VhdxCompactionService.RunAfterStopAsync(progress, ct);
         }
         finally
         {
@@ -1472,16 +1950,6 @@ public static class AyakaleafService
         var hostPath = await GetVolumeHostPathAsync(volume);
         ct.ThrowIfCancellationRequested();
         await Task.Run(() => File.Copy(vhdxPath, hostPath, overwrite: true), ct);
-    }
-
-    // ---------------- 其他 ----------------
-
-    /// <summary>
-    /// 打开 Ayakaleaf 站点（系统默认浏览器）。
-    /// </summary>
-    public static void OpenSite()
-    {
-        Process.Start(new ProcessStartInfo(BaseUrl) { UseShellExecute = true });
     }
 
     // ---------------- 功能速览 ----------------

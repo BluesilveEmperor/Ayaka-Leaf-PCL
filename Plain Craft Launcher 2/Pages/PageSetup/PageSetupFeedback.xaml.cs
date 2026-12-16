@@ -9,34 +9,24 @@ namespace PCL;
 
 public partial class PageSetupFeedback
 {
-    public enum TagId : long
-    {
-        Processing = 6820804544L,
-        WaitingProcess = 6820804546L,
-        Completed = 6820804547L,
-        Decline = 6820804539L,
-        Ignored = 8064650117L,
-        Duplicate = 6820804541L,
-        Wait = 8743070786L,
-        Pause = 8558220235L,
-        Upnext = 8550609020L
-    }
-
     private bool _isLoaded;
 
     public ModLoader.LoaderTask<bool, List<Feedback>> Loader;
 
+    /// <summary>
+    /// Issue 标签名（小写）→ 状态面板映射，随本仓库（Ayaka-Leaf-PCL）默认标签。
+    /// <c>closed</c> 并非真实标签，而是「issue 已关闭」的伪标签（见 <see cref="ResolveTag"/>）。
+    /// </summary>
     private static readonly Dictionary<string, (Func<PageSetupFeedback, StackPanel> Panel, string Icon)> TagMap = new()
     {
-        [((long)TagId.Processing).ToString()] = (p => p.PanListProcessing, "Blocks/CommandBlock.png"),
-        [((long)TagId.WaitingProcess).ToString()] = (p => p.PanListWaitingProcess, "Blocks/RedstoneBlock.png"),
-        [((long)TagId.Wait).ToString()] = (p => p.PanListWait, "Blocks/Anvil.png"),
-        [((long)TagId.Pause).ToString()] = (p => p.PanListPause, "Blocks/RedstoneLampOff.png"),
-        [((long)TagId.Upnext).ToString()] = (p => p.PanListUpnext, "Blocks/RedstoneLampOn.png"),
-        [((long)TagId.Completed).ToString()] = (p => p.PanListCompleted, "Blocks/Grass.png"),
-        [((long)TagId.Decline).ToString()] = (p => p.PanListDecline, "Blocks/CobbleStone.png"),
-        [((long)TagId.Ignored).ToString()] = (p => p.PanListIgnored, "Blocks/CobbleStone.png"),
-        [((long)TagId.Duplicate).ToString()] = (p => p.PanListDuplicate, "Blocks/CobbleStone.png"),
+        ["bug"] = (p => p.PanListProcessing, "Blocks/CommandBlock.png"),
+        ["question"] = (p => p.PanListWaitingProcess, "Blocks/RedstoneBlock.png"),
+        ["help wanted"] = (p => p.PanListWait, "Blocks/Anvil.png"),
+        ["enhancement"] = (p => p.PanListUpnext, "Blocks/RedstoneLampOn.png"),
+        ["closed"] = (p => p.PanListCompleted, "Blocks/Grass.png"),
+        ["wontfix"] = (p => p.PanListDecline, "Blocks/CobbleStone.png"),
+        ["invalid"] = (p => p.PanListIgnored, "Blocks/CobbleStone.png"),
+        ["duplicate"] = (p => p.PanListDuplicate, "Blocks/CobbleStone.png"),
     };
 
     public PageSetupFeedback()
@@ -60,7 +50,7 @@ public partial class PageSetupFeedback
     public void FeedbackListGet(ModLoader.LoaderTask<bool, List<Feedback>> task)
     {
         var list = Requester.FetchJson(
-            "https://api.github.com/repos/PCL-Community/PCL2-CE/issues?state=all&sort=created&per_page=200",
+            "https://api.github.com/repos/BluesilveEmperor/Ayaka-Leaf-PCL/issues?state=all&sort=created&per_page=200",
             new RequestParam
             {
                 Retries = 3,
@@ -92,7 +82,10 @@ public partial class PageSetupFeedback
             if (issue["labels"] is JsonArray thisTags)
                 foreach (var thisTag in thisTags)
                     if (thisTag is JsonObject tagObj)
-                        item.Tags.Add(tagObj["id"]!.ToString());
+                    {
+                        var name = tagObj["name"]?.ToString();
+                        if (!string.IsNullOrEmpty(name)) item.Tags.Add(name.ToLowerInvariant());
+                    }
 
             res.Add(item);
         }
@@ -138,12 +131,24 @@ public partial class PageSetupFeedback
         card.Visibility = panel.Children.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
+    /// <summary>
+    /// 解析 issue 的归类标签：重复 / 拒绝 / 忽略优先，其次「已关闭 → 已完成」，
+    /// 最后回落打开状态下第一个可识别的功能标签；无法归类返回 null（不展示）。
+    /// </summary>
+    private static string? ResolveTag(Feedback item)
+    {
+        if (item.Tags.Contains("duplicate")) return "duplicate";
+        if (item.Tags.Contains("wontfix")) return "wontfix";
+        if (item.Tags.Contains("invalid")) return "invalid";
+        if (item.State == "closed") return "closed";
+        return item.Tags.Find(TagMap.ContainsKey);
+    }
+
     public void RefreshList()
     {
         PanListProcessing.Children.Clear();
         PanListWaitingProcess.Children.Clear();
         PanListWait.Children.Clear();
-        PanListPause.Children.Clear();
         PanListUpnext.Children.Clear();
         PanListCompleted.Children.Clear();
         PanListDecline.Children.Clear();
@@ -152,7 +157,7 @@ public partial class PageSetupFeedback
 
         foreach (var item in Loader.output)
         {
-            var tag = item.Tags.Find(TagMap.ContainsKey);
+            var tag = ResolveTag(item);
             if (tag is not null)
             {
                 var (panel, icon) = TagMap[tag];
@@ -163,7 +168,6 @@ public partial class PageSetupFeedback
         SetPanelVisibility(PanListProcessing, PanContentProcessing);
         SetPanelVisibility(PanListWaitingProcess, PanContentWaitingProcess);
         SetPanelVisibility(PanListWait, PanContentWait);
-        SetPanelVisibility(PanListPause, PanContentPause);
         SetPanelVisibility(PanListUpnext, PanContentUpnext);
         SetPanelVisibility(PanListCompleted, PanContentCompleted);
         SetPanelVisibility(PanListDecline, PanContentDecline);
@@ -184,6 +188,8 @@ public partial class PageSetupFeedback
         public string Title { get; init; } = string.Empty;
         [JsonPropertyName("created_at")]
         public DateTime Time { get; init; }
+        [JsonPropertyName("state")]
+        public string State { get; init; } = "open";
         [JsonPropertyName("body")]
         public string Content { get; init; } = string.Empty;
         [JsonPropertyName("html_url")]

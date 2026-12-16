@@ -105,7 +105,7 @@ public static partial class AyakaleafPatService
         {
             var userName = LocalUserSession.Instance.Current?.UserName ?? string.Empty;
             var account = await AyakaleafAccountService.GetOrCreateAccountAsync(userName).ConfigureAwait(false);
-            sid = await AyakaleafAccountService.LoginAsync(account).ConfigureAwait(false);
+            sid = await AyakaleafAccountService.LoginWithRecoveryAsync(account).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

@@ -215,7 +215,7 @@ public static class TemplateLibraryService
         {
             account = await AyakaleafAccountService
                 .GetOrCreateAccountAsync(localUserName).ConfigureAwait(false);
-            sessionId = await AyakaleafAccountService.LoginAsync(account).ConfigureAwait(false);
+            sessionId = await AyakaleafAccountService.LoginWithRecoveryAsync(account).ConfigureAwait(false);
         }
         catch (AyakaleafAccountException ex)
         {

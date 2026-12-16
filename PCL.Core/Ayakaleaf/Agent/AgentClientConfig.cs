@@ -62,15 +62,43 @@ public static class AgentClientConfig
         return root.ToJsonString(Indented);
     }
 
-    /// <summary>通用 MCP 客户端（WorkBuddy / Cursor / Cline 等 <c>mcpServers</c> 形态）。</summary>
-    public static string GenericJson(string launcherToken)
+    /// <summary>
+    /// WorkBuddy（<c>%USERPROFILE%\.workbuddy\mcp.json</c> 的 <c>mcpServers</c> 节点，
+    /// 可与已有服务器合并；实测格式与通用 <c>mcpServers</c> 形态一致）。
+    /// </summary>
+    public static string WorkBuddyJson(string launcherToken) => McpServersJson(launcherToken);
+
+    /// <summary>
+    /// ChatGPT Codex（CLI / IDE）：<c>%USERPROFILE%\.codex\config.toml</c> 追加的 TOML 节
+    /// （Codex 配置为 TOML 而非 JSON；<c>http_headers</c> 为 TOML 内联表，实测可承载
+    /// Bearer 头，等效 <c>codex mcp add ayakaleaf --url …</c>）。
+    /// </summary>
+    public static string CodexToml(string launcherToken)
+    {
+        return
+            "[mcp_servers.ayakaleaf]\n" +
+            $"url = \"{LauncherEndpoint}\"\n" +
+            $"http_headers = {{ \"Authorization\" = \"Bearer {launcherToken}\" }}\n";
+    }
+
+    /// <summary>
+    /// Google Antigravity（项目级 <c>.agent/mcp_config.json</c>，
+    /// <c>mcpServers</c> 形态，可与已有服务器合并）。
+    /// </summary>
+    public static string AntigravityJson(string launcherToken) => McpServersJson(launcherToken);
+
+    /// <summary>通用 MCP 客户端（Cursor / Cline 等 <c>mcpServers</c> 形态）。</summary>
+    public static string GenericJson(string launcherToken) => McpServersJson(launcherToken);
+
+    /// <summary>构造 <c>{"mcpServers":{"ayakaleaf":{"url":…,"headers":…}}}</c> 形态的配置。</summary>
+    private static string McpServersJson(string token)
     {
         var servers = new JsonObject
         {
             ["ayakaleaf"] = new JsonObject
             {
                 ["url"] = LauncherEndpoint,
-                ["headers"] = new JsonObject { ["Authorization"] = "Bearer " + launcherToken },
+                ["headers"] = new JsonObject { ["Authorization"] = "Bearer " + token },
             },
         };
         var root = new JsonObject { ["mcpServers"] = servers };

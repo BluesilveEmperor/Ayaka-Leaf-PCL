@@ -328,12 +328,54 @@ public static partial class AyakaleafAccountService
             var code = (int)response.StatusCode;
             var sid = _ReadCookie("overleaf.sid");
 
-            // 成功判定只认本次响应：必须出现 Set-Cookie: overleaf.sid=，
-            // 且 CookieContainer 中能取到非空值（禁止复用上一次会话的陈旧 Cookie）
-            if (!_ResponseSetsSessionCookie(response) || string.IsNullOrEmpty(sid))
+            // 成功判定对照服务端 AuthenticationController.passportLogin：表单提交（非 JSON
+            // 客户端）登录成功固定经 AsyncFormHelper.redirect 以 302 跳转，并携带轮转后的
+            // 登录态 overleaf.sid；登录失败返回 JSON 错误（401 invalid-password / 429 限流等），
+            // 且失败响应同样会轮转匿名会话 Cookie —— 仅凭「响应包含 Set-Cookie: overleaf.sid」
+            // 判定成功会把匿名会话当作登录态注入浏览器（表现为落地登录页），必须以 302 为准
+            if (code != 302 || !_ResponseSetsSessionCookie(response) || string.IsNullOrEmpty(sid))
                 throw _CredentialInvalid(account.Email, code);
 
             return sid;
+        }
+    }
+
+    /// <summary>
+    /// 登录并在本机凭据与服务端密码失配时自动修复后重试（供各登录入口统一使用）。
+    /// 失配场景：服务端数据被还原/重建（账号以新密码重新注册）、或多个启动器目录
+    /// 共用同一账号导致密码被另一目录轮换。修复以本机存储的凭据为权威：
+    /// 经 <see cref="AyakaleafService.TrySetServerPasswordAsync"/> 把服务端
+    /// <c>hashedPassword</c> 直接对齐到本机存储值后重试登录；
+    /// 服务端账号整体丢失（对齐未命中）时按既有邮箱重新注册再登录。
+    /// </summary>
+    /// <param name="account">本机存储的账号凭据。</param>
+    /// <returns>登录成功后的会话 Cookie（overleaf.sid）。</returns>
+    /// <exception cref="AyakaleafAccountException">服务不可用 / 修复后仍登录失败 / 重新注册被拒。</exception>
+    public static async Task<string> LoginWithRecoveryAsync(AyakaleafAccount account)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+
+        try
+        {
+            return await LoginAsync(account).ConfigureAwait(false);
+        }
+        catch (AyakaleafAccountException ex) when (ex.Kind == AyakaleafAccountErrorKind.CredentialInvalid)
+        {
+            // 托管栈内本机凭据文件是权威凭据：直接把服务端密码对齐过来，无需旧密码校验
+            var aligned = await AyakaleafService.TrySetServerPasswordAsync(account.Email, account.Password)
+                .ConfigureAwait(false);
+            if (aligned)
+            {
+                LogWrapper.Info($"[Ayakaleaf] 本机凭据与服务端密码失配，已对齐服务端密码并重试登录：{account.Email}");
+            }
+            else
+            {
+                // 服务端账号整体丢失（数据被还原到开户前）：按既有邮箱重新注册后登录
+                LogWrapper.Info($"[Ayakaleaf] 服务端不存在账号 {account.Email}，尝试重新注册");
+                await RegisterAsync(account).ConfigureAwait(false);
+            }
+
+            return await LoginAsync(account).ConfigureAwait(false);
         }
     }
 
@@ -416,8 +458,8 @@ public static partial class AyakaleafAccountService
 
         try
         {
-            // 1) 旧凭据登录（密码不符 / 账号已删除会抛 CredentialInvalid）
-            LoginAsync(saved).GetAwaiter().GetResult();
+            // 1) 旧凭据登录（失配时 LoginWithRecoveryAsync 会先把服务端密码对齐到本机存储值）
+            LoginWithRecoveryAsync(saved).GetAwaiter().GetResult();
 
             // 2) 登录态取 CSRF（登录会重建会话，匿名页令牌不可复用）
             var csrf = _GetSessionCsrfTokenAsync().GetAwaiter().GetResult();

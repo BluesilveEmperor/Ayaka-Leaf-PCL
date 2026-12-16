@@ -33,9 +33,6 @@
                 <local:MyCard Title="{DynamicResource Setup.Feedback.Status.Waiting}" Margin="0,0,0,15" x:Name="PanContentWait" CanSwap="True">
                     <StackPanel x:Name="PanListWait" Orientation="Vertical" Margin="20,36,18,18" />
                 </local:MyCard>
-                <local:MyCard Title="{DynamicResource Setup.Feedback.Status.Paused}" Margin="0,0,0,15" x:Name="PanContentPause" CanSwap="True">
-                    <StackPanel x:Name="PanListPause" Orientation="Vertical" Margin="20,36,18,18" />
-                </local:MyCard>
                 <local:MyCard Title="{DynamicResource Setup.Feedback.Status.UpNext}" Margin="0,0,0,15" x:Name="PanContentUpnext" CanSwap="True">
                     <StackPanel x:Name="PanListUpnext" Orientation="Vertical" Margin="20,36,18,18" />
                 </local:MyCard>

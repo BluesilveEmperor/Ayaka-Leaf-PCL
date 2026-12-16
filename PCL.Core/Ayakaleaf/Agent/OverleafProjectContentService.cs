@@ -440,7 +440,7 @@ public static partial class OverleafProjectContentService
         try
         {
             var account = await AyakaleafAccountService.GetOrCreateAccountAsync(userName).ConfigureAwait(false);
-            var sid = await AyakaleafAccountService.LoginAsync(account).ConfigureAwait(false);
+            var sid = await AyakaleafAccountService.LoginWithRecoveryAsync(account).ConfigureAwait(false);
             lock (SessionGate)
             {
                 _cachedSid = sid;

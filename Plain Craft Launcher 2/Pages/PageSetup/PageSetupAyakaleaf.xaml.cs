@@ -56,18 +56,8 @@ public partial class PageSetupAyakaleaf
         RefreshMcpStatus();
         _ = RefreshProjectsAsync(silent: true);
 
-        // 沙箱编译：WSL 容器环境不支持同级容器，保持置灰展示
         // Pandoc 文档导入：镜像已内置，状态行异步刷新（见 RefreshPandocStatusAsync）
         _ = RefreshPandocStatusAsync();
-
-        // AI 助手
-        CheckAi.SetChecked(cfg.EnableAi, false);
-        TextAiBaseUrl.Text = cfg.AiBaseUrl;
-        TextAiApiKey.Text = cfg.AiApiKey;
-        TextAiModel.Text = cfg.AiModel;
-        TextAiImageModel.Text = cfg.AiImageModel;
-        TextAiPdfModel.Text = cfg.AiPdfModel;
-        TextAiQuota.Text = cfg.AiTokenQuota.ToString();
 
         // 模板画廊
         CheckTemplate.SetChecked(cfg.EnableTemplateGallery, false);
@@ -125,6 +115,9 @@ public partial class PageSetupAyakaleaf
         // 资源限制（FR-002）：0 表示不限制
         TextMemoryLimit.Text = cfg.MemoryLimitMb.ToString();
         TextCpuLimit.Text = cfg.CpuLimitCores.ToString();
+
+        // 磁盘维护
+        CheckCompactVhdx.SetChecked(cfg.CompactVhdxOnStop, false);
 
         // 界面语言（18 语言复选列表）
         BuildLanguageList();
@@ -281,6 +274,15 @@ public partial class PageSetupAyakaleaf
 
     private async void BtnMcpCopyZCode_OnClick(object sender, MouseButtonEventArgs e) =>
         await CopyMcpConfigAsync(AgentClientConfig.ZCodeJson);
+
+    private async void BtnMcpCopyWorkBuddy_OnClick(object sender, MouseButtonEventArgs e) =>
+        await CopyMcpConfigAsync(AgentClientConfig.WorkBuddyJson);
+
+    private async void BtnMcpCopyChatGpt_OnClick(object sender, MouseButtonEventArgs e) =>
+        await CopyMcpConfigAsync(AgentClientConfig.CodexToml);
+
+    private async void BtnMcpCopyAntigravity_OnClick(object sender, MouseButtonEventArgs e) =>
+        await CopyMcpConfigAsync(AgentClientConfig.AntigravityJson);
 
     private async void BtnMcpCopyGeneric_OnClick(object sender, MouseButtonEventArgs e) =>
         await CopyMcpConfigAsync(AgentClientConfig.GenericJson);

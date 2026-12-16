@@ -494,6 +494,14 @@ public static partial class Config
         /// </summary>
         [ConfigItem<string>("AyakaleafCollabCustomNodes", "", ConfigSource.Local)] public partial string CollabCustomNodes { get; set; }
 
+        // ---------------- 磁盘维护 ----------------
+
+        /// <summary>
+        /// 停止服务后是否自动压缩 wslc 会话虚拟磁盘（.vhdx）以回收宿主机空间。
+        /// 压缩经 diskpart 执行，需要管理员权限；启动器未提权时会弹出 UAC 请求确认。
+        /// </summary>
+        [ConfigItem<bool>("AyakaleafCompactVhdxOnStop", true, ConfigSource.Local)] public partial bool CompactVhdxOnStop { get; set; }
+
         // ---------------- AI ----------------
 
         /// <summary>
