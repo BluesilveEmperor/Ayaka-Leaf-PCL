@@ -25,7 +25,7 @@ This project is **fully decoupled from Minecraft**: it no longer contains any MC
 - **PDF reverse sync** — Click anywhere on the PDF and the editor jumps to the corresponding source line with a flashing highlight (reverse SyncTeX lookup); automatically falls back to the official double-click flow when cross-file lookup fails
 - **Error localization** — Compile error logs come with Chinese explanations (the official click-error-to-jump-to-source-line interaction is preserved); Word / Markdown import failures likewise show the reason in Chinese
 - **First-run environment guide** — An environment self-check page lists the status of the three runtime prerequisites — WSL / wslc / .NET — with one-click repair instructions for anything missing
-- **Image variants** — The Overleaf main image ships in multiple variants deployed on demand: full variants per TeX Live year (~3.5GB for TeX Live 2026, curated macro package set), yearly variants pinned to TeX Live 2025 (~3.3GB) / TeX Live 2024 (~3.2GB) for documents depending on older package behavior, and the trimmed "High-school" variant (~1.7GB, covering the nine high-school subjects plus the Technology electives)
+- **Image variants** — The Overleaf main image is split mainly by TeX Live year: 2026 (default, ~3.5GB, curated macro package set), plus the 2025 (~3.3GB) / 2024 (~3.2GB) yearly versions for documents depending on older package behavior; a trimmed "High-school" image (~1.7GB, covering the nine high-school subjects plus the Technology electives) is also bundled
 - **Macro package panel** — Search / install / uninstall TeX Live macro packages right on the page (online top-ups via tlmgr); when the trimmed image is missing a package, installing it online closes the loop
 - **Service status page** — Container status, resource usage and recent logs all visible on one page, with one-click service restart
 - **Server account management** — Lists every server account on the page: search / disable / re-enable / reset password / grant or revoke admin; collab accounts carry a "Collab" badge showing the peer's display name
@@ -227,7 +227,7 @@ runtime\
    └─ *.sha256                           # SHA256 checksum files for each image tarball
 ```
 
-**Multi-variant main images**: the Overleaf main image comes in full variants (one per TeX Live year) plus a High-school trimmed variant. Deployment loads the tarball for the selected variant (the unselected variant's tarball is skipped automatically; delete the one you don't use if disk space is tight):
+**Multi-variant main images**: the Overleaf main image is split mainly by TeX Live year (2026 / 2025 / 2024), plus a High-school trimmed variant. Deployment loads the tarball for the selected variant (the unselected variant's tarball is skipped automatically; delete the one you don't use if disk space is tight):
 
 | Variant | Image tarball | Size | Best for |
 |---|---|---|---|
@@ -290,7 +290,7 @@ The executable is published on [GitHub Releases](https://github.com/BluesilveEmp
 | `AyakaLauncher_Release_ARM64.exe` | ARM64 main executable, framework-dependent single file; same runtime requirement |
 | `AyakaCollabLite_<version>_x64.zip` (+ `.sha256`) | Lightweight collab client (≤ 50MB); lets remote peers join without the full launcher — unzip and run |
 
-> 📌 **Runtime note**: `runtime.7z` contains the multi-variant main images (TeX Live 2026 full ~3.5GB / TeX Live 2025 ~3.3GB / TeX Live 2024 ~3.2GB / High-school ~1.7GB), all with Pandoc 3.x and Chinese support built in; the full variant works out of the box, while the High-school variant can top up missing macro packages online via the macro package panel.
+> 📌 **Runtime note**: `runtime.7z` contains the Overleaf main images split by TeX Live year (2026 ~3.5GB / 2025 ~3.3GB / 2024 ~3.2GB) plus the High-school trimmed image (~1.7GB), all with Pandoc 3.x and Chinese support built in; the yearly images work out of the box, while the High-school image can top up missing macro packages online via the macro package panel.
 
 ### Primary download sources (cloud drives)
 
