@@ -87,6 +87,8 @@ public static class AyakaleafService
     // 供依赖旧版宏包行为的文档使用；只新建、不覆盖 server-pro）。
     public const string OverleafImage2025 = "sharelatex/sharelatex:server-pro-2025";
     public const string OverleafImage2024 = "sharelatex/sharelatex:server-pro-2024";
+    public const string OverleafImage2023 = "sharelatex/sharelatex:server-pro-2023";
+    public const string OverleafImage2022 = "sharelatex/sharelatex:server-pro-2022";
     public const string GitBridgeImage = "ghcr.io/ayaka-notes/overleaf-pro/git-bridge:latest";
 
     /// <summary>Overleaf 镜像变体定义（US3）。</summary>
@@ -107,6 +109,8 @@ public static class AyakaleafService
         new OverleafImageVariant("hs", "高中版（精简）", OverleafImageHs, "sharelatex-server-pro-hs.tar.gz", "约 1.7GB"),
         new OverleafImageVariant("2025", "完整版（TeX Live 2025）", OverleafImage2025, "sharelatex-server-pro-tex2025.tar.gz", "约 3.3GB"),
         new OverleafImageVariant("2024", "完整版（TeX Live 2024）", OverleafImage2024, "sharelatex-server-pro-tex2024.tar.gz", "约 3.2GB"),
+        new OverleafImageVariant("2023", "完整版（TeX Live 2023）", OverleafImage2023, "sharelatex-server-pro-tex2023.tar.gz", "约 3.2GB"),
+        new OverleafImageVariant("2022", "完整版（TeX Live 2022）", OverleafImage2022, "sharelatex-server-pro-tex2022.tar.gz", "约 3.0GB"),
     };
 
     /// <summary>当前选中的镜像变体（配置值未识别时回落完整版）。</summary>
@@ -155,6 +159,9 @@ public static class AyakaleafService
 
     /// <summary>备份导出默认目录。</summary>
     public static string BackupDirectory => Path.Combine(AppContext.BaseDirectory, "backups");
+
+    /// <summary>CA 证书安装包导出默认目录（本机导出，每台机器证书不同）。</summary>
+    public static string CaCertExportDirectory => Path.Combine(AppContext.BaseDirectory, "exports", "ca-cert");
 
     public static string BaseUrl => $"http://localhost:{Config.Ayakaleaf.Port}";
 
@@ -1189,6 +1196,15 @@ public static class AyakaleafService
     /// <summary>容器内 nginx 的 TLS 监听端口（经 -p 映射为本机各 https 语言端口）。</summary>
     private const int TlsContainerPort = 8443;
 
+    /// <summary>证书安装包模板（内嵌文本资源，来源 tools/ca-cert，导出时写入 zip）。</summary>
+    private const string CaCertInstallerBatResourceName = "PCL.Core.Ayakaleaf.Assets.ca-cert.Install-AyakaCA.bat";
+
+    /// <summary>证书安装脚本（PowerShell 5.1，导出时补 UTF-8 BOM 写出）。</summary>
+    private const string CaCertInstallerPs1ResourceName = "PCL.Core.Ayakaleaf.Assets.ca-cert.Install-AyakaCA.ps1";
+
+    /// <summary>证书安装包说明（含证书指纹占位符 {{THUMBPRINT}}）。</summary>
+    private const string CaCertReadmeResourceName = "PCL.Core.Ayakaleaf.Assets.ca-cert.README.txt";
+
     /// <summary>
     /// https 探活客户端：走默认证书校验——仅当 TLS 链路可达且证书已受当前用户信任时
     /// 探活才通过（与浏览器行为一致；证书未受信时浏览器入口自动回落 http，
@@ -1290,6 +1306,65 @@ public static class AyakaleafService
         catch
         {
             TlsAvailable = false;
+        }
+    }
+
+    /// <summary>
+    /// 导出本机 TLS 证书（CA）的独立安装包：从容器取回当前证书（每机生成、与启动器自动
+    /// 信任的是同一张），配上内嵌的一键安装/卸载脚本与说明，打包为 zip 存到导出目录。
+    /// 返回导出文件的完整路径。服务容器不可用或证书尚未生成时抛出中文异常提示。
+    /// </summary>
+    public static async Task<string> ExportCaCertPackageAsync(CancellationToken ct = default)
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "ayaka-ca-export-" + Guid.NewGuid().ToString("N"));
+        var staging = Path.Combine(tempRoot, "AyakaCA");
+        try
+        {
+            Directory.CreateDirectory(staging);
+            // 直接复制到暂存目录内的最终文件名：zip 里只保留 AyakaCA/ 一层，不混入临时文件
+            var certPath = Path.Combine(staging, "ayaka-ca.crt");
+            var copy = await WslcInterop.CopyFromContainerAsync(
+                OverleafContainer, TlsCertContainerPath, certPath, 60000, ct).ConfigureAwait(false);
+            if (!copy.IsSuccess || !File.Exists(certPath))
+                throw new InvalidOperationException("未能从服务容器取回 TLS 证书，请先启动服务后再导出。"
+                    + (copy.ErrorText?.Trim() ?? ""));
+
+            using var cert = X509CertificateLoader.LoadCertificateFromFile(certPath);
+
+            var bat = ReadEmbeddedTextResource(CaCertInstallerBatResourceName);
+            var ps1 = ReadEmbeddedTextResource(CaCertInstallerPs1ResourceName);
+            var readme = ReadEmbeddedTextResource(CaCertReadmeResourceName);
+            if (string.IsNullOrWhiteSpace(bat) || string.IsNullOrWhiteSpace(ps1) || string.IsNullOrWhiteSpace(readme))
+                throw new InvalidOperationException("内置的证书安装脚本资源缺失，无法导出安装包。");
+
+            // 说明里填入当前证书指纹，方便用户与证书管理器/安装脚本输出核对
+            readme = readme.Replace("{{THUMBPRINT}}", cert.Thumbprint);
+            // ps1 / 说明写 UTF-8 BOM：Windows PowerShell 5.1 无 BOM 会把中文按 ANSI 解析报错
+            await File.WriteAllTextAsync(Path.Combine(staging, "Install-AyakaCA.bat"), bat,
+                new UTF8Encoding(false), ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(staging, "Install-AyakaCA.ps1"), ps1,
+                new UTF8Encoding(true), ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(staging, "README.txt"), readme,
+                new UTF8Encoding(true), ct).ConfigureAwait(false);
+
+            var dir = CaCertExportDirectory;
+            Directory.CreateDirectory(dir);
+            var zipPath = Path.Combine(dir, $"AyakaCA_{cert.Thumbprint[..8]}.zip");
+            if (File.Exists(zipPath)) File.Delete(zipPath);
+            await Task.Run(() => ZipFile.CreateFromDirectory(
+                tempRoot, zipPath, CompressionLevel.Optimal, includeBaseDirectory: false), ct).ConfigureAwait(false);
+            return zipPath;
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true);
+            }
+            catch
+            {
+                // 临时目录清理失败不影响导出结果
+            }
         }
     }
 

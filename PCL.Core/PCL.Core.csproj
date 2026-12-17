@@ -95,6 +95,10 @@
         <EmbeddedResource Include="Ayakaleaf\Assets\interface-language-browser.js" />
         <!-- Ayakaleaf 浏览器下载防护脚本（拒绝 IDM 等下载扩展接管下载） -->
         <EmbeddedResource Include="Ayakaleaf\Assets\download-shield-browser.js" />
+        <!-- Ayakaleaf CA 证书安装包模板（tools\ca-cert 单一来源；启动器本机导出时写入 zip） -->
+        <EmbeddedResource Include="..\tools\ca-cert\Install-AyakaCA.bat" LogicalName="PCL.Core.Ayakaleaf.Assets.ca-cert.Install-AyakaCA.bat" />
+        <EmbeddedResource Include="..\tools\ca-cert\Install-AyakaCA.ps1" LogicalName="PCL.Core.Ayakaleaf.Assets.ca-cert.Install-AyakaCA.ps1" />
+        <EmbeddedResource Include="..\tools\ca-cert\README.txt" LogicalName="PCL.Core.Ayakaleaf.Assets.ca-cert.README.txt" />
     </ItemGroup>
     <!-- 项目自定义源生成器 -->
     <ItemGroup>

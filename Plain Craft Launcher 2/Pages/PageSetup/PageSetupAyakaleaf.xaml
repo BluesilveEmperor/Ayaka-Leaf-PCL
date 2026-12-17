@@ -477,6 +477,19 @@
                 </StackPanel>
             </local:MyCard>
 
+            <!-- 本地 https 证书（CA） -->
+            <local:MyCard Margin="0,0,0,15" Title="{DynamicResource Setup.Ayakaleaf.CaCert.Title}">
+                <StackPanel Margin="25,40,25,15">
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.CaCert.Description}" Opacity="0.6"
+                               TextWrapping="Wrap" Margin="0,0,0,10" />
+                    <local:MyButton x:Name="BtnExportCaCert" MinWidth="150" HorizontalAlignment="Left"
+                                    Text="{DynamicResource Setup.Ayakaleaf.CaCert.Export}"
+                                    Click="BtnExportCaCert_OnClick" />
+                    <TextBlock x:Name="LabCaCertExport" Margin="0,8,0,0" FontSize="12" Opacity="0.7"
+                               TextWrapping="Wrap" Visibility="Collapsed" />
+                </StackPanel>
+            </local:MyCard>
+
             <!-- 高级 -->
             <local:MyCard Margin="0,0,0,15" Title="{DynamicResource Setup.Ayakaleaf.Advanced.Title}" CanSwap="True" IsSwapped="True">
                 <StackPanel Margin="25,40,25,15">

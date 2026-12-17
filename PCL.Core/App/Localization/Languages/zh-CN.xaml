@@ -2600,6 +2600,13 @@
     <sys:String x:Key="Setup.Ayakaleaf.Branding.HeaderImageLight">顶部图片 URL（浅色）</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Branding.NavTitle">侧栏标题</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Branding.Title">品牌化</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.CaCert.Title">本地 https 证书（CA）</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.CaCert.Description">服务启动时会为本机自动生成 https 证书并加入当前用户受信任根。导出证书安装包可把同一张证书配上一键安装 / 卸载脚本打包为 zip，供本机其他浏览器、工具或账户安装（需先启动服务）。</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.CaCert.Export">导出证书安装包</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.CaCert.Exporting">正在导出证书安装包…</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.CaCert.Exported">最近导出：</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.CaCert.ExportedHint">证书安装包已导出：</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.CaCert.ExportFailed">导出证书安装包失败：</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Disk.Compact">停止服务后自动压缩虚拟磁盘</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Disk.Compact.Description">容器数据存放在 WSL 虚拟磁盘（.vhdx）中，磁盘只增长、不会自动缩小。开启后每次停止服务时自动压缩以回收宿主机空间（约需 1–10 分钟；压缩需要管理员权限，未提权时会弹出 UAC 确认；失败只记日志，不影响服务）。</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Disk.Title">磁盘维护</sys:String>
