@@ -25,9 +25,10 @@ AyakaLauncher 是 [Ayakaleaf](https://github.com/ayaka-notes/ayakaleaf-pro)（Ov
 - **PDF 反向同步** —— 在 PDF 上點擊任意位置，編輯器自動跳到對應原始碼行並閃爍高亮（反向 SyncTeX 定位）；跨檔案定位失敗時自動回退官方雙擊流程
 - **錯誤中文化** —— 編譯錯誤日誌附中文解釋（點錯誤跳原始碼行的官方互動保留）；Word / Markdown 匯入失敗同樣給出中文原因
 - **首次啟動環境引導** —— 環境自檢頁列出 WSL / wslc / .NET 三項執行環境狀態，缺失項提供一鍵修復指引
-- **映像檔變體** —— Overleaf 主映像檔按 TeX Live 年度版本區分：2026（預設，約 3.5GB，精選巨集套件集）、2025 約 3.3GB / 2024 約 3.2GB（供依賴舊版巨集套件行為的文件使用），另附「高中版」精簡映像檔（約 1.7GB，涵蓋高中九科與技術選考排版）
+- **映像檔變體** —— Overleaf 主映像檔按 TeX Live 年度版本區分：2026（預設，約 3.5GB，精選巨集套件集）、2025 約 3.3GB / 2024 約 3.2GB / 2023 約 3.2GB / 2022 約 3.0GB（供依賴舊版巨集套件行為的文件使用），另附「高中版」精簡映像檔（約 1.7GB，涵蓋高中九科與技術選考排版）
 - **巨集套件面板** —— 頁面內搜尋 / 安裝 / 解除安裝 TeX Live 巨集套件（tlmgr 線上補裝）；精簡映像檔缺巨集套件時線上補裝即可，形成閉環
 - **服務狀態頁** —— 容器執行狀態、資源占用、最近日誌一頁可見，支援一鍵重新啟動服務
+- **本地 https 憑證（CA）匯出** —— 本地服務啟用 https 存取並自動產生本機專屬憑證加入目前使用者受信任根；服務台「匯出憑證安裝包」一鍵把同一張憑證配上安裝 / 解除安裝腳本打包，供本機其他瀏覽器、工具或帳戶安裝
 - **伺服器端帳號管理** —— 頁面內列出伺服器端全部帳號：搜尋 / 停用 / 恢復 / 重設密碼 / 授予或撤銷管理員；協作帳號帶「協作」標記並顯示隊友顯示名稱
 - **中文範本庫** —— 內建中學試卷、大學畢業論文、競賽報告、國內期刊四類中文範本，一鍵建立專案即可用 XeLaTeX 直接編譯（隨映像檔內建中文字型）
 - **本地資料夾同步** —— 專案與本地資料夾雙向自動同步：本地編輯器儲存自動推送、工作台修改自動拉回；同一檔案雙端都改過時雙方版本均保留（衝突副本 + 明確提示），絕不靜默覆蓋
@@ -220,6 +221,8 @@ runtime\
    ├─ sharelatex-server-pro-hs.tar.gz    # Overleaf「高中版」精簡映像檔（約 1.7GB，高中九科 + 技術選考巨集套件保留集）
    ├─ sharelatex-server-pro-tex2025.tar.gz # Overleaf 完整版年度變體（TeX Live 2025，約 3.3GB）
    ├─ sharelatex-server-pro-tex2024.tar.gz # Overleaf 完整版年度變體（TeX Live 2024，約 3.2GB）
+   ├─ sharelatex-server-pro-tex2023.tar.gz # Overleaf 完整版年度變體（TeX Live 2023，約 3.2GB）
+   ├─ sharelatex-server-pro-tex2022.tar.gz # Overleaf 完整版年度變體（TeX Live 2022，約 3.0GB）
    ├─ git-bridge.tar.gz                  # Git-Bridge / MCP 服務映像檔（約 387MB，必選，Git 操作與三方同步依賴）
    ├─ mongo-8.0.tar.gz                   # MongoDB 8.0（約 300MB）
    ├─ redis-7.tar.gz                     # Redis 7（約 42MB）
@@ -227,13 +230,15 @@ runtime\
    └─ *.sha256                           # 各映像檔包的 SHA256 校驗檔案
 ```
 
-**多變體主映像檔**：Overleaf 主映像檔按 TeX Live 年度版本區分（2026 / 2025 / 2024），另附「高中版」精簡映像檔，部署時按所選變體載入對應映像檔包（未選中的變體包自動略過；磁碟緊張時可刪除不用的變體包）：
+**多變體主映像檔**：Overleaf 主映像檔按 TeX Live 年度版本區分（2026 / 2025 / 2024 / 2023 / 2022），另附「高中版」精簡映像檔，部署時按所選變體載入對應映像檔包（未選中的變體包自動略過；磁碟緊張時可刪除不用的變體包）：
 
 | 變體 | 映像檔包 | 體積 | 適用 |
 |---|---|---|---|
 | 完整版（TeX Live 2026，預設） | `sharelatex-server-pro-tex2026.tar.gz` | 約 3.5GB | 精選完整巨集套件集開箱即用，涵蓋中文支援與常見期刊 / 模板巨集套件 |
 | 完整版（TeX Live 2025） | `sharelatex-server-pro-tex2025.tar.gz` | 約 3.3GB | 與完整版等價，TeX Live 固定為 2025；文件依賴舊版巨集套件行為時選用 |
-| 完整版（TeX Live 2024） | `sharelatex-server-pro-tex2024.tar.gz` | 約 3.2GB | 與完整版等價，TeX Live 固定為 2024；同上 |
+| 完整版（TeX Live 2024） | `sharelatex-server-pro-tex2024.tar.gz` | 約 3.2GB | 與完整版等價，TeX Live 固定為 2024；文件依賴舊版巨集套件行為時選用 |
+| 完整版（TeX Live 2023） | `sharelatex-server-pro-tex2023.tar.gz` | 約 3.2GB | 與完整版等價，TeX Live 固定為 2023；同上 |
+| 完整版（TeX Live 2022） | `sharelatex-server-pro-tex2022.tar.gz` | 約 3.0GB | 與完整版等價，TeX Live 固定為 2022；同上 |
 | 高中版（精簡） | `sharelatex-server-pro-hs.tar.gz` | 約 1.7GB | 面向高中九科（語數英 / 物化生 / 政史地）與技術選考（資訊技術 / 通用技術）排版裁剪；缺巨集套件時經「巨集套件面板」線上補裝 |
 
 全部包合計約 12.4GB，**不入 git 倉庫**（`.gitignore` 已排除），正式分發走下文「主下載源（網盤）」中的 `runtime.7z`（Release 不再附帶執行環境包）。需要自行重建映像檔時，倉庫提供四種 TeX Live 層 Dockerfile：`tools/runtime/texlive-packages/Dockerfile`（精選集合，完整版預設）、`tools/runtime/texlive-full/Dockerfile`（scheme-full 全量）、`tools/runtime/texlive-hs/Dockerfile`（高中版精簡）、`tools/runtime/texlive-year/Dockerfile`（TeX Live 年度變體，`--build-arg TEXLIVE_YEAR` 指定年份），經 `tools/runtime/build-images.ps1` / `build-images.py` 一鍵建置（串聯 Pandoc 層 → TeX Live 層 → `wslc save` → SHA256 清單）。取得方式任選其一：
@@ -242,7 +247,7 @@ runtime\
 |---|---|---|
 | 網盤主下載源 `runtime.7z` | 全部 | 從下文「主下載源（網盤）」任選一個分享連結下載，解壓到 exe 同級即為 `runtime\images\` |
 | `wslc` 自助匯出 | mongo / redis | 標準映像檔：`wslc pull mongo:8.0` 後 `wslc save -o runtime\images\mongo-8.0.tar.gz mongo:8.0`（redis 同理） |
-| 本倉庫建置腳本 | sharelatex 多變體 / git-bridge 定製映像檔 | `pwsh tools\runtime\build-images.ps1`（預設精選集合；`-Variant hs` 精簡高中；`-Variant 2025` / `-Variant 2024` 年度變體；`-Variant full` scheme-full） |
+| 本倉庫建置腳本 | sharelatex 多變體 / git-bridge 定製映像檔 | `pwsh tools\runtime\build-images.ps1`（預設精選集合；`-Variant hs` 精簡高中；`-Variant 2025` / `-Variant 2024` / `-Variant 2023` / `-Variant 2022` 年度變體；`-Variant full` scheme-full） |
 
 **放置位置**：解壓後的 `runtime.7z` 或整合包內，均放在 exe 同級；原始碼開發放在**倉庫根目錄** `runtime\images\`（建置後自動掛到輸出目錄，見下節）。
 
@@ -268,7 +273,7 @@ cd Ayaka-Leaf-PCL
 #    runtime\images\git-bridge.tar.gz
 #    runtime\images\mongo-8.0.tar.gz
 #    runtime\images\redis-7.tar.gz
-#    （可選變體包：sharelatex-server-pro-hs.tar.gz / sharelatex-server-pro-tex2025.tar.gz / sharelatex-server-pro-tex2024.tar.gz）
+#    （可選變體包：sharelatex-server-pro-hs.tar.gz / sharelatex-server-pro-tex2025.tar.gz / sharelatex-server-pro-tex2024.tar.gz / sharelatex-server-pro-tex2023.tar.gz / sharelatex-server-pro-tex2022.tar.gz）
 
 # 3. 建置並執行
 dotnet run --project "Plain Craft Launcher 2"
@@ -319,7 +324,7 @@ GitHub Releases 仍為主程式的**主要下載管道**；下載不便時，可
 ### 部署步驟
 
 1. 將 `AyakaLauncher_Release_<平台>.exe` 與執行環境包 `runtime.7z` 放在同一目錄
-2. 在該目錄解壓執行環境包，得到 `runtime\images\`（含 `sharelatex-server-pro-tex2026` / `-hs` / `-tex2025` / `-tex2024` 多變體主映像檔及 `git-bridge`、`mongo-8.0`、`redis-7` 映像檔包）
+2. 在該目錄解壓執行環境包，得到 `runtime\images\`（含 `sharelatex-server-pro-tex2026` / `-hs` / `-tex2025` / `-tex2024` / `-tex2023` / `-tex2022` 多變體主映像檔及 `git-bridge`、`mongo-8.0`、`redis-7` 映像檔包）
 3. 執行 exe，按「快速開始」完成首次部署
 
 ### 執行環境包的分發方式

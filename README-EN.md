@@ -25,9 +25,10 @@ This project is **fully decoupled from Minecraft**: it no longer contains any MC
 - **PDF reverse sync** — Click anywhere on the PDF and the editor jumps to the corresponding source line with a flashing highlight (reverse SyncTeX lookup); automatically falls back to the official double-click flow when cross-file lookup fails
 - **Error localization** — Compile error logs come with Chinese explanations (the official click-error-to-jump-to-source-line interaction is preserved); Word / Markdown import failures likewise show the reason in Chinese
 - **First-run environment guide** — An environment self-check page lists the status of the three runtime prerequisites — WSL / wslc / .NET — with one-click repair instructions for anything missing
-- **Image variants** — The Overleaf main image is split mainly by TeX Live year: 2026 (default, ~3.5GB, curated macro package set), plus the 2025 (~3.3GB) / 2024 (~3.2GB) yearly versions for documents depending on older package behavior; a trimmed "High-school" image (~1.7GB, covering the nine high-school subjects plus the Technology electives) is also bundled
+- **Image variants** — The Overleaf main image is split mainly by TeX Live year: 2026 (default, ~3.5GB, curated macro package set), plus the 2025 (~3.3GB) / 2024 (~3.2GB) / 2023 (~3.2GB) / 2022 (~3.0GB) yearly versions for documents depending on older package behavior; a trimmed "High-school" image (~1.7GB, covering the nine high-school subjects plus the Technology electives) is also bundled
 - **Macro package panel** — Search / install / uninstall TeX Live macro packages right on the page (online top-ups via tlmgr); when the trimmed image is missing a package, installing it online closes the loop
 - **Service status page** — Container status, resource usage and recent logs all visible on one page, with one-click service restart
+- **Local https certificate (CA) export** — The local service uses https with a per-machine certificate generated automatically and added to the current user's trusted roots; "Export certificate package" on the service console bundles the same certificate with install / uninstall scripts for other browsers, tools or accounts on this machine
 - **Server account management** — Lists every server account on the page: search / disable / re-enable / reset password / grant or revoke admin; collab accounts carry a "Collab" badge showing the peer's display name
 - **Chinese template library** — Four categories of built-in Chinese templates — secondary-school exam papers, undergraduate theses, competition reports and domestic journals; create a project with one click and compile it directly with XeLaTeX (Chinese fonts are bundled with the image)
 - **Local folder sync** — Two-way automatic sync between projects and local folders: saves from a local editor are pushed up automatically, workbench changes are pulled back automatically; when both sides change the same file, both versions are kept (conflict copies plus an explicit prompt) — never a silent overwrite
@@ -220,6 +221,8 @@ runtime\
    ├─ sharelatex-server-pro-hs.tar.gz    # Trimmed "High-school" Overleaf image (~1.7GB, retained macro package set for the nine high-school subjects + Technology electives)
    ├─ sharelatex-server-pro-tex2025.tar.gz # Full Overleaf image, TeX Live 2025 yearly variant (~3.3GB)
    ├─ sharelatex-server-pro-tex2024.tar.gz # Full Overleaf image, TeX Live 2024 yearly variant (~3.2GB)
+   ├─ sharelatex-server-pro-tex2023.tar.gz # Full Overleaf image, TeX Live 2023 yearly variant (~3.2GB)
+   ├─ sharelatex-server-pro-tex2022.tar.gz # Full Overleaf image, TeX Live 2022 yearly variant (~3.0GB)
    ├─ git-bridge.tar.gz                  # Git-Bridge / MCP service image (~387MB, required — Git operations and third-party sync depend on it)
    ├─ mongo-8.0.tar.gz                   # MongoDB 8.0 (~300MB)
    ├─ redis-7.tar.gz                     # Redis 7 (~42MB)
@@ -227,13 +230,15 @@ runtime\
    └─ *.sha256                           # SHA256 checksum files for each image tarball
 ```
 
-**Multi-variant main images**: the Overleaf main image is split mainly by TeX Live year (2026 / 2025 / 2024), plus a High-school trimmed variant. Deployment loads the tarball for the selected variant (the unselected variant's tarball is skipped automatically; delete the one you don't use if disk space is tight):
+**Multi-variant main images**: the Overleaf main image is split mainly by TeX Live year (2026 / 2025 / 2024 / 2023 / 2022), plus a High-school trimmed variant. Deployment loads the tarball for the selected variant (the unselected variant's tarball is skipped automatically; delete the one you don't use if disk space is tight):
 
 | Variant | Image tarball | Size | Best for |
 |---|---|---|---|
 | Full (TeX Live 2026, default) | `sharelatex-server-pro-tex2026.tar.gz` | ~3.5GB | Curated full macro package set out of the box, covering Chinese support and common journal / template packages |
 | Full (TeX Live 2025) | `sharelatex-server-pro-tex2025.tar.gz` | ~3.3GB | Equivalent to the full variant with TeX Live pinned to 2025; for documents depending on older package behavior |
-| Full (TeX Live 2024) | `sharelatex-server-pro-tex2024.tar.gz` | ~3.2GB | Equivalent to the full variant with TeX Live pinned to 2024; same as above |
+| Full (TeX Live 2024) | `sharelatex-server-pro-tex2024.tar.gz` | ~3.2GB | Equivalent to the full variant with TeX Live pinned to 2024; for documents depending on older package behavior |
+| Full (TeX Live 2023) | `sharelatex-server-pro-tex2023.tar.gz` | ~3.2GB | Equivalent to the full variant with TeX Live pinned to 2023; same as above |
+| Full (TeX Live 2022) | `sharelatex-server-pro-tex2022.tar.gz` | ~3.0GB | Equivalent to the full variant with TeX Live pinned to 2022; same as above |
 | High-school (trimmed) | `sharelatex-server-pro-hs.tar.gz` | ~1.7GB | Trimmed for the nine high-school subjects (Chinese / Math / English / Physics / Chemistry / Biology / Politics / History / Geography) and the Technology electives (IT / General Technology); missing packages can likewise be topped up online via the macro package panel |
 
 All tarballs together weigh about 12.4GB and are **not in the git repository** (already excluded by `.gitignore`); official distribution goes through the `runtime.7z` in the "Primary download sources (cloud drives)" section below (Releases no longer attach the runtime). To rebuild the images yourself, the repository ships four TeX Live layer Dockerfiles: `tools/runtime/texlive-packages/Dockerfile` (curated set, the default for the full variant), `tools/runtime/texlive-full/Dockerfile` (scheme-full, everything), `tools/runtime/texlive-hs/Dockerfile` (High-school trimmed) and `tools/runtime/texlive-year/Dockerfile` (TeX Live yearly variants, year via `--build-arg TEXLIVE_YEAR`), built in one go via `tools/runtime/build-images.ps1` / `build-images.py` (chaining the Pandoc layer → TeX Live layer → `wslc save` → SHA256 manifest). Pick any of these ways to get them:
@@ -242,7 +247,7 @@ All tarballs together weigh about 12.4GB and are **not in the git repository** (
 |---|---|---|
 | Cloud-drive primary source `runtime.7z` | All | Download from any share link in the "Primary download sources (cloud drives)" section below and extract next to the exe to get `runtime\images\` |
 | Self-service export via `wslc` | mongo / redis | Standard images: `wslc pull mongo:8.0`, then `wslc save -o runtime\images\mongo-8.0.tar.gz mongo:8.0` (same for redis) |
-| This repository's build scripts | Customized sharelatex multi-variant / git-bridge images | `pwsh tools\runtime\build-images.ps1` (curated set by default; `-Variant hs` for the trimmed High-school variant; `-Variant 2025` / `-Variant 2024` for yearly variants; `-Variant full` for scheme-full) |
+| This repository's build scripts | Customized sharelatex multi-variant / git-bridge images | `pwsh tools\runtime\build-images.ps1` (curated set by default; `-Variant hs` for the trimmed High-school variant; `-Variant 2025` / `-Variant 2024` / `-Variant 2023` / `-Variant 2022` for yearly variants; `-Variant full` for scheme-full) |
 
 **Where to put them**: whether from the extracted `runtime.7z` or an all-in-one bundle, everything goes next to the exe; for source development put them in the **repository root** `runtime\images\` (junction-mounted into the output directory after building — see the next section).
 
@@ -268,7 +273,7 @@ cd Ayaka-Leaf-PCL
 #    runtime\images\git-bridge.tar.gz
 #    runtime\images\mongo-8.0.tar.gz
 #    runtime\images\redis-7.tar.gz
-#    (optional variant tarballs: sharelatex-server-pro-hs.tar.gz / sharelatex-server-pro-tex2025.tar.gz / sharelatex-server-pro-tex2024.tar.gz)
+#    (optional variant tarballs: sharelatex-server-pro-hs.tar.gz / sharelatex-server-pro-tex2025.tar.gz / sharelatex-server-pro-tex2024.tar.gz / sharelatex-server-pro-tex2023.tar.gz / sharelatex-server-pro-tex2022.tar.gz)
 
 # 3. Build and run
 dotnet run --project "Plain Craft Launcher 2"
@@ -319,7 +324,7 @@ GitHub Releases remains the **primary channel** for the executable. If it is inc
 ### Deployment
 
 1. Put `AyakaLauncher_Release_<platform>.exe` and the runtime archive `runtime.7z` in the same folder
-2. Extract the archive there to get `runtime\images\` (containing the multi-variant `sharelatex-server-pro-tex2026` / `-hs` / `-tex2025` / `-tex2024` main image tarballs plus `git-bridge`, `mongo-8.0` and `redis-7`)
+2. Extract the archive there to get `runtime\images\` (containing the multi-variant `sharelatex-server-pro-tex2026` / `-hs` / `-tex2025` / `-tex2024` / `-tex2023` / `-tex2022` main image tarballs plus `git-bridge`, `mongo-8.0` and `redis-7`)
 3. Run the exe and follow "Quick Start" to complete the first deployment
 
 ### How the runtime is distributed
