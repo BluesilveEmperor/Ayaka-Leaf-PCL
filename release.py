@@ -15,7 +15,7 @@ Release 不再附带运行时包；对外分发统一使用网盘提供的 runti
   release/AyakaLauncher_<版本>_<配置>_<平台>.zip —— exe + runtime 的整合包
 
 --images 镜像变体白名单（runtime.zip 与整合包均生效）：
-  逗号分隔的 Overleaf 变体：2026 / hs / 2025 / 2024，或 all（默认，全部打包）。
+  逗号分隔的 Overleaf 变体：2026 / hs / 2025 / 2024 / 2023 / 2022，或 all（默认，全部打包）。
   其中 2026 即启动器里的「完整版」（sharelatex-server-pro-tex2026.tar.gz，
   TeX Live 2026 主镜像，镜像 tag 仍为 sharelatex/sharelatex:server-pro）。
   变体 tar.gz 与其 .sha256 伴生成对打包或成对跳过；mongo/redis/git-bridge 等
@@ -25,7 +25,8 @@ Release 不再附带运行时包；对外分发统一使用网盘提供的 runti
   runtime/images/images-manifest.json 在时，逐一校验清单声明的镜像包
   （多变体主镜像：完整版 sharelatex-server-pro-tex2026 /
     高中版 sharelatex-server-pro-hs / 年度变体 sharelatex-server-pro-tex2025 /
-    sharelatex-server-pro-tex2024）
+    sharelatex-server-pro-tex2024 / sharelatex-server-pro-tex2023 /
+    sharelatex-server-pro-tex2022）
   与 .sha256 伴生文件一致，防止产出残缺或被篡改的运行时包。
   清单声明但本地缺失的镜像包仅告警（可能已归档或经网盘分发）；
   --images 选中的变体缺失时仍直接报错。
@@ -49,7 +50,7 @@ ARM64/AArch64 → arm64），显式指定 --platform x64/arm64 可覆盖；
 runtime.zip 与 CPU 架构无关，任意目标平台均会产出（通用运行时包）。
 
 用法：python release.py [--configuration Release] [--platform auto] [--with-bundle]
-                        [--images 2026,hs,2025,2024|all]
+                        [--images 2026,hs,2025,2024,2023,2022|all]
                         [--with-collab-lite] [--with-rust-collab-lite]
       python release.py --bump [--version X.Y.Z] [--code N]     # 版本号同步升级
       python release.py --upload [--platform x64[,arm64]] [--tag vX.Y.Z]
@@ -88,13 +89,15 @@ REQUIRED_IMAGES = ["sharelatex-server-pro-tex2026.tar.gz", "git-bridge.tar.gz", 
 # Overleaf 镜像变体注册表（--images 白名单的合法取值）。
 # 与 PCL.Core/Ayakaleaf/AyakaleafService.cs 的 OverleafVariants 保持同步；
 # 注意 id 映射：release 侧 "2026" 对应启动器注册表里的 "full"（同一 tarball，
-# release 侧按年份命名）；hs/2025/2024 与启动器 id 一致。
+# release 侧按年份命名）；hs/2025/2024/2023/2022 与启动器 id 一致。
 # 变体 tar.gz 与其 .sha256 伴生在打包过滤时成对取舍。
 OVERLEAF_VARIANT_TARBALLS = {
     "2026": "sharelatex-server-pro-tex2026.tar.gz",
     "hs": "sharelatex-server-pro-hs.tar.gz",
     "2025": "sharelatex-server-pro-tex2025.tar.gz",
     "2024": "sharelatex-server-pro-tex2024.tar.gz",
+    "2023": "sharelatex-server-pro-tex2023.tar.gz",
+    "2022": "sharelatex-server-pro-tex2022.tar.gz",
 }
 # tar.gz 等已压缩数据用最低压缩级（对已 gzip 内容再压缩几乎无收益，可大幅提速），
 # 其余文件用常规压缩级；与 PS 版 Fastest/Optimal 分级一致
@@ -327,7 +330,8 @@ def sha256_of(path: Path) -> str:
 
 def validate_images_manifest() -> None:
     """0.3 镜像变体清单校验（多变体主镜像产物：完整版 server-pro /
-    高中版 server-pro-hs / 年度变体 server-pro-2025、server-pro-2024）。
+    高中版 server-pro-hs / 年度变体 server-pro-2025、server-pro-2024、
+    server-pro-2023、server-pro-2022）。
 
     清单存在 → 逐条核对：tar.gz 存在时校验 .sha256 伴生一致（防残缺/防篡改，
     不一致即失败）；tar.gz 缺失时仅告警跳过（镜像可能已归档或经网盘分发，
@@ -628,7 +632,7 @@ def main() -> None:
     parser.add_argument("--platform", default="auto", help="目标平台（默认 auto：自动探测本机架构 x86_64→x64 / ARM64→arm64；--upload 模式支持逗号分隔多平台）")
     parser.add_argument("--with-bundle", action="store_true", help="额外打包 exe + runtime 整合包")
     parser.add_argument("--images", default=None,
-                        help="Overleaf 镜像变体白名单（逗号分隔：2026/hs/2025/2024，"
+                        help="Overleaf 镜像变体白名单（逗号分隔：2026/hs/2025/2024/2023/2022，"
                              "或 all=全部，默认 all；2026 即启动器的完整版 server-pro）。"
                              "控制 runtime.zip 与整合包打包哪些 sharelatex-*.tar.gz"
                              "（.sha256 伴生成对取舍）；mongo/redis/git-bridge "

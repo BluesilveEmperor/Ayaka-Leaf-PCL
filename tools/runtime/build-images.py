@@ -6,10 +6,10 @@
     已发布 sharelatex/sharelatex:server-pro（Dockerfile-base 产物）
       └─ ① pandoc 层   tools/runtime/pandoc/Dockerfile
                         → sharelatex/sharelatex:server-pro-pandoc
-      └─ ② texlive 层  --variant 选择（packages / full / hs / 2025 / 2024）
-                        → sharelatex/sharelatex:server-pro[-hs|-2025|-2024]
+      └─ ② texlive 层  --variant 选择（packages / full / hs / 2025 / 2024 / 2023 / 2022）
+                        → sharelatex/sharelatex:server-pro[-hs|-2025|-2024|-2023|-2022]
       └─ ③ wslc save + gzip -6
-                         → runtime/images/sharelatex-server-pro-tex2026[-hs|-tex2025|-tex2024].tar.gz
+                         → runtime/images/sharelatex-server-pro-tex2026[-hs|-tex2025|-tex2024|-tex2023|-tex2022].tar.gz
       └─ ④ SHA256 + images-manifest.json 清单
 
 用法示例（在仓库根目录执行）：
@@ -20,6 +20,8 @@
     python tools/runtime/build-images.py --variant hs           # 高中学科专用变体（见 texlive-hs）
     python tools/runtime/build-images.py --variant 2025 --skip-fetch   # TL2025 年度变体（只新建，不覆盖 server-pro）
     python tools/runtime/build-images.py --variant 2024 --skip-fetch   # TL2024 年度变体（同上）
+    python tools/runtime/build-images.py --variant 2023 --skip-fetch   # TL2023 年度变体（同上）
+    python tools/runtime/build-images.py --variant 2022 --skip-fetch   # TL2022 年度变体（同上）
     python tools/runtime/build-images.py --no-save              # 只构建不导出（验证用）
     python tools/runtime/build-images.py --mirror https://mirrors.tuna.tsinghua.edu.cn/CTAN/systems/texlive/tlnet
 
@@ -78,7 +80,7 @@ VARIANTS: dict[str, dict] = {
         "filename": "sharelatex-server-pro-hs",
         "gzip_level": 9,
     },
-    # 主镜像 TeX Live 年度变体（2025 / 2024）：与主镜像等价的
+    # 主镜像 TeX Live 年度变体（2025 / 2024 / 2023 / 2022）：与主镜像等价的
     # scheme-full「完整版」，但 TeX Live 固定为历史年份（TUG historic
     # 的 tlnet-final 冻结仓库，TUNA 镜像 tex-historic-archive）。
     # 只新建、不覆盖：tag 与导出文件名独立，不触碰现有 server-pro
@@ -96,6 +98,20 @@ VARIANTS: dict[str, dict] = {
         "tag": "sharelatex/sharelatex:server-pro-2024",
         "filename": "sharelatex-server-pro-tex2024",
         "build_args": {"TEXLIVE_YEAR": "2024"},
+    },
+    "2023": {
+        "dockerfile": "tools/runtime/texlive-year/Dockerfile",
+        "context": "tools/runtime/texlive-year",
+        "tag": "sharelatex/sharelatex:server-pro-2023",
+        "filename": "sharelatex-server-pro-tex2023",
+        "build_args": {"TEXLIVE_YEAR": "2023"},
+    },
+    "2022": {
+        "dockerfile": "tools/runtime/texlive-year/Dockerfile",
+        "context": "tools/runtime/texlive-year",
+        "tag": "sharelatex/sharelatex:server-pro-2022",
+        "filename": "sharelatex-server-pro-tex2022",
+        "build_args": {"TEXLIVE_YEAR": "2022"},
     },
 }
 
