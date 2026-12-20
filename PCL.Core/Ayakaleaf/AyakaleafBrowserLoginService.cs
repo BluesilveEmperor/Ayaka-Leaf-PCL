@@ -63,6 +63,17 @@ public static class AyakaleafBrowserLoginService
         // 1) 会话：命中共享缓存直接复用；失效或无缓存时内部自动重登
         var sid = await OverleafProjectContentService.LoginSessionAsync(ct).ConfigureAwait(false);
 
+        // 更新启动器时容器可能一直在运行。补齐浏览器画廊后再签发短时登录令牌。
+        try
+        {
+            await BrowserGalleryService.EnsureAsync(
+                message => LogWrapper.Warn("[Ayakaleaf] " + message), starting: false).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            LogWrapper.Warn(ex, "[Ayakaleaf] 更新浏览器画廊失败，继续打开站点");
+        }
+
         // 2) 跳板监听（幂等；端口被占时自动向后探测）
         EnsureStarted();
 

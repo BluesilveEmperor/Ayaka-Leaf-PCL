@@ -946,7 +946,11 @@ public static class AyakaleafService
         // https（TLS）访问就绪（证书 + 监听配置 + 证书信任）：对抗 IDM 等工具
         // WFP 内核驱动的网络层明文嗅探。失败仅告警，浏览器入口回落 http。
         await EnsureTlsAsync(progress);
+        await BrowserGalleryService.EnsureAsync(progress, starting: true);
+    }
 
+    internal static async Task WriteBrowserFiltersAsync(Action<string> progress, bool galleryReady)
+    {
         // 语言链接主机保持补丁 + 界面语言注入 + 品牌替换：写入 conf.d（nginx.conf 已 include），
         // 内容经 base64 传递以避开多层引号转义问题。
         var languagePorts = string.Join("\",\"", GetEnabledLanguages().Select((_, i) => Config.Ayakaleaf.Port + i));
@@ -989,7 +993,8 @@ public static class AyakaleafService
             "sub_filter '</head>' '<script nonce=\"$ayaka_csp_nonce\">" + js + "</script>" +
             "<script nonce=\"$ayaka_csp_nonce\">window.AYAKA_LANGUAGES=" + BuildBrowserLanguagesJson() + ";</script>" +
             "<script nonce=\"$ayaka_csp_nonce\" src=\"" + BrowserInterfaceLanguageUri + "?v=" + scriptVersion + "\" defer></script>" +
-            "<script nonce=\"$ayaka_csp_nonce\" src=\"" + BrowserDownloadShieldUri + "?v=" + scriptVersion + "\" defer></script></head>';\n" +
+            "<script nonce=\"$ayaka_csp_nonce\" src=\"" + BrowserDownloadShieldUri + "?v=" + scriptVersion + "\" defer></script>" +
+            (galleryReady ? BrowserGalleryService.ScriptTag : "") + "</head>';\n" +
             "sub_filter 'Overleaf Community Edition' '" + brand + "';\n" +
             "sub_filter 'DIGITAL SCIENCE' '" + brand + "';\n" +
             "sub_filter 'Digital Science' '" + brand + "';\n" +
