@@ -47,6 +47,15 @@ This project is **fully decoupled from Minecraft**: it no longer contains any MC
 - **Image version management** — The image page shows the image and version currently in use; after importing a newer image package and restarting the service, containers are rebuilt automatically with the new image (data volumes survive across versions)
 - **Online updates** — An auto-update channel built on GitHub Releases: new versions are checked at startup per your settings, downloaded with SHA256 verification and the program files are replaced automatically; can be turned off in Settings. See the "Online Updates" chapter
 
+## Disk maintenance
+
+Open **Service → Service status → Disk usage** to compare Windows VHDX file sizes with filesystem usage inside WSLC. The difference includes metadata and alignment overhead. The actual amount reclaimed appears after compaction. The launcher scans directories on entry or manual refresh and lists offline archives separately.
+
+- Save your work before choosing **Stop and clean**. This interrupts collaboration and compilation. Restart the service manually afterwards. Cleanup requires every container in the session to be stopped. By default it removes build directories and resource caches unchanged for 24 hours and older outputs after 30 minutes. It retains the latest build per project and user, sources, history, databases, certificates and logs.
+- In **Settings → Ayakaleaf → Disk maintenance**, adjust retention and warnings. Automatic cleanup on stop is off by default. Compaction on stop is on by default and attempts TRIM before running DiskPart with administrator approval. Overleaf maintains its own cache policy. Warnings start at 20 GiB of virtual disks or below 5 GiB free on the host drive. Use 0 to disable them.
+- Before migrating, back up your data, stop all containers and close other WSLC clients. Select a private folder on another local NTFS drive. The launcher copies the whole default session, checks SHA256, updates the current user's [WSLC storage path](https://learn.microsoft.com/en-us/windows/wsl/wsl-container-settings) and verifies the image, container and volume inventory. Keep the original until you verify your projects and backups. Changes do not sync back to it.
+- Under **Images**, you can send offline archives to the Recycle Bin after matching full image IDs. Development builds may share the same runtime folder. Keep a copy for offline recovery. Repair skips installed built-in tags. To update a tag, import the new archive explicitly.
+
 ## 📐 Editor Sync
 
 Select a piece of formula code in the workbench and the PDF pane jumps to the rendered formula and highlights it — no need to click Sync to PDF in the toolbar:

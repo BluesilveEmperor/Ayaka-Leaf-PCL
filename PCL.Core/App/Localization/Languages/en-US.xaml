@@ -2608,8 +2608,15 @@
     <sys:String x:Key="Setup.Ayakaleaf.CaCert.ExportedHint">Certificate package exported: </sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.CaCert.ExportFailed">Failed to export certificate package: </sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Disk.Compact">Compact virtual disks after stopping the service</sys:String>
-    <sys:String x:Key="Setup.Ayakaleaf.Disk.Compact.Description">Container data lives in WSL virtual disks (.vhdx) that only grow and never shrink on their own. When enabled, every service stop compacts them to reclaim host disk space (~1–10 minutes; requires administrator privileges, so a UAC prompt appears if the launcher is not elevated; failures are logged and never affect the service).</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Disk.Compact.Description">After all containers stop, the launcher attempts TRIM, closes the WSLC session and asks Windows to compact the virtual disks. This requires administrator approval. You can also start compaction from Service status.</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Disk.Title">Disk maintenance</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Disk.Clean">Clean expired compilation caches on stop</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Disk.Description">Applies to manual and automatic cleanup across all projects after all containers stop. Keeps the latest build, project sources and history. Overleaf also expires caches independently.</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Disk.Work">Build and resource cache age (1–168 hours)</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Disk.Output">Older output age (5–90 minutes)</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Disk.Alert">WSLC size warning (GiB, 0 to disable)</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Disk.Hint">While enabled, you also get a warning below 5 GiB free. See Service status for details and manual cleanup.</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Disk.Range">Enter a whole number in the range</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.GitBridge.Description">When enabled, the Git menu is available in projects, projects can be cloned via git, and the MCP endpoint is exposed. Requires the git-bridge image package to be imported on the images page.</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.GitBridge.Enable">Enable Git-Bridge (Git access and MCP server)</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.GitBridge.Title">Git-Bridge &amp; MCP</sys:String>
@@ -2691,6 +2698,9 @@
     <sys:String x:Key="Setup.Ayakaleaf.Template.Import.ForceUpdate">Force update (republish all templates)</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Importing">Importing…</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Template.Import.NotRun">Built-in templates have not been imported yet. They are imported automatically once the service is ready, or click the button below to import manually.</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Retry">Retry failed only</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Progress">Importing {0} / {1} – {2}</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Confirm">Republish these templates and update any matching versions in the gallery? {0}</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Reimport">Reimport</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Running">Importing built-in templates…</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Template.Import.ServiceOffline">The Ayakaleaf service is not running. Please start the service before importing.</sys:String>

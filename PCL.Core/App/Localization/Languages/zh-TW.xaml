@@ -2561,8 +2561,15 @@
     <sys:String x:Key="Setup.Ayakaleaf.CaCert.ExportedHint">憑證安裝包已匯出：</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.CaCert.ExportFailed">匯出憑證安裝包失敗：</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Disk.Compact">停止服務後自動壓縮虛擬磁碟</sys:String>
-    <sys:String x:Key="Setup.Ayakaleaf.Disk.Compact.Description">容器資料存放在 WSL 虛擬磁碟（.vhdx）中，磁碟只成長、不會自動縮小。開啟後每次停止服務時自動壓縮以回收宿主機空間（約需 1–10 分鐘；壓縮需要管理員權限，未提權時會彈出 UAC 確認；失敗只記日誌，不影響服務）。</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Disk.Compact.Description">工作階段內所有容器停止後，啟動器會嘗試 TRIM，釋放 WSLC 工作階段，再請求 Windows 壓縮虛擬磁碟。壓縮需要系統管理員授權，也能在「服務狀態」手動執行。</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Disk.Title">磁碟維護</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Disk.Clean">停止服務後自動清理過期編譯快取</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Disk.Description">手動和自動清理都在容器全部停止後執行，適用於所有專案。保留每個專案的最新編譯輸出、原始碼和歷程。Overleaf 也會自行清除過期快取。</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Disk.Work">編譯與資源快取保留時間（1–168 小時）</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Disk.Output">舊版編譯輸出保留時間（5–90 分鐘）</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Disk.Alert">WSLC 用量提醒（GiB，0 關閉）</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Disk.Hint">啟用提醒後，儲存磁碟剩餘不足 5 GiB 時也會提示。可在「服務狀態」查看明細並手動清理。</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Disk.Range">請輸入範圍內的整數</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.GitBridge.Description">啟用後站內可使用 Git 選單、透過 git clone 拉取專案，並提供 MCP 端點。需要已在映像檔頁匯入 git-bridge 映像檔包。</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.GitBridge.Enable">啟用 Git-Bridge（Git 存取與 MCP Server）</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.GitBridge.Title">Git-Bridge 與 MCP</sys:String>
@@ -2644,6 +2651,9 @@
     <sys:String x:Key="Setup.Ayakaleaf.Template.Import.ForceUpdate">強制更新（重新發布全部範本）</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Importing">匯入中…</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Template.Import.NotRun">尚未匯入內建範本。服務啟動就緒後會自動匯入一次，也可點擊下方按鈕手動匯入。</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Retry">只重試失敗項目</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Progress">正在匯入 {0} / {1}　{2}</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Confirm">即將重新發布以下範本並更新畫廊的同名版本。是否繼續？ {0}</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Reimport">重新匯入</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Template.Import.Running">正在匯入內建範本…</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Template.Import.ServiceOffline">Ayakaleaf 服務未執行，請先啟動服務後再匯入。</sys:String>
