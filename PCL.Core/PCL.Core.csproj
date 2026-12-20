@@ -91,6 +91,8 @@
         <Resource Include="UI\Assets\IconPacks\**\*.svg" />
         <!-- Ayakaleaf 容器补丁脚本（tools/ayakaleaf/generate-symbol-patch.py 生成） -->
         <EmbeddedResource Include="Ayakaleaf\Assets\symbol-patch.js" />
+        <EmbeddedResource Include="Ayakaleaf\Assets\disk-maintenance.sh" LogicalName="PCL.Core.Ayakaleaf.Assets.disk-maintenance.sh" />
+        <InternalsVisibleTo Include="Ayaka.DiskChecks" />
         <!-- Ayakaleaf 浏览器通用界面语言脚本（nginx 注入所有 HTML 页面） -->
         <EmbeddedResource Include="Ayakaleaf\Assets\interface-language-browser.js" />
         <!-- Ayakaleaf 浏览器下载防护脚本（拒绝 IDM 等下载扩展接管下载） -->

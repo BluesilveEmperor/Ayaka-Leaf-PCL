@@ -28,6 +28,28 @@ public readonly record struct WslResult(int ExitCode, string Stdout, string Stde
 /// </summary>
 public static class WslcInterop
 {
+    // 会话终止到压缩/迁移结束的窗口内，连 list/inspect 都会唤醒 WSLC 并重新锁住磁盘。
+    private static readonly object CommandLock = new();
+    private static int _activeCommands;
+    private static bool _offline;
+    public static bool OfflineMaintenance { get { lock (CommandLock) return _offline; } }
+
+    internal static IDisposable EnterOffline()
+    {
+        lock (CommandLock)
+        {
+            if (_offline || _activeCommands != 0)
+                throw new InvalidOperationException("仍有 WSLC 操作进行中，请稍后重试。");
+            _offline = true;
+            return new OfflineScope();
+        }
+    }
+
+    private sealed class OfflineScope : IDisposable
+    {
+        public void Dispose() { lock (CommandLock) _offline = false; }
+    }
+
     /// <summary>wslc.exe 的候选安装位置。</summary>
     private static readonly string[] CandidatePaths =
     {
@@ -89,6 +111,7 @@ public static class WslcInterop
     /// <param name="arguments">wslc 参数（不含可执行文件名）。</param>
     /// <param name="onLine">stdout 每行的回调；为 null 时只收集完整输出。</param>
     /// <param name="onErrorLine">stderr 每行的回调，可为 null。</param>
+    /// <param name="standardInput">可选 UTF-8 脚本，写入后关闭输入管道。</param>
     /// <param name="timeoutMs">超时毫秒数，超时后强杀进程树。</param>
     /// <param name="ct">外部取消令牌。</param>
     public static async Task<WslResult> RunStreamingAsync(
@@ -96,7 +119,31 @@ public static class WslcInterop
         Action<string>? onLine,
         Action<string>? onErrorLine,
         int timeoutMs = 60000,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? standardInput = null)
+    {
+        lock (CommandLock)
+        {
+            if (_offline) return new WslResult(-1, "", "正在维护虚拟磁盘，请稍后重试。");
+            _activeCommands++;
+        }
+        try
+        {
+            return await RunProcessAsync(arguments, onLine, onErrorLine, timeoutMs, ct, standardInput)
+                .ConfigureAwait(false);
+        }
+        finally { lock (CommandLock) _activeCommands--; }
+    }
+
+    internal static Task<WslResult> RunOfflineAsync(string arguments, int timeoutMs, CancellationToken ct)
+    {
+        lock (CommandLock)
+            if (!_offline) throw new InvalidOperationException("磁盘维护锁未获取。");
+        return RunProcessAsync(arguments, null, null, timeoutMs, ct, null);
+    }
+
+    private static async Task<WslResult> RunProcessAsync(string arguments, Action<string>? onLine,
+        Action<string>? onErrorLine, int timeoutMs, CancellationToken ct, string? standardInput)
     {
         var exe = FindExe();
         if (exe == null)
@@ -108,6 +155,8 @@ public static class WslcInterop
             Arguments = arguments,
             UseShellExecute = false,
             CreateNoWindow = true,
+            RedirectStandardInput = standardInput != null,
+            StandardInputEncoding = standardInput == null ? null : new UTF8Encoding(false),
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8,
@@ -140,9 +189,21 @@ public static class WslcInterop
             }
         }
 
+        async Task SendInputAsync()
+        {
+            if (standardInput is null) return;
+            try
+            {
+                using var input = process.StandardInput;
+                await input.WriteAsync(standardInput.AsMemory(), linkedCts.Token).ConfigureAwait(false);
+            }
+            catch (IOException) { /* CLI 不支持此命令时会提前关闭管道，以退出码与完成标记为准。 */ }
+        }
+
         try
         {
             await Task.WhenAll(
+                SendInputAsync(),
                 PumpAsync(process.StandardOutput, stdout, onLine),
                 PumpAsync(process.StandardError, stderr, onErrorLine),
                 process.WaitForExitAsync(linkedCts.Token)).ConfigureAwait(false);

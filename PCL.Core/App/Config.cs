@@ -501,6 +501,10 @@ public static partial class Config
         /// 压缩经 diskpart 执行，需要管理员权限；启动器未提权时会弹出 UAC 请求确认。
         /// </summary>
         [ConfigItem<bool>("AyakaleafCompactVhdxOnStop", true, ConfigSource.Local)] public partial bool CompactVhdxOnStop { get; set; }
+        [ConfigItem<bool>("AyakaleafCleanCacheOnStop", false, ConfigSource.Local)] public partial bool CleanCacheOnStop { get; set; }
+        [ConfigItem<int>("AyakaleafCompileCacheHours", 24, ConfigSource.Local)] public partial int CompileCacheHours { get; set; }
+        [ConfigItem<int>("AyakaleafOutputCacheMinutes", 30, ConfigSource.Local)] public partial int OutputCacheMinutes { get; set; }
+        [ConfigItem<int>("AyakaleafDiskWarningGiB", 20, ConfigSource.Local)] public partial int DiskWarningGiB { get; set; }
 
         // ---------------- AI ----------------
 
