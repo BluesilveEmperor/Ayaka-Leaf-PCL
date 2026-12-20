@@ -9,8 +9,8 @@
         <StackPanel x:Name="PanMain" Margin="25,25,25,10">
             <local:MyCard x:Name="CardDeploy" Margin="0,0,0,15" Visibility="Collapsed">
                 <StackPanel Margin="20,15,20,15">
-                    <TextBlock Text="部署内嵌运行时" FontWeight="Bold" FontSize="15" />
-                    <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Opacity="0.8"
+                    <TextBlock x:Name="LabDeployTitle" Text="部署内嵌运行时" FontWeight="Bold" FontSize="15" />
+                    <TextBlock x:Name="LabDeployDesc" Margin="0,6,0,0" TextWrapping="Wrap" Opacity="0.8"
                                Text="首次使用需要把随程序分发的内嵌运行时导入 WSL（自动完成：导入专用发行版、就绪 Docker、导入服务镜像），全程无需手动安装任何组件。" />
                     <local:MyButton x:Name="BtnDeploy" Height="35" Width="140" Margin="0,12,0,0"
                                     HorizontalAlignment="Left" Text="开始部署" ColorType="Highlight"
@@ -42,11 +42,11 @@
             </local:MyCard>
             <local:MyCard Margin="0,0,0,15">
                 <StackPanel Margin="20,15,20,15">
-                    <TextBlock Text="中文模板库" FontWeight="Bold" FontSize="15" />
+                    <TextBlock Text="LaTeX 模板画廊" FontWeight="Bold" FontSize="15" />
                     <TextBlock Margin="0,6,0,0" FontSize="12" Opacity="0.55" TextWrapping="Wrap"
-                               Text="内置中学试卷、本科毕设、竞赛报告、国内期刊投稿四类常用中文场景模板：一键新建项目，创建后即可直接编译。" />
+                               Text="按学校和学位查找论文模板，预览排版或下载源码。也可浏览试卷、答题卡、竞赛和期刊模板。" />
                     <local:MyButton x:Name="BtnTemplates" Height="34" Width="130" Margin="0,12,0,0"
-                                    HorizontalAlignment="Left" Text="浏览模板库" ColorType="Highlight"
+                                    HorizontalAlignment="Left" Text="浏览模板画廊" ColorType="Highlight"
                                     Click="BtnTemplates_Click" />
                 </StackPanel>
             </local:MyCard>

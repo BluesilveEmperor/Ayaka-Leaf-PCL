@@ -61,7 +61,7 @@ public partial class PageMirror
             $"当前选中：{selected.Label}，镜像 {selected.Tag}。" +
             (tarballExists
                 ? $"部署将加载镜像包 {selected.TarballName}（{selected.SizeLabel}）。"
-                : $"未找到镜像包 {selected.TarballName}，部署前请先将其放入 runtime\\images，或改选另一变体。");
+                : $"本地没有离线包 {selected.TarballName}。已加载的镜像仍可使用，重新导入前请补回离线包。");
         if (overridden)
             hint += " 注意：已设置显式镜像覆盖（设置 → Ayakaleaf → 高级），启动时以覆盖值为准。";
         LabVariantHint.Text = hint;
@@ -211,6 +211,39 @@ public partial class PageMirror
         }
         LabImageHint.Text = hint;
         LabImageHint.Visibility = Visibility.Visible;
+    }
+
+    private async void BtnRecycle_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (!TryLock()) return;
+        BtnRecycle.IsEnabled = false;
+        try
+        {
+            IProgress<string> progress = new Progress<string>(msg => LabRecycle.Text = msg);
+            var packs = await RuntimeImagePackages.FindInstalledAsync(progress.Report);
+            if (packs.Count == 0)
+            {
+                LabRecycle.Text = "未发现与已加载镜像完全匹配的内置离线包。";
+                return;
+            }
+            var size = DiskMaintenanceService.FormatSize(packs.Sum(p => p.Bytes));
+            var list = string.Join("\n", packs.Select(p => Path.GetFileName(p.Path)));
+            LabRecycle.Text = $"已匹配 {packs.Count} 个离线包，共 {size}。";
+            if (ModMain.MyMsgBox($"将下列 {size} 的离线包移入回收站，实际目录可能由多个启动器共享。\n\n" +
+                    $"{Path.GetDirectoryName(packs[0].Path)}\n{list}\n\n" +
+                    "未备份时请取消。清空回收站后才能腾出空间，重新部署缺失镜像需再次下载。已加载的镜像和项目不变。",
+                    "回收离线镜像包", "移入回收站", "取消", isWarn: true) != 1) return;
+            await RuntimeImagePackages.RecycleAsync(packs);
+            LabRecycle.Text = "镜像包已移入回收站。";
+        }
+        catch (OperationCanceledException) { LabRecycle.Text = "已取消后续操作。"; }
+        catch (Exception ex) { LabRecycle.Text = "操作未完成。" + ex.Message; }
+        finally
+        {
+            BtnRecycle.IsEnabled = true;
+            RefreshVariantHint();
+            Unlock();
+        }
     }
 
     private void BtnImport_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)

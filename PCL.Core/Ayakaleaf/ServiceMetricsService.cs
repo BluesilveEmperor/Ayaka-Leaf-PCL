@@ -91,8 +91,11 @@ public static class ServiceMetricsService
     }
 
     /// <summary>一键重启服务（FR-009）：只重启容器，数据卷与用户数据不受影响。</summary>
-    public static async Task<WslResult> RestartServiceAsync(CancellationToken ct = default) =>
-        await WslcInterop.RunAsync($"restart {Container}", 180_000, ct).ConfigureAwait(false);
+    public static async Task<WslResult> RestartServiceAsync(CancellationToken ct = default)
+    {
+        using var operation = DiskMaintenanceService.BeginOperation();
+        return await WslcInterop.RunAsync($"restart {Container}", 180_000, ct).ConfigureAwait(false);
+    }
 
     // ---------------- 采集 ----------------
 

@@ -515,7 +515,7 @@ public static class AyakaleafService
     {
         var r = await WslcInterop.RunAsync("images --format json", 30000);
         var list = new List<AyakaleafImage>();
-        if (!r.IsSuccess) return list;
+        if (!r.IsSuccess) throw new IOException("无法读取 WSLC 镜像列表。" + r.ErrorText.Trim());
         foreach (var line in r.Stdout.Split('\n'))
         {
             var trimmed = line.Trim();
@@ -545,6 +545,7 @@ public static class AyakaleafService
     /// </summary>
     public static async Task DeployAsync(Action<string> progress, CancellationToken ct = default)
     {
+        using var operation = DiskMaintenanceService.BeginOperation();
         // 环境门禁（US2）：WSL / wslc 缺失时引导至环境检测页，而不是在这里报模糊错误
         await EnvironmentCheckService.EnsureReadyForDeployAsync(progress, ct);
 
@@ -561,17 +562,24 @@ public static class AyakaleafService
             OverleafVariants.Select(v => v.TarballName), StringComparer.OrdinalIgnoreCase);
         var selectedTarball = SelectedOverleafVariant.TarballName;
 
+        // 修复缺失镜像时保留已安装的版本，避免重复 load 整个 TeX Live 层。更新仍走镜像页导入。
+        var installed = (await ListImagesAsync()).Select(i => $"{i.Repository}:{i.Tag}")
+            .ToHashSet(StringComparer.Ordinal);
+        var required = new List<string> { MongoImage, RedisImage, EffectiveOverleafImage };
+        if (Config.Ayakaleaf.EnableGitBridge) required.Add(GitBridgeImage);
         var tars = Directory.GetFiles(imagesDir, "*.tar*")
             .Where(f => !overleafTarballNames.Contains(Path.GetFileName(f)) ||
                         string.Equals(Path.GetFileName(f), selectedTarball, StringComparison.OrdinalIgnoreCase))
+            .Where(f => !Config.Ayakaleaf.Deployed ||
+                        !RuntimeImagePackages.Tags.TryGetValue(Path.GetFileName(f), out var tag) ||
+                        !installed.Contains(tag))
             .OrderBy(f => f)
             .ToList();
-        if (tars.Count == 0)
-            throw new FileNotFoundException($"镜像目录 {imagesDir} 中没有镜像包（*.tar / *.tar.gz）");
 
         // 选中变体的镜像包缺失且本地镜像库也没有对应镜像 → 明确报错（而不是后面启动才失败）
         var hasSelectedTar = tars.Any(f => string.Equals(Path.GetFileName(f), selectedTarball, StringComparison.OrdinalIgnoreCase));
-        if (!hasSelectedTar && !await ImageExistsAsync(SelectedOverleafVariant.Tag))
+        if (!hasSelectedTar && !installed.Contains(EffectiveOverleafImage) &&
+            EffectiveOverleafImage == SelectedOverleafVariant.Tag)
         {
             var other = OverleafVariants.FirstOrDefault(v => v.Id != SelectedOverleafVariant.Id);
             throw new FileNotFoundException(
@@ -592,6 +600,11 @@ public static class AyakaleafService
                 throw new Exception($"加载镜像 {Path.GetFileName(tar)} 失败：{r.ErrorText}");
         }
 
+        if (tars.Count > 0)
+            installed = (await ListImagesAsync()).Select(i => $"{i.Repository}:{i.Tag}").ToHashSet(StringComparer.Ordinal);
+        var missing = required.Where(tag => !installed.Contains(tag)).ToList();
+        if (missing.Count > 0)
+            throw new IOException($"未找到所需镜像 {string.Join("、", missing)}。请补回 {imagesDir} 中的离线包，或在镜像页重新导入。");
         await EnsureResourcesAsync(progress, ct);
 
         Config.Ayakaleaf.Deployed = true;
@@ -1573,6 +1586,7 @@ public static class AyakaleafService
     /// </summary>
     public static async Task StartAsync(Action<string> progress, CancellationToken ct = default)
     {
+        using var operation = DiskMaintenanceService.BeginOperation();
         // 环境门禁（US2）：与部署同一套快速通道（就绪过后不再重复检测）
         await EnvironmentCheckService.EnsureReadyForDeployAsync(progress, ct);
 
@@ -1920,8 +1934,16 @@ public static class AyakaleafService
     /// <summary>
     /// 停止服务栈（容器保留，数据卷不受影响；重新启动时复用容器）。
     /// </summary>
-    public static async Task StopAsync(Action<string> progress, CancellationToken ct = default)
+    public static async Task StopAsync(Action<string> progress, CancellationToken ct = default, bool cleanCache = false)
     {
+        using var operation = DiskMaintenanceService.BeginOperation();
+        // 「停止并清理」要求整个会话空闲。已有其他负载时不要先停掉用户的编辑服务。
+        if (cleanCache)
+        {
+            var running = await WslcInterop.RunAsync("list --format json", 15000, ct);
+            if (!running.IsSuccess || !DiskMaintenanceService.OnlyOwnContainers(running.Stdout))
+                throw new InvalidOperationException("WSLC 有其他容器在运行或状态未知，未停止服务。请确认后重试。");
+        }
         progress("正在停止 Ayakaleaf 服务栈…");
         try
         {
@@ -1934,8 +1956,8 @@ public static class AyakaleafService
                     LogWrapper.Info($"[Ayakaleaf] 停止容器 {name} 返回 exit={stop.ExitCode}（可能已停止）：{stop.ErrorText?.Trim()}");
             }
 
-            // 停止后自动压缩虚拟磁盘（设置页可关；best-effort，失败只记日志）
-            await VhdxCompactionService.RunAfterStopAsync(progress, ct);
+            // 先清理且只处理可重建的过期缓存，再 TRIM、释放会话并压缩。
+            await DiskMaintenanceService.AfterStopAsync(progress, cleanCache, ct);
         }
         finally
         {
@@ -1951,6 +1973,7 @@ public static class AyakaleafService
     /// </summary>
     public static async Task ImportImageAsync(string tarPath, CancellationToken ct = default)
     {
+        using var operation = DiskMaintenanceService.BeginOperation();
         var r = await WslcInterop.RunAsync($"load -i \"{tarPath}\"", 1800000);
         if (!r.IsSuccess)
             throw new Exception($"导入镜像 {Path.GetFileName(tarPath)} 失败：{r.ErrorText}");
@@ -1961,6 +1984,7 @@ public static class AyakaleafService
     /// </summary>
     public static async Task RemoveImageAsync(string repository, string tag)
     {
+        using var operation = DiskMaintenanceService.BeginOperation();
         var r = await WslcInterop.RunAsync($"rmi \"{repository}:{tag}\"", 120000);
         if (!r.IsSuccess)
             throw new Exception("删除镜像失败：" + r.ErrorText);
@@ -1971,9 +1995,9 @@ public static class AyakaleafService
     /// <summary>
     /// 取数据卷的 VHD 文件路径（volume inspect Status.HostPath）。
     /// </summary>
-    public static async Task<string> GetVolumeHostPathAsync(string volume)
+    public static async Task<string> GetVolumeHostPathAsync(string volume, CancellationToken ct = default)
     {
-        var r = await WslcInterop.RunAsync($"volume inspect \"{volume}\"", 30000);
+        var r = await WslcInterop.RunAsync($"volume inspect \"{volume}\"", 30000, ct);
         if (!r.IsSuccess)
             throw new Exception($"数据卷 {volume} 不存在或无法访问：{r.ErrorText}");
         string? hostPath = null;
@@ -2002,6 +2026,7 @@ public static class AyakaleafService
     /// </summary>
     public static async Task<string> BackupVolumeAsync(string volume, string destDir, CancellationToken ct = default)
     {
+        using var operation = DiskMaintenanceService.BeginOperation();
         Directory.CreateDirectory(destDir);
         var hostPath = await GetVolumeHostPathAsync(volume);
         var destFile = Path.Combine(destDir, $"{volume}.{DateTime.Now:yyyyMMdd-HHmmss}.vhdx");
@@ -2015,6 +2040,7 @@ public static class AyakaleafService
     /// </summary>
     public static async Task RestoreVolumeAsync(string volume, string vhdxPath, CancellationToken ct = default)
     {
+        using var operation = DiskMaintenanceService.BeginOperation();
         if (!DataVolumes.Contains(volume) && volume != GitBridgeVolume)
             throw new Exception($"未知的数据卷 {volume}");
         foreach (var name in new[] { MongoContainer, RedisContainer, OverleafContainer, GitBridgeContainer })
@@ -2081,6 +2107,7 @@ public static class AyakaleafService
     /// <returns>生成的 zip 文件路径。</returns>
     public static async Task<string> CreateFullBackupAsync(Action<string> progress, CancellationToken ct = default)
     {
+        using var operation = DiskMaintenanceService.BeginOperation();
         var destFile = Path.Combine(BackupDirectory, $"ayakaleaf-full-backup-{DateTime.Now:yyyyMMdd-HHmmss}.zip");
         Directory.CreateDirectory(BackupDirectory);
         var staging = Path.Combine(Path.GetTempPath(), $"ayakaleaf-full-backup-{DateTime.Now:yyyyMMdd-HHmmss-fff}");
@@ -2153,6 +2180,7 @@ public static class AyakaleafService
     /// </summary>
     public static async Task RestoreFullBackupAsync(string zipPath, Action<string> progress, CancellationToken ct = default)
     {
+        using var operation = DiskMaintenanceService.BeginOperation();
         if (!File.Exists(zipPath)) throw new FileNotFoundException("备份文件不存在：" + zipPath);
         foreach (var name in new[] { MongoContainer, RedisContainer, OverleafContainer, GitBridgeContainer })
         {

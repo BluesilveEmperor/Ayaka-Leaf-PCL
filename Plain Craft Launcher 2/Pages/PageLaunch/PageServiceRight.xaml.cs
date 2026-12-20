@@ -17,6 +17,11 @@ public partial class PageServiceRight
         InitializeComponent();
         Loaded += (_, _) => RefreshAll();
         // 本页为单例（ModMain.frmServiceRight 仅构造一次），Loaded 只在首次挂载触发；
+        // 镜像可能在启动器运行期间被外部删除/清理，页面重新显示时再探测一次。
+        IsVisibleChanged += (_, e) =>
+        {
+            if (e.NewValue is true) _ = RefreshDeployCardAsync();
+        };
         // 局域网地址若不跟随网络变化刷新，切网（Wi-Fi↔热点等）后会一直显示旧 IP 误导用户。
         // NetworkAddressChanged 在后台线程触发，须切回 UI 线程更新界面。
         NetworkChange.NetworkAddressChanged += (_, _) => ModBase.RunInUi(RefreshLanAddress);
@@ -44,17 +49,69 @@ public partial class PageServiceRight
 
     private void BtnTemplates_Click(object sender, MouseButtonEventArgs e)
     {
-        ModMain.frmMain?.PageChange(new FormMain.PageStackData { page = FormMain.PageType.Templates });
+        TemplateGalleryWindow.OpenGallery();
     }
 
     private void RefreshAll()
     {
         CardDeploy.Visibility = Config.Ayakaleaf.Deployed ? Visibility.Collapsed : Visibility.Visible;
+        ResetDeployCardTexts();
+        _ = RefreshDeployCardAsync();
         CheckLanAccess.SetChecked(Config.Ayakaleaf.AllowLanAccess, false);
         RefreshLanAddress();
         RefreshFeatureChips();
         RefreshContainers();
         RefreshLog();
+    }
+
+    private void ResetDeployCardTexts()
+    {
+        LabDeployTitle.Text = "部署内嵌运行时";
+        LabDeployDesc.Text =
+            "首次使用需要把随程序分发的内嵌运行时导入 WSL（自动完成：导入专用发行版、就绪 Docker、导入服务镜像），全程无需手动安装任何组件。";
+        BtnDeploy.Text = "开始部署";
+    }
+
+    /// <summary>
+    /// 已部署状态下复查本地镜像库：wslc 容器/会话被外部清理时镜像可能一并丢失，
+    /// 此时重新显示部署卡片用于补齐镜像（DeployAsync 幂等，数据卷不受影响）。
+    /// </summary>
+    private async Task RefreshDeployCardAsync()
+    {
+        if (!Config.Ayakaleaf.Deployed) return;
+        List<string> missing;
+        try
+        {
+            var required = new List<string>
+            {
+                AyakaleafService.MongoImage,
+                AyakaleafService.RedisImage,
+                AyakaleafService.EffectiveOverleafImage,
+            };
+            if (Config.Ayakaleaf.EnableGitBridge) required.Add(AyakaleafService.GitBridgeImage);
+
+            var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var image in await AyakaleafService.ListImagesAsync())
+                present.Add($"{image.Repository}:{image.Tag}");
+            missing = required.Where(r => !present.Contains(r)).ToList();
+        }
+        catch
+        {
+            return; // 探测失败按原有状态展示，不阻塞页面
+        }
+
+        if (missing.Count == 0)
+        {
+            // 镜像已补齐且不在部署过程中：收起修复卡片
+            if (Volatile.Read(ref _busy) == 0) CardDeploy.Visibility = Visibility.Collapsed;
+            return;
+        }
+        CardDeploy.Visibility = Visibility.Visible;
+        LabDeployTitle.Text = "内嵌运行时镜像缺失";
+        LabDeployDesc.Text =
+            $"本地镜像库缺少：{string.Join("、", missing)}。可能是 wslc 容器或会话被删除导致。" +
+            "点击下方按钮可从 runtime\\images 重新加载镜像包，项目数据卷不受影响。";
+        BtnDeploy.Text = "重新部署";
     }
 
     /// <summary>
@@ -214,7 +271,7 @@ public partial class PageServiceRight
         }
     }
 
-    private void BtnRefreshContainers_Click(object sender, System.Windows.Input.MouseButtonEventArgs e) => RefreshContainers();
+    private void BtnRefreshContainers_Click(object sender, System.Windows.Input.MouseButtonEventArgs e) => RefreshAll();
 
     private void BtnRefreshLog_Click(object sender, System.Windows.Input.MouseButtonEventArgs e) => RefreshLog();
 
