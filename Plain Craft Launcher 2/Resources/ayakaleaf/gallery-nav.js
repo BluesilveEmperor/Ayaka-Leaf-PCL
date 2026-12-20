@@ -1,8 +1,11 @@
 // 在 Overleaf 的品牌区与折叠菜单之间插入入口，不改动原有的模板链接。
 (() => {
   'use strict'
-  if (window !== window.top || !window.chrome?.webview ||
-      !__AYAKA_ORIGINS__.includes(location.origin)) return
+  // 启动器注入允许的本机来源列表。服务端版本传 null，由浏览器打开同源画廊。
+  const origins = __AYAKA_ORIGINS__
+  const webview = window.chrome?.webview
+  if (window !== window.top) return
+  if (origins ? !webview || !origins.includes(location.origin) : webview) return
 
   const isGalleryPage = () => /^\/(?:project\/?|templates(?:\/.*)?)?$/.test(location.pathname)
   const sheet = new CSSStyleSheet()
@@ -65,7 +68,9 @@
   label.textContent = '本地画廊'
   button.append(icon, label)
   button.addEventListener('click', () => {
-    if (isGalleryPage()) window.chrome.webview.postMessage({ type: 'ayaka:openTemplateGallery' })
+    if (!isGalleryPage()) return
+    if (origins) webview.postMessage({ type: 'ayaka:openTemplateGallery' })
+    else window.open('/ayaka-gallery/', '_blank', 'noopener')
   })
 
   // 导航栏可能在 React 初始化或切换视图后重新挂载。只在入口缺失时查找锚点。

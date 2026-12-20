@@ -1,6 +1,8 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const native=location.origin==='https://gallery.ayaka.invalid' && window.chrome?.webview;
+const hosted=/^https?:$/.test(location.protocol)&&location.pathname.startsWith('/ayaka-gallery/');
+const canCreate=native||hosted;
 const names={b:'本科',m:'硕士',d:'博士',x:'通用'};
 const kinds={all:'全部模板',school:'高校论文',thesis:'通用学位论文',exam:'教学考试',contest:'竞赛报告',journal:'期刊投稿'};
 const modes={all:'全部方式',local:'本地可用',release:'上游下载',source:'查看来源'};
@@ -31,7 +33,7 @@ let tab='all',kind='all',mode='all',degree='all',page=1,selected,active,busy=fal
 const size=12;
 const icon=name=>'<svg class="i" aria-hidden="true"><use href="#'+name+'"/></svg>';
 const esc=text=>String(text).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
-const media=id=>native?'/preview/'+id+'.png':'data:image/png;base64,'+localAssets[id][0];
+const media=id=>canCreate?'preview/'+id+'.png':'data:image/png;base64,'+localAssets[id][0];
 const how=o=>o.id?'local':o.download?'release':'source';
 const colors=r=>'style="--bg:'+r.color[0]+';--accent:'+r.color[1]+'"';
 const archiveLink=(url,text)=>'<a class="outline" target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+icon('open')+text+'</a>';
@@ -141,7 +143,7 @@ function closeDetail(){
  if(!$('detail').open)return;
  $('detail').close();
  $('browse').hidden=$('galleryFooter').hidden=false;
- $('server').hidden=!native;
+ $('server').hidden=!canCreate;
  window.scrollTo(0,previousScroll);
  if(returnControl?.isConnected)returnControl.focus({preventScroll:true});
  else $('title').focus({preventScroll:true});
@@ -156,7 +158,7 @@ function show(key,l){
  const r=selected,o=r.options[l],uni=r.kind==='school',journal=r.kind==='journal';
  const isLocal=!!o.id;
  const levelTabs=Object.keys(r.options).map(k=>button('choose',k,names[k],k===l)).join('');
- const download=isLocal?'<button data-action="export" class="'+(native?'outline':'green')+'">'+icon('down')+'下载 ZIP</button>':
+ const download=isLocal?'<button data-action="export" class="'+(canCreate?'outline':'green')+'">'+icon('down')+'下载 ZIP</button>':
   o.download?archiveLink(o.download,'下载发布包'):'';
  const source=(o.source?archiveLink(o.source,isLocal?'文档类说明':o.source.includes('www.overleaf.com/')?'在 Overleaf 查看':'查看项目来源'):'')+
   (o.guide?archiveLink(o.guide,'投稿指南'):'');
@@ -175,8 +177,8 @@ function show(key,l){
   ['说明',o.note]
  ];
  const facts=fields.filter(([,value])=>value).map(([name,value])=>'<dt>'+name+'</dt><dd>'+esc(value)+'</dd>').join('');
- const project=native&&isLocal?'<label>项目名称<input id="project" maxlength="100" value="'+esc(r.title+(uni?names[l]+'论文':''))+'"></label>':'';
- const create=native&&isLocal?'<button class="green" data-action="create">用此模板新建</button>':'';
+ const project=canCreate&&isLocal?'<label>项目名称<input id="project" maxlength="100" value="'+esc(r.title+(uni?names[l]+'论文':''))+'"></label>':'';
+ const create=canCreate&&isLocal?'<button class="green" data-action="create">用此模板新建</button>':'';
  const preview=isLocal?'<button data-action="zoom" aria-label="切换预览大小" aria-pressed="false"><img src="'+media(o.id)+'" alt="'+esc(r.title)+'首页预览"></button>':lettering(r);
  $('detail').classList.remove('zoom');
  $('detail').innerHTML='<div class="backline"><button data-action="close" class="link">'+icon('arrow')+'返回模板列表</button>'+
@@ -188,7 +190,7 @@ function show(key,l){
   '<dl>'+facts+'</dl>'+related+'<p class="foot">'+hint+'</p></div><div class="sheet">'+preview+'</div></div>';
  if(opening){
   $('browse').hidden=$('galleryFooter').hidden=true;
-  $('server').hidden=true;
+  $('server').hidden=!hosted;
   $('detail').show();
   $('name').focus({preventScroll:true});
   window.scrollTo(0,0);
@@ -208,6 +210,61 @@ function send(action,id,projectName){
  }else $('server').disabled=true;
  native.postMessage({action,id,projectName});
 }
+// 只使用当前站点的浏览器会话。与工作台相同，先上传工程，再设置编译器。
+async function createInBrowser(option){
+ const field=$('project'), result=$('result');
+ const name=field.value.trim();
+ if(!name){result.textContent='请填写项目名称。';field.focus();return}
+ busy=true;
+ const controls=$('detail').querySelectorAll('button:not(:disabled),input:not(:disabled)');
+ controls.forEach(el=>el.disabled=true);
+ result.textContent='正在创建项目…';
+ let uploading=false, url='';
+ try{
+  const settings=await fetch('/user/settings',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(15000)});
+  const page=new DOMParser().parseFromString(await settings.text(),'text/html');
+  const token=page.querySelector('meta[name="ol-csrfToken"]')?.content;
+  if(!settings.ok||!token||new URL(settings.url).pathname.startsWith('/login')){
+   result.textContent='请先在“我的项目”中登录，再回来新建。';
+   return;
+  }
+  const archive=await fetch('packages/'+option.id+'.zip',{redirect:'error',signal:AbortSignal.timeout(30000)});
+  if(!archive.ok || archive.headers.get('content-type')?.includes('text/html')){
+   result.textContent='模板包暂时不可用，请刷新画廊后重试。';
+   return;
+  }
+  const body=new FormData();
+  body.append('name',name+'.zip');
+  body.append('qqfile',await archive.blob(),'template.zip');
+  const headers={'X-CSRF-TOKEN':token,'Accept':'application/json'};
+  uploading=true;
+  const created=await fetch('/project/new/upload',{method:'POST',headers,body,redirect:'error',
+   credentials:'same-origin',signal:AbortSignal.timeout(90000)});
+  if(!created.ok&&created.status<500){
+   result.textContent=created.status===403||created.status===401?'登录已过期，请重新登录。':'创建失败（HTTP '+created.status+'），请检查项目名称和站点设置。';
+   return;
+  }
+  const id=(await created.json()).project_id;
+  if(!created.ok||typeof id!=='string'||!/^[a-f0-9]{24}$/i.test(id))throw new Error('project_id');
+  url='/project/'+id;
+  const configured=await fetch(url+'/settings',{method:'POST',redirect:'error',credentials:'same-origin',
+   headers:{...headers,'Content-Type':'application/json'},signal:AbortSignal.timeout(15000),
+   body:JSON.stringify({compiler:option.engine==='pdflatex'?'pdflatex':'xelatex'})});
+  if(!configured.ok)throw new Error('compiler');
+  result.textContent='项目已创建，正在打开…';
+  location.assign(url);
+ }catch{
+  if(url){
+   const link=document.createElement('a');
+   link.href=url;link.textContent='打开项目';
+   result.replaceChildren('项目已创建，请在项目设置中选择 '+engine(option)+'。',link);
+  }else result.textContent=uploading?'创建结果暂时无法确认，请先到“我的项目”查看，避免重复创建。':'无法连接本站，请确认服务运行正常。';
+ }finally{
+  busy=false;
+  controls.forEach(el=>el.disabled=false);
+  if(url)$('detail').querySelector('[data-action="create"]').disabled=true;
+ }
+}
 function action(a){
  if(busy)return;
  if(a==='close')return closeDetail();
@@ -219,9 +276,11 @@ function action(a){
  }
  const id=selected.options[active].id;
  if(native)return send(a,id,$('project')?.value.trim());
+ if(hosted&&a==='create'&&id)return createInBrowser(selected.options[active]);
  if(a==='export'&&id){
   const link=document.createElement('a');
-  link.href='data:application/zip;base64,'+localAssets[id][1];link.download=selected.title.replace(/[\\/:*?"<>|]/g,'-')+(active==='x'?'':'-'+names[active])+'.zip';
+  link.href=hosted?'packages/'+id+'.zip':'data:application/zip;base64,'+localAssets[id][1];
+  link.download=selected.title.replace(/[\\/:*?"<>|]/g,'-')+(active==='x'?'':'-'+names[active])+'.zip';
   document.body.append(link);link.click();link.remove();
   $('result').textContent='将 ZIP 上传到工作台，选择 main.tex 和 '+engine(selected.options[active])+'。';
  }
@@ -287,6 +346,11 @@ document.addEventListener('keydown',e=>{
  }
  if(e.key==='/'&&!e.ctrlKey&&!e.altKey&&!document.querySelector('dialog[open]')&&document.activeElement!==$('q')){e.preventDefault();$('q').focus()}
 });
+if(hosted){
+ $('server').hidden=false;
+ $('server').textContent='我的项目';
+ $('server').onclick=()=>window.open('/project','_blank','noopener');
+}
 if(native){
  $('server').hidden=false;
  $('server').onclick=()=>{if(!$('detail').open)send('server')};
