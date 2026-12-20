@@ -37,6 +37,48 @@
                     </StackPanel>
                 </StackPanel>
             </local:MyCard>
+            <local:MyCard Margin="0,0,0,15" Title="磁盘占用">
+                <StackPanel Margin="20,40,20,15">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="WSLC 虚拟磁盘" FontSize="12" Opacity="0.7" />
+                            <TextBlock x:Name="LabDiskTotal" Text="—" FontSize="17" FontWeight="Bold" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="已过期缓存" FontSize="12" Opacity="0.7" />
+                            <TextBlock x:Name="LabExpired" Text="—" FontSize="17" FontWeight="Bold" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="存储盘可用" FontSize="12" Opacity="0.7" />
+                            <TextBlock x:Name="LabDiskFree" Text="—" FontSize="17" FontWeight="Bold" />
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock x:Name="LabDiskPath" TextWrapping="Wrap" Opacity="0.65" Margin="0,6,0,0" FontSize="12"/>
+                    <TextBlock x:Name="LabDiskWarning" TextWrapping="Wrap" FontWeight="Bold" Margin="0,6,0,0" Visibility="Collapsed"/>
+                    <Grid x:Name="DiskRows" Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.4*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                    </Grid>
+                    <TextBlock x:Name="LabDiskGap" TextWrapping="Wrap" FontSize="12" Margin="0,7,0,0" Opacity="0.7"/>
+                    <TextBlock x:Name="LabCacheDetail" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                    <TextBlock x:Name="LabPolicy" TextWrapping="Wrap" Margin="0,5,0,0" FontSize="12" Opacity="0.7"/>
+                    <WrapPanel x:Name="DiskActions" Margin="0,14,0,0">
+                        <local:MyButton x:Name="BtnScan" Text="重新分析" Width="100" Height="32" Margin="0,0,8,8" Click="BtnScan_Click"/>
+                        <local:MyButton x:Name="BtnClean" Text="清理过期缓存" Width="132" Height="32" Margin="0,0,8,8" Click="BtnClean_Click" ColorType="Highlight" IsEnabled="False"/>
+                        <local:MyButton x:Name="BtnCompact" Text="压缩虚拟磁盘" Width="126" Height="32" Margin="0,0,8,8" Click="BtnCompact_Click" IsEnabled="False"/>
+                        <local:MyButton x:Name="BtnMigrate" Text="迁移存储位置" Width="126" Height="32" Margin="0,0,8,8" Click="BtnMigrate_Click" IsEnabled="False"/>
+                    </WrapPanel>
+                    <TextBlock x:Name="LabDiskStatus" TextWrapping="Wrap" FontSize="12" Opacity="0.85"/>
+                </StackPanel>
+            </local:MyCard>
             <local:MyCard Margin="0,0,0,15" Title="最近日志">
                 <TextBox x:Name="TextLog" Margin="20,40,20,15" Height="300" IsReadOnly="True"
                          FontFamily="Consolas, Microsoft YaHei UI" FontSize="11"

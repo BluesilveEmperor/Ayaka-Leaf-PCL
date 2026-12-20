@@ -152,13 +152,16 @@
                                Margin="0,10,0,4" />
                     <TextBlock x:Name="LabTemplateImportFailures" Opacity="0.6" TextWrapping="Wrap"
                                Margin="0,0,0,8" Visibility="Collapsed" />
-                    <StackPanel Orientation="Horizontal">
-                        <local:MyButton x:Name="BtnTemplateReimport" MinWidth="120"
+                    <WrapPanel>
+                        <local:MyButton x:Name="BtnTemplateReimport" MinWidth="120" Margin="0,0,10,6"
                                         Text="{DynamicResource Setup.Ayakaleaf.Template.Import.Reimport}"
                                         Click="BtnTemplateReimport_OnClick" />
-                        <local:MyCheckBox x:Name="CheckTemplateForceUpdate" Margin="18,0,0,0" Height="22"
+                        <local:MyButton x:Name="BtnRetryTemplates" MinWidth="128" Margin="0,0,10,6"
+                                        Text="{DynamicResource Setup.Ayakaleaf.Template.Import.Retry}"
+                                        Visibility="Collapsed" Click="BtnTemplateReimport_OnClick" />
+                        <local:MyCheckBox x:Name="CheckTemplateForceUpdate" Margin="0,0,0,6" Height="22"
                                           Text="{DynamicResource Setup.Ayakaleaf.Template.Import.ForceUpdate}" />
-                    </StackPanel>
+                    </WrapPanel>
                 </StackPanel>
             </local:MyCard>
 
@@ -474,6 +477,28 @@
                                       Change="CheckBoxChange" />
                     <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Disk.Compact.Description}" Opacity="0.6"
                                TextWrapping="Wrap" Margin="0,6,0,0" />
+                    <local:MyCheckBox x:Name="CheckCleanCache" Tag="AyakaleafCleanCacheOnStop" Height="22" Margin="0,15,0,0"
+                                      Text="{DynamicResource Setup.Ayakaleaf.Disk.Clean}" Change="CheckBoxChange" />
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Disk.Description}" Opacity="0.65"
+                               TextWrapping="Wrap" Margin="0,6,0,10" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="100" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{DynamicResource Setup.Ayakaleaf.Disk.Work}" />
+                        <local:MyTextBox x:Name="TextCacheHours" Grid.Column="1" Margin="0,3" LostFocus="DiskValueLostFocus"/>
+                        <TextBlock Grid.Row="1" VerticalAlignment="Center" TextWrapping="Wrap" Text="{DynamicResource Setup.Ayakaleaf.Disk.Output}" />
+                        <local:MyTextBox x:Name="TextOutputMinutes" Grid.Row="1" Grid.Column="1" Margin="0,3" LostFocus="DiskValueLostFocus"/>
+                        <TextBlock Grid.Row="2" VerticalAlignment="Center" TextWrapping="Wrap" Text="{DynamicResource Setup.Ayakaleaf.Disk.Alert}" />
+                        <local:MyTextBox x:Name="TextDiskLimit" Grid.Row="2" Grid.Column="1" Margin="0,3" LostFocus="DiskValueLostFocus"/>
+                    </Grid>
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Disk.Hint}" Opacity="0.65" TextWrapping="Wrap" Margin="0,6,0,0" />
                 </StackPanel>
             </local:MyCard>
 

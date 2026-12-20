@@ -31,10 +31,12 @@ public partial class PageServiceStatus
             {
                 _timer.Start();
                 _ = RefreshAsync();
+                _ = ScanDisksAsync();
             }
             else
             {
                 _timer.Stop();
+                _scan?.Cancel();
             }
         };
     }
@@ -44,6 +46,7 @@ public partial class PageServiceStatus
 
     private async System.Threading.Tasks.Task RefreshAsync()
     {
+        if (_diskChanging || DiskMaintenanceService.Busy) return;
         // 上一次采集未结束时跳过，避免重启期间堆积请求
         if (System.Threading.Interlocked.Exchange(ref _refreshing, 1) == 1) return;
         try
@@ -87,8 +90,8 @@ public partial class PageServiceStatus
         PanMetrics.Visibility = Visibility.Visible;
         LabCpu.Text = $"{s.CpuPercent:0.0}%";
         LabMemory.Text = s.MemoryLimitBytes > 0
-            ? $"{FormatSize(s.MemoryUsedBytes)} / {FormatSize(s.MemoryLimitBytes)}"
-            : FormatSize(s.MemoryUsedBytes);
+            ? $"{FormatMemory(s.MemoryUsedBytes)} / {FormatMemory(s.MemoryLimitBytes)}"
+            : FormatMemory(s.MemoryUsedBytes);
         LabQueue.Text = s.CompileQueueDepth > 0 ? $"{s.CompileQueueDepth} 个任务" : "空闲";
         LabSampledAt.Text = $"采集时间 {s.SampledAt:HH:mm:ss}，每 3 秒自动刷新";
 
@@ -108,6 +111,7 @@ public partial class PageServiceStatus
         try
         {
             await RefreshAsync();
+            await ScanDisksAsync();
         }
         finally
         {
@@ -158,7 +162,7 @@ public partial class PageServiceStatus
         }
     }
 
-    private static string FormatSize(long bytes)
+    private static string FormatMemory(long bytes)
     {
         if (bytes <= 0) return "—";
         string[] units = { "B", "KB", "MB", "GB", "TB" };

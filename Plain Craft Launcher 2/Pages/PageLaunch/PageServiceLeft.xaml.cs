@@ -15,6 +15,8 @@ public partial class PageServiceLeft
     private int _openBusy;
     private int _browserBusy;
     private bool _isLoaded;
+    private DateTime _nextDiskCheck;
+    private bool _diskWarningShown;
 
     public PageServiceLeft()
     {
@@ -86,6 +88,11 @@ public partial class PageServiceLeft
             if (alive && !AyakaleafService.TlsAvailable)
                 await AyakaleafService.RefreshTlsAvailabilityAsync();
             SetStatus(alive ? AyakaleafStatus.Running : AyakaleafStatus.Stopped);
+            if (alive && DateTime.UtcNow >= _nextDiskCheck && !DiskMaintenanceService.Busy)
+            {
+                _nextDiskCheck = DateTime.UtcNow.AddMinutes(5);
+                _ = CheckDiskWarningAsync();
+            }
         }
         catch
         {
@@ -95,6 +102,18 @@ public partial class PageServiceLeft
         {
             Interlocked.Exchange(ref _busy, 0);
         }
+    }
+
+    private async Task CheckDiskWarningAsync()
+    {
+        try
+        {
+            var warning = await DiskMaintenanceService.CheckWarningAsync();
+            if (warning != null && !_diskWarningShown)
+                HintService.Hint(warning + "可在「服务状态」中查看。", HintType.Info);
+            _diskWarningShown = warning != null;
+        }
+        catch (Exception ex) { ModBase.Log(ex, "[Ayakaleaf] 检查磁盘用量失败", ModBase.LogLevel.Normal); }
     }
 
     private void RunStackOperation(bool start)
@@ -111,14 +130,19 @@ public partial class PageServiceLeft
         {
             try
             {
+                var report = "";
                 if (start)
                     AyakaleafService.StartAsync(msg => ModBase.RunInUi(() => LabProgress.Text = msg)).GetAwaiter().GetResult();
                 else
-                    AyakaleafService.StopAsync(msg => ModBase.RunInUi(() => LabProgress.Text = msg)).GetAwaiter().GetResult();
+                    AyakaleafService.StopAsync(msg =>
+                    {
+                        report = msg;
+                        ModBase.RunInUi(() => LabProgress.Text = msg);
+                    }).GetAwaiter().GetResult();
                 ModBase.RunInUi(() =>
                     HintService.Hint(start
                         ? "Ayakaleaf 已就绪：" + AyakaleafService.BrowserUrlForLanguage(Config.Ayakaleaf.InterfaceLanguage)
-                        : "服务栈已停止",
+                        : "服务栈已停止。" + (report.EndsWith('…') ? "" : report),
                         start ? HintType.Success : HintType.Info));
             }
             catch (EnvironmentNotReadyException)

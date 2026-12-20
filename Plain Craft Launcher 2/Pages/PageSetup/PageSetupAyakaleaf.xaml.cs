@@ -23,7 +23,12 @@ public partial class PageSetupAyakaleaf
         // 默认项目选择变化 → 持久化 AyakaleafMcpDefaultProjectId（程序化刷新时由 guard 抑制）
         ComboMcpProjects.SelectionChanged += ComboMcpProjects_SelectionChanged;
         Loaded += PageSetupAyakaleaf_Loaded;
-        Loaded += (_, _) => Reload();
+        Loaded += (_, _) =>
+        {
+            TemplateGalleryImportService.ProgressChanged += OnImportProgress;
+            Reload();
+        };
+        Unloaded += (_, _) => TemplateGalleryImportService.ProgressChanged -= OnImportProgress;
     }
 
     private void PageSetupAyakaleaf_Loaded(object sender, RoutedEventArgs e)
@@ -119,6 +124,10 @@ public partial class PageSetupAyakaleaf
 
         // 磁盘维护
         CheckCompactVhdx.SetChecked(cfg.CompactVhdxOnStop, false);
+        CheckCleanCache.SetChecked(cfg.CleanCacheOnStop, false);
+        TextCacheHours.Text = DiskMaintenanceService.CacheHours.ToString();
+        TextOutputMinutes.Text = DiskMaintenanceService.OutputMinutes.ToString();
+        TextDiskLimit.Text = cfg.DiskWarningGiB.ToString();
 
         // 界面语言（18 语言复选列表）
         BuildLanguageList();
@@ -312,6 +321,13 @@ public partial class PageSetupAyakaleaf
 
     /// <summary>手动导入进行中标记（防按钮重复触发，与导入服务的信号量重入保护互补）。</summary>
     private bool _templateImporting;
+    private bool _templateServiceRunning;
+    private int _templateProbe;
+
+    private void OnImportProgress() => Dispatcher.InvokeAsync(() =>
+    {
+        if (IsLoaded) RenderTemplateImportStatus();
+    });
 
     /// <summary>
     ///     刷新模板画廊导入区块（US3）：开关关闭时明示「模板画廊未启用」（US4 / FR-009）；
@@ -320,19 +336,25 @@ public partial class PageSetupAyakaleaf
     /// </summary>
     private async Task RefreshTemplateImportStatusAsync()
     {
-        var galleryEnabled = Config.Ayakaleaf.EnableTemplateGallery;
-        var run = TemplateGalleryImportService.LastRun;
-        var importing = _templateImporting || TemplateGalleryImportService.IsImporting;
-
-        bool serviceRunning;
+        var probe = ++_templateProbe;
+        bool running;
         try
         {
-            serviceRunning = await AyakaleafService.IsContainerRunningAsync(AyakaleafService.OverleafContainer);
+            running = Config.Ayakaleaf.EnableTemplateGallery &&
+                await AyakaleafService.IsContainerRunningAsync(AyakaleafService.OverleafContainer);
         }
-        catch (Exception)
-        {
-            serviceRunning = false; // 探测失败按未运行处理，不阻塞设置页
-        }
+        catch (Exception) { running = false; }
+        if (probe != _templateProbe) return;
+        _templateServiceRunning = running;
+        RenderTemplateImportStatus();
+    }
+
+    private void RenderTemplateImportStatus()
+    {
+        var galleryEnabled = Config.Ayakaleaf.EnableTemplateGallery;
+        var run = TemplateGalleryImportService.LastRun;
+        var importing = _templateImporting || run is { IsRunning: true };
+        var serviceRunning = _templateServiceRunning || run is { IsRunning: true };
 
         // 黄色提示行：开关关闭 → 未启用；开启但服务未运行 → 需先启动服务
         if (!galleryEnabled)
@@ -353,7 +375,9 @@ public partial class PageSetupAyakaleaf
         // 状态行：导入进行中 ＞ 从未导入 ＞ 上次运行结果
         if (importing)
         {
-            LabTemplateImportStatus.Text = Lang.Text("Setup.Ayakaleaf.Template.Import.Running");
+            LabTemplateImportStatus.Text = run is { IsRunning: true, CurrentTitle: not null }
+                ? Lang.Text("Setup.Ayakaleaf.Template.Import.Progress", run.Items.Count + 1, run.Total, run.CurrentTitle)
+                : Lang.Text("Setup.Ayakaleaf.Template.Import.Running");
             LabTemplateImportFailures.Visibility = Visibility.Collapsed;
         }
         else if (run is null)
@@ -397,6 +421,9 @@ public partial class PageSetupAyakaleaf
             ? Lang.Text("Setup.Ayakaleaf.Template.Import.Importing")
             : Lang.Text("Setup.Ayakaleaf.Template.Import.Reimport");
         CheckTemplateForceUpdate.IsEnabled = galleryEnabled && !importing;
+        BtnRetryTemplates.Visibility = galleryEnabled && !importing && run is { CanRetry: true }
+            ? Visibility.Visible : Visibility.Collapsed;
+        BtnRetryTemplates.IsEnabled = serviceRunning && !importing;
     }
 
     /// <summary>
@@ -416,26 +443,39 @@ public partial class PageSetupAyakaleaf
     /// </summary>
     private async void BtnTemplateReimport_OnClick(object sender, MouseButtonEventArgs e)
     {
-        if (_templateImporting || !Config.Ayakaleaf.EnableTemplateGallery)
+        if (_templateImporting || TemplateGalleryImportService.IsImporting || !Config.Ayakaleaf.EnableTemplateGallery)
             return;
-        if (!await AyakaleafService.IsContainerRunningAsync(AyakaleafService.OverleafContainer))
+
+        var retry = ReferenceEquals(sender, BtnRetryTemplates);
+        var previous = TemplateGalleryImportService.LastRun;
+        if (retry && previous is not { CanRetry: true }) return;
+        var forceUpdate = retry ? previous!.ForceUpdate : CheckTemplateForceUpdate.Checked == true;
+        if (forceUpdate)
         {
-            HintService.Hint(Lang.Text("Setup.Ayakaleaf.Template.Import.ServiceOffline"), log: false);
-            return;
+            var titles = retry
+                ? previous!.Items.Where(i => i.Status == TemplateImportStatus.Failed).Select(i => i.Title)
+                : TemplateLibraryService.GetTemplates().Select(t => t.Title);
+            if (ModMain.MyMsgBox(Lang.Text("Setup.Ayakaleaf.Template.Import.Confirm", string.Join(" / ", titles)),
+                    Lang.Text("Setup.Ayakaleaf.Template.Title"), Lang.Text("Common.Action.Confirm"),
+                    Lang.Text("Common.Action.Cancel"), isWarn: true) != 1) return;
         }
 
-        var forceUpdate = CheckTemplateForceUpdate.Checked == true;
         _templateImporting = true;
-        BtnTemplateReimport.IsEnabled = false;
-        BtnTemplateReimport.Text = Lang.Text("Setup.Ayakaleaf.Template.Import.Importing");
-        LabTemplateImportStatus.Text = Lang.Text("Setup.Ayakaleaf.Template.Import.Running");
-        LabTemplateImportFailures.Visibility = Visibility.Collapsed;
+        RenderTemplateImportStatus();
         try
         {
-            // 本地用户名取值与账号服务调用处一致（LocalUserSession 既有惯例）
+            if (!await AyakaleafService.IsContainerRunningAsync(AyakaleafService.OverleafContainer))
+            {
+                HintService.Hint(Lang.Text("Setup.Ayakaleaf.Template.Import.ServiceOffline"), log: false);
+                return;
+            }
+            if (!Config.Ayakaleaf.EnableTemplateGallery || TemplateGalleryImportService.IsImporting) return;
             var userName = LocalUserSession.Instance.Current?.UserName ?? string.Empty;
-            var run = await TemplateGalleryImportService.ImportAllAsync(
-                userName, forceUpdate, GalleryImportTrigger.Manual);
+            var run = retry
+                ? await TemplateGalleryImportService.RetryFailedAsync(userName, previous!)
+                : await TemplateGalleryImportService.ImportAllAsync(userName, forceUpdate, GalleryImportTrigger.Manual);
+            if (run.IsRunning) return;
+            CheckTemplateForceUpdate.SetChecked(false, false);
             var successCount = run.Items.Count(i => i.Status == TemplateImportStatus.Success);
             var skippedCount = run.Items.Count(i => i.Status == TemplateImportStatus.Skipped);
             var failedCount = run.Items.Count(i => i.Status == TemplateImportStatus.Failed);
@@ -452,6 +492,7 @@ public partial class PageSetupAyakaleaf
         finally
         {
             _templateImporting = false;
+            RenderTemplateImportStatus();
             await RefreshTemplateImportStatusAsync();
         }
     }
@@ -551,8 +592,26 @@ public partial class PageSetupAyakaleaf
         if (ModAnimation.AniControlEnabled != 0)
             return;
         ConfigService.TrySetValue(sender.Tag?.ToString() ?? "", sender.Checked ?? false);
-        if (user)
+        if (user && sender != CheckCleanCache && sender != CheckCompactVhdx)
             HintService.Hint(Lang.Text("Setup.Ayakaleaf.RestartHint"), log: false);
+    }
+
+    private void DiskValueLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (ModAnimation.AniControlEnabled != 0 || sender is not MyTextBox box) return;
+        var (min, max, previous) = box == TextCacheHours
+            ? (1, 168, DiskMaintenanceService.CacheHours)
+            : box == TextOutputMinutes ? (5, 90, DiskMaintenanceService.OutputMinutes)
+            : (0, 10240, Config.Ayakaleaf.DiskWarningGiB);
+        if (!int.TryParse(box.Text.Trim(), out var value) || value < min || value > max)
+        {
+            box.Text = previous.ToString();
+            HintService.Hint($"{Lang.Text("Setup.Ayakaleaf.Disk.Range")} {min}–{max}", log: false);
+            return;
+        }
+        if (box == TextCacheHours) Config.Ayakaleaf.CompileCacheHours = value;
+        else if (box == TextOutputMinutes) Config.Ayakaleaf.OutputCacheMinutes = value;
+        else Config.Ayakaleaf.DiskWarningGiB = value;
     }
 
     private void RadioBoxChange(object senderRaw, ModBase.RouteEventArgs e)
