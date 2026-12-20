@@ -133,7 +133,9 @@ public sealed partial class RpcService
                 var app = Lifecycle.CurrentApplication;
                 app.Dispatcher.BeginInvoke(() =>
                 {
-                    var window = app.MainWindow!;
+                    if (Lifecycle.HasShutdownStarted || app.MainWindow is not { } window) return;
+                    // Activate alone cannot bring back a launcher hidden behind an open workbench.
+                    if (!window.IsVisible) window.Show();
                     if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
                     if (!window.Topmost)
                     {

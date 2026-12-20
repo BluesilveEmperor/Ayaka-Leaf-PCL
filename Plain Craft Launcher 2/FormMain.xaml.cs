@@ -55,6 +55,7 @@ public partial class FormMain
     // 窗口加载
     private bool isWindowLoadFinished;
     private readonly DragHelper _helper = new();
+    private readonly LauncherWindowLifetime _windowLifetime;
 
     /// <summary>把本地同步通知（冲突 / 错误 / 信息）转为中文气泡提示（US11 / FR-017）。</summary>
     private static void ShowSyncNotice(SyncNotice notice)
@@ -78,6 +79,7 @@ public partial class FormMain
         ThemeService.ColorThemeChanged += theme => ThemeManager.ThemeRefresh((int)theme);
         // 窗体参数初始化
         ModMain.frmMain = this;
+        _windowLifetime = new LauncherWindowLifetime(this, () => EndProgram(true));
         ModMain.frmServiceLeft = new PageServiceLeft();
         ModMain.frmServiceRight = new PageServiceRight();
         // 版本号改变
@@ -137,7 +139,8 @@ public partial class FormMain
                 _helper.HwndSource = HwndSource.FromHwnd(windowInterop.Handle);
                 _helper.AddHook();
             };
-            Closing += (_, _) => _helper.RemoveHook();
+            // Closing 可能仅隐藏主窗口，实际销毁窗口时再移除拖放钩子。
+            Closed += (_, _) => _helper.RemoveHook();
             _helper.DragDrop += (_, _) => FileDrag(_helper.DropFilePaths);
         }
 
@@ -519,8 +522,9 @@ public partial class FormMain
     // 关闭
     private void FormMain_Closing(object sender, CancelEventArgs e)
     {
-        EndProgram(true);
+        if (Lifecycle.HasShutdownStarted || ModBase.isProgramEnded) return;
         e.Cancel = true;
+        _windowLifetime.CloseLauncher();
     }
 
     /// <summary>
@@ -530,9 +534,17 @@ public partial class FormMain
     /// <param name="isUpdating">是否正在更新重启</param>
     public void EndProgram(bool sendWarning, bool isUpdating = false)
     {
+        if (Lifecycle.HasShutdownStarted || ModBase.isProgramEnded) return;
+        if (sendWarning && WslcInterop.OfflineMaintenance)
+        {
+            if (!IsVisible) ShowWindowToTop();
+            HintService.Hint("虚拟磁盘正在压缩或迁移，请等待完成后再退出。", HintType.Info);
+            return;
+        }
         // 发出警告
         if (sendWarning && ModNet.HasDownloadingTask())
         {
+            if (!IsVisible) ShowWindowToTop();
             if (ModMain.MyMsgBox(Lang.Text("Main.Exit.HasDownloadingTask"), Lang.Text("Common.Dialog.Title"), Lang.Text("Common.Action.Confirm"), Lang.Text("Common.Action.Cancel")) == 1)
                 // 强行结束下载任务
                 ModBase.RunInNewThread(() =>
@@ -555,7 +567,8 @@ public partial class FormMain
             VideoBack.Source = null;
             VideoBack.Close();
             IsHitTestVisible = false;
-            if (RenderTransform is null)
+            // 最后一个工作窗口关闭时主窗口已经隐藏，无需播放退出动画。
+            if (IsVisible && RenderTransform is null)
             {
                 var transformPos = new TranslateTransform(0d, 0d);
                 var transformRotate = new RotateTransform(0d);
@@ -632,10 +645,8 @@ public partial class FormMain
         Lifecycle.Shutdown((int)returnCode, force);
     }
 
-    private void BtnTitleClose_Click(object sender, EventArgs e)
-    {
-        EndProgram(true);
-    }
+    // 标题栏关闭、Alt+F4 和任务栏关闭统一走 FormMain_Closing。
+    private void BtnTitleClose_Click(object sender, EventArgs e) => Close();
 
     // 移动
     private void FormDragMove(object sender, MouseButtonEventArgs e)
