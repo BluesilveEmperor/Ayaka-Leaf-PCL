@@ -90,8 +90,38 @@ internal static class Checks
         Require(ids.Count == 63 && TemplateLibraryService.GetTemplates().Count == 5, "registry scope");
         Require(TemplateLibraryService.GetGalleryTemplate("../pku-master") == null, "invalid id");
         Console.WriteLine("PASS: 63 resource exports and startup scope");
+        CheckBrowserGallery(ids);
         CheckPipeline().GetAwaiter().GetResult();
         app.Shutdown();
+    }
+
+    static void CheckBrowserGallery(HashSet<string> ids)
+    {
+        using var archive = new MemoryStream();
+        BrowserGalleryBundle.Write(archive);
+        archive.Position = 0;
+        using var tar = new System.Formats.Tar.TarReader(archive);
+        var files = new Dictionary<string, byte[]>();
+        while (tar.GetNextEntry() is { } entry)
+        {
+            using var data = new MemoryStream();
+            entry.DataStream!.CopyTo(data);
+            files.Add(entry.Name, data.ToArray());
+        }
+        Require(files.Count == 5 + ids.Count * 2, "browser file count");
+        foreach (var name in new[] { "index.html", "gallery.css", "gallery.js", "catalog.js", "gallery-nav.js" })
+            Require(files[name].Length > 0, name);
+        string script = Encoding.UTF8.GetString(files["gallery-nav.js"]);
+        Require(!script.Contains("__AYAKA_ORIGINS__") && script.Contains("/ayaka-gallery/"), "browser navigation");
+        foreach (var id in ids)
+        {
+            Require(files[$"preview/{id}.png"].SequenceEqual(
+                TemplateLibraryService.LoadPreview(TemplateLibraryService.GetGalleryTemplate(id)!)!), "browser preview " + id);
+            using var project = new ZipArchive(new MemoryStream(files[$"packages/{id}.zip"]));
+            Require(project.GetEntry("main.tex") != null && project.GetEntry("preview.png") == null &&
+                project.GetEntry("template.json") == null, "browser ZIP " + id);
+        }
+        Console.WriteLine($"PASS: browser navigation, {ids.Count} previews and project ZIPs");
     }
 
     static async Task CheckPipeline()

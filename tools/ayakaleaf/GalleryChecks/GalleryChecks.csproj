@@ -10,6 +10,9 @@
     <Compile Include="..\..\..\PCL.Core\Ayakaleaf\TemplateLibraryService.cs" Link="TemplateLibraryService.cs" />
     <Compile Include="..\..\..\PCL.Core\Ayakaleaf\TemplateGalleryImportService.cs" Link="TemplateGalleryImportService.cs" />
     <Resource Include="..\..\..\Plain Craft Launcher 2\Resources\ayakaleaf\templates\*.zip" Link="Resources\ayakaleaf\templates\%(Filename)%(Extension)" />
+    <Compile Include="..\..\..\PCL.Core\Ayakaleaf\BrowserGalleryBundle.cs" Link="BrowserGalleryBundle.cs" />
+    <Resource Include="..\..\..\Plain Craft Launcher 2\Resources\ayakaleaf\gallery-nav.js" Link="Resources\ayakaleaf\gallery-nav.js" />
+    <Resource Include="..\..\..\Plain Craft Launcher 2\Resources\ayakaleaf\gallery\*" Link="Resources\ayakaleaf\gallery\%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\..\Plain Craft Launcher 2\Resources\ayakaleaf\gallery\catalog.js" LogicalName="Catalog" />
   </ItemGroup>
 </Project>
