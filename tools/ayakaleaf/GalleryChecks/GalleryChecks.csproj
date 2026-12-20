@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\..\PCL.Core\Ayakaleaf\TemplateLibraryService.cs" Link="TemplateLibraryService.cs" />
+    <Compile Include="..\..\..\PCL.Core\Ayakaleaf\TemplateGalleryImportService.cs" Link="TemplateGalleryImportService.cs" />
+    <Resource Include="..\..\..\Plain Craft Launcher 2\Resources\ayakaleaf\templates\*.zip" Link="Resources\ayakaleaf\templates\%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\..\Plain Craft Launcher 2\Resources\ayakaleaf\gallery\catalog.js" LogicalName="Catalog" />
+  </ItemGroup>
+</Project>

@@ -86,6 +86,9 @@ public sealed record TemplateCreateResult(
     AyakaleafAccount? Account,
     string? SessionId)
 {
+    /// <summary>项目已创建，但服务端未确认编译器设置。应打开原项目，避免重复上传。</summary>
+    public bool CompilerSetupFailed { get; init; }
+
     /// <summary>创建成功。</summary>
     public static TemplateCreateResult Created(
         AyakaleafAccount account, string sessionId, string projectId) =>
@@ -163,13 +166,56 @@ public static class TemplateLibraryService
         Templates.FirstOrDefault(t =>
             string.Equals(t.TemplateId, templateId, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>按模板标识取搜索关键词（写入 descriptionMD，供画廊关键词搜索命中）。</summary>
+    internal static string GetSearchKeywords(string templateId) => templateId switch
+    {
+        "exam" => "试卷 考试 出卷 期中 期末 单元测验 中学 选择题 填空题 解答题 exam paper test",
+        "answersheet" => "答题卡 涂卡 准考证号 客观题 主观题 密封线 answer sheet",
+        "thesis" => "毕设 毕业设计 毕业论文 本科 论文 参考文献 GB/T 7714 学位论文 thesis",
+        "contest" => "竞赛 数学建模 建模 报告 摘要 模型 contest 数模",
+        "journal" => "期刊 投稿 双栏 学术论文 中文期刊 中图分类号 journal paper",
+        _ => templateId,
+    };
+
+    /// <summary>本地画廊另含高校与期刊起步工程，仅由用户主动创建，不参与服务启动时的全量编译。</summary>
+    public static TemplateInfo? GetGalleryTemplate(string id)
+    {
+        var builtIn = GetTemplate(id);
+        if (builtIn is not null) return builtIn;
+        bool journal = Regex.IsMatch(id, @"^jr-[a-z]{2,16}\z");
+        if (!journal && !Regex.IsMatch(id, @"^[a-z]{2,12}-(bachelor|master|doctor)\z")) return null;
+
+        using var package = OpenPackage($"Resources/ayakaleaf/templates/{id}.zip");
+        var manifest = package?.GetEntry("template.json");
+        if (manifest is null) return null;
+        using var stream = manifest.Open();
+        using var doc = JsonDocument.Parse(stream);
+        var meta = doc.RootElement;
+        string Read(string key) => meta.GetProperty(key).GetString() ?? throw new InvalidDataException(key);
+        var engine = Read("engine");
+        if (Read("id") != id || Read("entry") != "main.tex" ||
+            Read("category") != (journal ? "journal" : "thesis") ||
+            (engine != "xelatex" && !(journal && engine == "pdflatex"))) return null;
+        return new TemplateInfo(id, journal ? TemplateCategory.Journal : TemplateCategory.Thesis, Read("title"), Read("description"),
+            Read("version"), Read("entry"), engine, Read("minImageVariant"));
+    }
+
+    /// <summary>导出与项目上传完全相同的压缩包，离线可用，不包含预览和元数据。</summary>
+    public static byte[] ExportProjectZip(TemplateInfo template)
+    {
+        var bytes = BuildUploadZip(template, out var count);
+        if (count == 0)
+            throw new InvalidDataException($"模板 {template.Title} 的内容包为空。");
+        return bytes;
+    }
+
     /// <summary>
     /// 读取模板预览图（zip 内 <c>preview.png</c>）。
     /// </summary>
     /// <returns>PNG 字节；资源缺失或格式非法时返回 null（页面显示占位）。</returns>
     public static byte[]? LoadPreview(TemplateInfo template)
     {
-        using var zip = OpenPackage(template, out _);
+        using var zip = OpenPackage(template.PackageResourcePath);
         var entry = zip?.GetEntry("preview.png");
         if (entry is null)
             return null;
@@ -199,9 +245,7 @@ public static class TemplateLibraryService
         byte[] uploadZip;
         try
         {
-            uploadZip = BuildUploadZip(template, out var entryCount);
-            if (entryCount == 0)
-                return TemplateCreateResult.Fail($"模板 {template.Title} 的内容包为空，无法创建项目。");
+            uploadZip = ExportProjectZip(template);
         }
         catch (Exception ex)
         {
@@ -242,8 +286,22 @@ public static class TemplateLibraryService
         // 4) 上传导入：POST /project/new/upload（multipart：name + qqfile）
         try
         {
-            return await UploadAndCreateAsync(account, sessionId, csrf, template, displayName, uploadZip, ct)
+            var created = await UploadAndCreateAsync(account, sessionId, csrf, template, displayName, uploadZip, ct)
                 .ConfigureAwait(false);
+            if (created.Status != TemplateCreateStatus.Created) return created;
+
+            // 上传只创建项目，不会根据模板元数据自动选择中文编译器。
+            try
+            {
+                await SetProjectCompilerAsync(sessionId, csrf, created.ProjectId!, template.Engine, ct)
+                    .ConfigureAwait(false);
+                return created;
+            }
+            catch (Exception ex)
+            {
+                LogWrapper.Warn(ex, $"[Ayakaleaf] 模板项目 {created.ProjectId} 已创建，但编译器设置未确认");
+                return created with { CompilerSetupFailed = true };
+            }
         }
         catch (OperationCanceledException)
         {
@@ -255,34 +313,44 @@ public static class TemplateLibraryService
         }
     }
 
-    /// <summary>打开模板包 zip（WPF 打包资源）。</summary>
-    private static ZipArchive? OpenPackage(TemplateInfo template, out byte[] zipBytes)
+    /// <summary>
+    /// 为新建项目和画廊临时项目设置编译器：<c>POST /project/&lt;id&gt;/settings</c>，body <c>{"compiler":…}</c>
+    /// （值取 <see cref="TemplateInfo.Engine"/>，如 xelatex；会话 + CSRF）。
+    /// </summary>
+    internal static async Task SetProjectCompilerAsync(
+        string sessionId, string csrf, string projectId, string compiler, CancellationToken ct)
     {
-        Stream? stream = null;
+        var payload = JsonSerializer.Serialize(new Dictionary<string, string> { ["compiler"] = compiler });
+        using var request = new HttpRequestMessage(
+            HttpMethod.Post, $"{AyakaleafService.BaseUrl}/project/{projectId}/settings")
+        {
+            Content = new StringContent(payload, Encoding.UTF8, "application/json"),
+        };
+        request.Headers.TryAddWithoutValidation("Cookie", "overleaf.sid=" + sessionId);
+        request.Headers.TryAddWithoutValidation("X-CSRF-TOKEN", csrf);
+        request.Headers.TryAddWithoutValidation("Accept", "application/json");
+
+        using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
+            .ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException(
+                $"设置编译器（{compiler}）失败：服务端返回 HTTP {(int)response.StatusCode}");
+    }
+
+    /// <summary>打开模板包 zip（WPF 打包资源）。</summary>
+    private static ZipArchive? OpenPackage(string resourcePath)
+    {
         try
         {
-            // <Resource Include="Resources\**" /> 嵌入主程序集，pack URI 相对应用程序解析
-            stream = Application.GetResourceStream(
-                new Uri($"pack://application:,,,/{template.PackageResourcePath}", UriKind.Absolute))?.Stream;
-            if (stream is null)
-            {
-                zipBytes = Array.Empty<byte>();
-                return null;
-            }
-            using (stream)
-            {
-                var buffer = new MemoryStream();
-                stream.CopyTo(buffer);
-                zipBytes = buffer.ToArray();
-            }
-            return new ZipArchive(new MemoryStream(zipBytes, writable: false), ZipArchiveMode.Read);
+            using var stream = Application.GetResourceStream(
+                new Uri($"pack://application:,,,/{resourcePath}", UriKind.Absolute))?.Stream;
+            if (stream is null) return null;
+            using var buffer = new MemoryStream();
+            stream.CopyTo(buffer);
+            return new ZipArchive(new MemoryStream(buffer.ToArray(), writable: false), ZipArchiveMode.Read);
         }
-        catch
-        {
-            stream?.Dispose();
-            zipBytes = Array.Empty<byte>();
-            return null;
-        }
+        catch (IOException) { return null; }
+        catch (InvalidDataException) { return null; }
     }
 
     /// <summary>
@@ -292,7 +360,7 @@ public static class TemplateLibraryService
     /// </summary>
     internal static byte[] BuildUploadZip(TemplateInfo template, out int entryCount)
     {
-        using var package = OpenPackage(template, out _);
+        using var package = OpenPackage(template.PackageResourcePath);
         if (package is null)
             throw new InvalidOperationException($"未找到模板资源 {template.PackageResourcePath}。");
 
@@ -300,6 +368,8 @@ public static class TemplateLibraryService
         using (var upload = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
         {
             entryCount = 0;
+            if (package.GetEntry("content/" + template.Entry) is null)
+                throw new InvalidDataException($"模板 {template.Title} 缺少入口文件 {template.Entry}。");
             foreach (var entry in package.Entries)
             {
                 if (!entry.FullName.StartsWith("content/", StringComparison.OrdinalIgnoreCase))

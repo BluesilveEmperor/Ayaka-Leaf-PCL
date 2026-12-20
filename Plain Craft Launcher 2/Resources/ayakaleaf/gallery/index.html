@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>LaTeX 模板画廊 · Ayaka Leaf</title>
+<link rel="stylesheet" href="gallery.css">
+</head>
+<body>
+<svg width="0" height="0" class="symbols" aria-hidden="true"><defs>
+<symbol id="book" viewBox="0 0 24 24"><path d="M5 3h14v18l-7-5-7 5z"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="10.7" cy="10.7" r="7.3"/><path d="m16.2 16.2 5 5"/></symbol>
+<symbol id="college" viewBox="0 0 24 24"><path d="m2 8 10-5 10 5H2zm3 3v7m5-7v7m4-7v7m5-7v7M2 21h20"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7"/></symbol>
+<symbol id="open" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-9 9m-1-8H4v15h15v-6"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+<symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5m0-3v-.3"/></symbol>
+</defs></svg>
+<header class="top">
+  <button class="brand" id="home" aria-label="Ayaka Leaf 首页"><svg viewBox="0 0 36 36" aria-hidden="true"><path fill="currentColor" d="M31 2C19 9 1 3 3 22c1 6 5 9 11 9 16 0 20-17 17-29Z"/><path d="M2 34C6 24 20 21 27 10M13 23l1-8m2 6 7 1" stroke="white" stroke-width="1.9" fill="none" stroke-linecap="round"/></svg>Ayaka Leaf</button>
+  <nav aria-label="主要功能">
+    <button data-tab="all">模板画廊</button>
+    <button data-tab="journals">期刊投稿</button>
+    <button data-tab="schools">高校索引</button>
+    <button data-tab="saved">我的收藏<span id="savedCount"></span></button>
+  </nav>
+  <div class="end">
+    <button class="outline" id="server" hidden>工作台画廊<svg class="i"><use href="#open"/></svg></button>
+    <button class="outline" id="help">使用说明</button>
+  </div>
+</header>
+<main id="browse" class="wrap">
+  <div class="access" role="group" aria-label="获取方式"><span>获取方式</span><div id="modes"></div></div>
+  <section class="hero">
+    <div class="eyebrow" aria-hidden="true">{ayaka leaf template gallery}</div>
+    <h1 id="sectionName">LaTeX 模板</h1>
+    <p id="intro"></p>
+    <form role="search" id="find">
+      <div class="searchbox"><svg class="i"><use href="#search"/></svg><input id="q" type="search" aria-label="搜索模板" autocomplete="off" maxlength="100"></div>
+      <button class="green">搜索</button>
+    </form>
+  </section>
+<section id="categories" aria-labelledby="categoriesTitle">
+  <div class="heading">
+    <h2 id="categoriesTitle">模板分类</h2>
+    <button class="link" id="viewAll">浏览全部模板 <svg class="i"><use href="#arrow"/></svg></button>
+  </div>
+  <div class="categories">
+    <button data-kind="journal">
+      <svg viewBox="0 0 400 240" aria-hidden="true" class="coral">
+        <rect x="76" y="25" width="248" height="24" rx="12" class="honey"/>
+        <rect x="142" y="59" width="116" height="13" rx="6.5" class="honey"/>
+        <rect x="76" y="91" width="115" height="65" rx="8" class="paper"/>
+        <path d="M87 145l30-29 22 18 23-23 19 34Z" class="mint"/>
+        <circle cx="104" cy="108" r="7" class="honey"/>
+        <g stroke="var(--honey)" stroke-width="14" stroke-linecap="round">
+          <path d="M83 175h101M83 201h76M216 98h101m-101 26h101m-101 26h65"/>
+        </g>
+        <rect x="209" y="168" width="115" height="40" rx="8" class="paper"/>
+      </svg>
+      <strong>期刊投稿</strong><span>按期刊、学科或出版社查找投稿模板。</span>
+    </button>
+    <button data-kind="school">
+      <svg viewBox="0 0 400 240" aria-hidden="true" class="honey">
+        <path class="lilac" d="M111 89h176v43q-87 48-176 0Z"/>
+        <path class="plum" d="M53 72q-5-3 0-6l142-43q5-2 10 0l142 43q5 3 0 6l-142 45q-5 2-10 0Z"/>
+        <path d="M200 68l110 21v38" stroke="var(--paper)" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+        <circle class="paper" cx="200" cy="68" r="8"/>
+        <path class="coral" d="M298 151l6-24a7 7 0 0 1 12 0l6 24q-12 5-24 0Z"/>
+        <rect x="66" y="167" width="266" height="44" rx="21" class="mint"/>
+        <rect x="74" y="177" width="261" height="24" rx="12" class="paper"/>
+        <path class="coral" d="M122 177h21v47l-10-8-11 8Z"/>
+      </svg>
+      <strong>高校论文</strong><span>按学校和学位查找本科、硕士或博士论文模板。</span>
+    </button>
+    <button data-kind="thesis">
+      <svg viewBox="0 0 400 240" aria-hidden="true" class="mint">
+        <rect x="56" y="49" width="55" height="166" rx="5" class="lilac"/>
+        <rect x="119" y="30" width="44" height="185" rx="5" class="paper"/>
+        <rect x="171" y="62" width="36" height="153" rx="5" class="coral"/>
+        <rect x="215" y="22" width="34" height="193" rx="5" class="plum"/>
+        <path d="M56 75h55m-55 10h55m104 103h34" stroke="var(--paper)" stroke-width="5"/>
+        <rect x="132" y="51" width="18" height="48" rx="4" class="honey"/>
+        <g transform="rotate(-16 304 129)">
+          <rect x="278" y="47" width="52" height="166" rx="5" class="paper"/>
+          <path d="M278 72h52m-52 111h52" stroke="var(--lilac)" stroke-width="8"/>
+        </g>
+      </svg>
+      <strong>通用学位论文</strong><span>从封面、摘要和目录开始，搭建论文框架。</span>
+    </button>
+    <button data-kind="exam">
+      <svg viewBox="0 0 400 240" aria-hidden="true" class="mint">
+        <rect x="62" y="27" width="276" height="216" rx="10" class="paper"/>
+        <rect x="144" y="16" width="112" height="30" rx="9" class="plum"/>
+        <path d="M151 87h141m-141 54h109m-109 54h130" fill="none" stroke="var(--lilac)" stroke-width="18" stroke-linecap="round"/>
+        <circle cx="111" cy="87" r="17" class="coral"/><circle cx="111" cy="141" r="17" class="honey"/><circle cx="111" cy="195" r="17" class="coral"/>
+        <path d="M102 86l7 7 12-13m-19 60 7 7 12-13m-19 60 7 7 12-13" fill="none" stroke="white" stroke-width="5" stroke-linecap="round"/>
+      </svg>
+      <strong>教学考试</strong><span>制作数学试卷，或排版可打印的答题卡。</span>
+    </button>
+    <button data-kind="contest">
+      <svg viewBox="0 0 400 240" aria-hidden="true" class="coral">
+        <rect x="57" y="38" width="286" height="166" rx="10" class="paper"/>
+        <g class="mint"><rect x="88" y="122" width="38" height="59" rx="5"/><rect x="150" y="95" width="38" height="86" rx="5"/>
+        <rect x="212" y="115" width="38" height="66" rx="5"/><rect x="274" y="78" width="38" height="103" rx="5"/></g>
+        <path d="M107 100l62-29 62 24 62-60" fill="none" stroke="var(--plum)" stroke-width="9" stroke-linejoin="round"/>
+        <g class="honey"><circle cx="107" cy="100" r="12"/><circle cx="169" cy="71" r="12"/><circle cx="231" cy="95" r="12"/><circle cx="293" cy="35" r="12"/></g>
+      </svg>
+      <strong>竞赛报告</strong><span>组织建模思路、公式、图表与结果分析。</span>
+    </button>
+    <button data-kind="all">
+      <svg viewBox="0 0 400 240" aria-hidden="true" class="honey">
+        <rect x="52" y="33" width="296" height="174" rx="10" class="paper"/>
+        <rect x="67" y="48" width="125" height="64" rx="6" class="mint"/>
+        <rect x="208" y="48" width="125" height="64" rx="6" class="lilac"/>
+        <rect x="67" y="128" width="125" height="64" rx="6" class="coral"/>
+        <rect x="208" y="128" width="125" height="64" rx="6" class="mint"/>
+      </svg>
+      <strong>全部模板</strong><span>浏览完整目录，按名称、学位或获取方式筛选。</span>
+    </button>
+  </div>
+</section>
+<section id="results" aria-labelledby="title">
+  <div class="heading">
+    <h2 id="title" tabindex="-1"></h2><span id="count" aria-live="polite"></span>
+    <div class="controls">
+      <select aria-label="模板分类" id="kinds"></select>
+      <select aria-label="排序" id="sort"><option value="default">推荐排序</option><option value="name">名称 A–Z</option><option value="city">按城市</option></select>
+    </div>
+  </div>
+  <div class="toolbar"><div id="levels" role="group" aria-label="学位"></div>
+<div id="journalFilters" hidden>
+ <select aria-label="学科方向" id="subject"></select>
+ <select aria-label="出版社或系列" id="publisher"></select>
+ <select aria-label="版式" id="layout"></select>
+</div><button id="reset" hidden>清除筛选</button></div>
+<div id="shortcuts" hidden><span>常用期刊</span><button data-query="TOG">TOG</button><button data-query="TVCG">TVCG</button><button data-query="CGF">CGF</button><button data-query="SIIMS">SIIMS</button><button data-query="TIP">TIP</button><button data-query="计算机学报">计算机学报</button></div>
+<div class="cards" id="cards"></div><div id="empty" hidden><h3></h3><p></p><button class="green" id="recover">查看全部模板</button></div>
+<div id="pager" aria-label="翻页"></div>
+</section>
+</main>
+<footer id="galleryFooter" class="wrap">使用前请核对模板版本、格式要求及使用许可。</footer>
+<dialog id="detail" class="wrap" aria-labelledby="name"></dialog>
+<dialog id="instructions" aria-labelledby="helpTitle"><button class="icon close" aria-label="关闭" id="exitHelp"><svg class="i"><use href="#close"/></svg></button>
+<h2 id="helpTitle">怎样使用模板</h2>
+<h3>本地可用</h3><p>高校模板先选择学位。下载单个 ZIP，在工作台选择「新建项目 → 上传项目」。主文件为 main.tex，按详情选择 pdfLaTeX 或 XeLaTeX。建议使用 TeX Live 2026 完整版。启动器内可直接点「用此模板新建」。</p>
+<h3>期刊投稿</h3><p>可搜刊名、缩写或文档类。在期刊页按学科、出版社和版式筛选。本地工程为独立编写的示例，关联刊名用于检索，同一版式可能被多刊共用。请按投稿指南核对匿名要求、页数、参考文献及宏包版本。</p><h3>上游下载</h3><p>打开维护者发布的压缩包。共用工程可能需要在主文件里调整学位选项。按上游说明选择主文件、编译器和字体。</p>
+<h3>查看来源</h3><p>打开相应的模板页面或项目，按说明取得模板。部分仓库还需要生成文档类或补充院系附件。请先检查外部工程内容再编译。</p>
+<p>高校起步工程是独立编写的排版示例，未获学校认证。收藏保存在当前浏览器或启动器内。</p></dialog>
+<div id="notice" role="status" hidden></div>
+<script src="catalog.js"></script>
+<script src="gallery.js"></script>
+</body></html>

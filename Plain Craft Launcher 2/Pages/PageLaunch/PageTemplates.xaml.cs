@@ -156,7 +156,10 @@ public partial class PageTemplates
                     if (result.Status == TemplateCreateStatus.Created)
                     {
                         LabStatus.Text = $"已从「{template.Title}」创建项目，正在打开工作台…";
-                        HintService.Hint($"已从「{template.Title}」创建项目", HintType.Success);
+                        if (result.CompilerSetupFailed)
+                            HintService.Hint($"已创建项目，请在项目中手动选择 {template.Engine}。", HintType.Error);
+                        else
+                            HintService.Hint($"已从「{template.Title}」创建项目", HintType.Success);
                         new WorkbenchWindow(result.Account!, result.SessionId!,
                             "/project/" + result.ProjectId).Show();
                     }

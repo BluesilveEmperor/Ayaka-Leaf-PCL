@@ -177,6 +177,7 @@ public partial class WorkbenchWindow
             await InjectCompileErrorsZhAsync();
             await InjectImportErrorsZhAsync();
             await InjectPdfReverseSyncAsync();
+            if (!_isGuestMode) await InjectGalleryNavigationAsync();
             EnterWorkbench();
         }
         catch (Exception ex)
@@ -532,6 +533,11 @@ public partial class WorkbenchWindow
 
             switch (type.GetString())
             {
+                case "ayaka:openTemplateGallery":
+                    if (!_isGuestMode && sender is CoreWebView2 core &&
+                        IsGalleryPage(e.Source) && IsGalleryPage(core.Source))
+                        TemplateGalleryWindow.OpenGallery();
+                    break;
                 case "ayaka:setInterfaceLanguage":
                     SaveInterfaceLanguage(root);
                     break;
@@ -860,6 +866,37 @@ public partial class WorkbenchWindow
         cookie.IsSecure = false;
         manager.AddOrUpdateCookie(cookie);
     }
+
+    // 画廊入口仅挂在当前工作台的网页导航栏，访客窗口不注册脚本。
+    private readonly HashSet<string> _galleryOrigins = new(StringComparer.OrdinalIgnoreCase);
+
+    private async Task InjectGalleryNavigationAsync()
+    {
+        const string resource = "Resources/ayakaleaf/gallery-nav.js";
+        try
+        {
+            using var stream = Basics.GetResourceStream(resource) ?? throw new FileNotFoundException(resource);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            foreach (var lang in AyakaleafService.GetEnabledLanguages())
+            {
+                _galleryOrigins.Add(AyakaleafService.BaseUrlForLanguage(lang));
+                _galleryOrigins.Add(AyakaleafService.BrowserUrlForLanguage(lang));
+            }
+
+            var script = reader.ReadToEnd().Replace("__AYAKA_ORIGINS__", JsonSerializer.Serialize(_galleryOrigins));
+            await Web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(script);
+        }
+        catch (Exception ex)
+        {
+            LogWrapper.Warn(ex, "[Ayakaleaf] 工作台模板画廊入口加载失败");
+        }
+    }
+
+    private bool IsGalleryPage(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+        _galleryOrigins.Contains(uri.GetLeftPart(UriPartial.Authority)) &&
+        (uri.AbsolutePath is "/" or "/project" or "/project/" or "/templates" ||
+         uri.AbsolutePath.StartsWith("/templates/", StringComparison.Ordinal));
 
     private async void Web_NavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs e)
     {

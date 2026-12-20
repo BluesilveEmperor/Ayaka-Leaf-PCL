@@ -48,7 +48,7 @@ public sealed record TemplateImportItem(
     string Message);
 
 /// <summary>一轮模板画廊导入运行（US2 / US3 状态展示数据源）。</summary>
-public sealed class GalleryImportRun
+public sealed record GalleryImportRun
 {
     /// <summary>触发方式（自动 / 手动）。</summary>
     public GalleryImportTrigger Trigger { get; init; }
@@ -60,16 +60,22 @@ public sealed class GalleryImportRun
     public DateTimeOffset StartedAtUtc { get; init; }
 
     /// <summary>本轮结束时间（UTC；运行中为 null）。</summary>
-    public DateTimeOffset? FinishedAtUtc { get; internal set; }
+    public DateTimeOffset? FinishedAtUtc { get; init; }
 
     /// <summary>是否仍在运行。</summary>
-    public bool IsRunning { get; internal set; }
+    public bool IsRunning { get; init; }
 
     /// <summary>整轮未执行或提前终止的全局原因（如「服务端不支持模板画廊」「未登录本地用户」「当前账号无模板管理权限」）；完整跑完无全局异常时为 null。</summary>
-    public string? NotSupportedReason { get; internal set; }
+    public string? NotSupportedReason { get; init; }
+
+    /// <summary>本轮计划处理的模板数，重试时只计失败项。</summary>
+    public int Total { get; init; }
+    public string? CurrentTitle { get; init; }
+    public bool CanRetry => !IsRunning && NotSupportedReason is null &&
+        Items.Any(item => item.Status == TemplateImportStatus.Failed);
 
     /// <summary>逐模板导入结果（整轮未执行时按模板填充 Skipped / Failed 占位）。</summary>
-    public IReadOnlyList<TemplateImportItem> Items { get; internal set; } = Array.Empty<TemplateImportItem>();
+    public IReadOnlyList<TemplateImportItem> Items { get; init; } = Array.Empty<TemplateImportItem>();
 }
 
 /// <summary>
@@ -93,13 +99,19 @@ public sealed class GalleryImportRun
 /// </summary>
 public static class TemplateGalleryImportService
 {
-    /// <summary>导入互斥门：同一时刻仅一轮导入；重入直接返回进行中的运行。</summary>
-    private static readonly SemaphoreSlim ImportGate = new(1, 1);
-
     /// <summary>LastRun / IsImporting 的跨线程读写锁。</summary>
     private static readonly object StateGate = new();
 
     private static GalleryImportRun? _lastRun;
+
+    // 快照只在锁内整体替换。订阅者自行切回 UI 线程，不需要轮询容器。
+    public static event Action? ProgressChanged;
+
+    private static void NotifyProgress()
+    {
+        try { ProgressChanged?.Invoke(); }
+        catch (Exception ex) { LogWrapper.Warn(ex, "[Ayakaleaf] 画廊状态刷新失败"); }
+    }
 
     private static readonly HttpClient Http = CreateClient();
 
@@ -153,25 +165,32 @@ public static class TemplateGalleryImportService
     /// <param name="forceUpdate">强制更新：画廊已存在同名模板时覆盖（服务端 version+1）。</param>
     /// <param name="trigger">触发方式（自动 / 手动，仅用于记录与展示）。</param>
     /// <param name="ct">取消令牌。</param>
-    public static async Task<GalleryImportRun> ImportAllAsync(
+    public static Task<GalleryImportRun> ImportAllAsync(
         string localUserName,
         bool forceUpdate,
         GalleryImportTrigger trigger,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        RunAsync(localUserName, forceUpdate, trigger, null, ct);
+
+    /// <summary>只重试上次失败项。若上次是强制更新，调用方须再次确认覆盖。</summary>
+    public static Task<GalleryImportRun> RetryFailedAsync(
+        string localUserName, GalleryImportRun previous, CancellationToken ct = default)
     {
-        // R10 防重入：非阻塞占门，占不到即返回进行中的运行
-        if (!ImportGate.Wait(0))
+        ArgumentNullException.ThrowIfNull(previous);
+        if (!previous.CanRetry) throw new InvalidOperationException("没有可重试的失败模板。");
+        return RunAsync(localUserName, previous.ForceUpdate, GalleryImportTrigger.Manual, previous, ct);
+    }
+
+    private static async Task<GalleryImportRun> RunAsync(
+        string localUserName, bool forceUpdate, GalleryImportTrigger trigger,
+        GalleryImportRun? retry, CancellationToken ct)
+    {
+        var templates = TemplateLibraryService.GetTemplates();
+        if (retry is not null)
         {
-            lock (StateGate)
-            {
-                if (_lastRun is { IsRunning: true } inProgress)
-                {
-                    LogWrapper.Info("[Ayakaleaf] 模板画廊导入已在进行中，本次触发不重复执行（返回进行中的运行）");
-                    return inProgress;
-                }
-            }
-            // 占不到门但无进行中运行 = 上轮正在收尾的极小窗口：等待占门
-            await ImportGate.WaitAsync(ct).ConfigureAwait(false);
+            var ids = retry.Items.Where(i => i.Status == TemplateImportStatus.Failed)
+                .Select(i => i.TemplateId).ToHashSet(StringComparer.Ordinal);
+            templates = templates.Where(t => ids.Contains(t.TemplateId)).ToArray();
         }
 
         var run = new GalleryImportRun
@@ -179,18 +198,25 @@ public static class TemplateGalleryImportService
             Trigger = trigger,
             ForceUpdate = forceUpdate,
             StartedAtUtc = DateTimeOffset.UtcNow,
+            Total = templates.Count,
             IsRunning = true,
         };
-        lock (StateGate) _lastRun = run;
+        // 检查重入与登记同一把锁，避免两次点击在占门和写入 LastRun 之间排成两轮。
+        lock (StateGate)
+        {
+            if (_lastRun is { IsRunning: true } current) return current;
+            if (retry is not null && !ReferenceEquals(retry, _lastRun))
+                throw new InvalidOperationException("导入记录已改变，请重新确认重试范围。");
+            _lastRun = run;
+        }
 
-        LogWrapper.Info("[Ayakaleaf] 模板画廊导入开始" +
-            $"（{(trigger == GalleryImportTrigger.Auto ? "自动" : "手动")}{(forceUpdate ? "，强制更新" : "")}）");
-
-        var templates = TemplateLibraryService.GetTemplates();
         var results = new Dictionary<string, TemplateImportItem>();
         string? abortReason = null;
         try
         {
+            NotifyProgress();
+            LogWrapper.Info($"[Ayakaleaf] 模板画廊导入开始（{trigger}，{templates.Count} 项，强制更新={forceUpdate}）");
+            ct.ThrowIfCancellationRequested();
             AyakaleafAccount? account = null;
             string? sessionId = null;
 
@@ -207,7 +233,7 @@ public static class TemplateGalleryImportService
                         .GetOrCreateAccountAsync(localUserName).ConfigureAwait(false);
                     sessionId = await AyakaleafAccountService.LoginWithRecoveryAsync(account).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
                     abortReason = "导入已取消";
                 }
@@ -226,7 +252,7 @@ public static class TemplateGalleryImportService
                     csrf = await TemplateLibraryService.GetSessionCsrfTokenAsync(sessionId!, ct)
                         .ConfigureAwait(false);
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
                     abortReason = "导入已取消";
                 }
@@ -239,6 +265,10 @@ public static class TemplateGalleryImportService
             {
                 foreach (var template in templates)
                 {
+                    ct.ThrowIfCancellationRequested();
+                    run = run with { CurrentTitle = template.Title, Items = results.Values.ToArray() };
+                    lock (StateGate) _lastRun = run;
+                    NotifyProgress();
                     try
                     {
                         var item = await ImportOneAsync(account!, sessionId!, csrf!, template, forceUpdate, ct)
@@ -283,9 +313,18 @@ public static class TemplateGalleryImportService
                 }
             }
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            abortReason = "导入已取消";
+        }
+        catch (Exception ex)
+        {
+            abortReason = "模板导入中断：" + ex.Message;
+            LogWrapper.Warn(ex, "[Ayakaleaf] 模板导入中断");
+        }
         finally
         {
-            // 未执行到的模板统一补 Skipped 占位，保证 Items 恒为 5 项
+            // 仅为本轮包含的模板补齐未执行状态
             var items = new List<TemplateImportItem>();
             foreach (var template in templates)
             {
@@ -296,10 +335,13 @@ public static class TemplateGalleryImportService
                         TemplateImportStatus.Skipped, abortReason is null ? "未执行" : "未执行：" + abortReason));
             }
 
-            run.Items = items;
-            run.NotSupportedReason = abortReason;
-            run.FinishedAtUtc = DateTimeOffset.UtcNow;
-            run.IsRunning = false;
+            run = run with
+            {
+                Items = items.AsReadOnly(), NotSupportedReason = abortReason, CurrentTitle = null,
+                FinishedAtUtc = DateTimeOffset.UtcNow, IsRunning = false,
+            };
+            lock (StateGate) _lastRun = run;
+            NotifyProgress();
 
             var successCount = items.Count(i => i.Status == TemplateImportStatus.Success);
             var skippedCount = items.Count(i => i.Status == TemplateImportStatus.Skipped);
@@ -308,8 +350,6 @@ public static class TemplateGalleryImportService
             LogWrapper.Info("[Ayakaleaf] 模板画廊导入结束：" +
                 $"成功 {successCount} / 跳过 {skippedCount} / 失败 {failedCount}（{elapsed:F0} 秒）" +
                 (abortReason is null ? "" : "；" + abortReason));
-
-            ImportGate.Release();
         }
         return run;
     }
@@ -394,7 +434,7 @@ public static class TemplateGalleryImportService
             {
                 // 3) 显式设置编译器（plan R3 关键缺口：上传流程不解析 latexmkrc，
                 //    不设则默认 pdflatex，中文模板编译必失败）
-                await SetProjectCompilerAsync(sessionId, csrf, projectId, template.Engine, ct)
+                await TemplateLibraryService.SetProjectCompilerAsync(sessionId, csrf, projectId, template.Engine, ct)
                     .ConfigureAwait(false);
 
                 // 4) 编译并校验 PDF 产物（build 为第 5 步发布定位产物的必需参数，plan R4）
@@ -418,7 +458,9 @@ public static class TemplateGalleryImportService
             finally
             {
                 // 6) 清理临时项目（FR-004：失败仅记日志，不影响导入结果）
-                await DeleteTempProjectAsync(sessionId, csrf, projectId, ct).ConfigureAwait(false);
+                // 用户取消后仍须清理本轮临时项目，使用独立的短超时。
+                using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+                await DeleteTempProjectAsync(sessionId, csrf, projectId, cleanup.Token).ConfigureAwait(false);
             }
         }
         catch (TemplatePublishConflictException ex)
@@ -479,36 +521,17 @@ public static class TemplateGalleryImportService
         try
         {
             using var doc = JsonDocument.Parse(body);
-            return doc.RootElement.ValueKind != JsonValueKind.Null;
+            return doc.RootElement.ValueKind switch
+            {
+                JsonValueKind.Null => false,
+                JsonValueKind.Object => true,
+                _ => throw new InvalidOperationException("预查重结果不是模板对象，请检查服务端版本。"),
+            };
         }
         catch (JsonException)
         {
             throw new InvalidOperationException("模板预查重响应解析失败：服务端返回内容无法识别。");
         }
-    }
-
-    /// <summary>
-    /// 设置临时项目编译器：<c>POST /project/&lt;id&gt;/settings</c>，body <c>{"compiler":…}</c>
-    /// （值取 <see cref="TemplateInfo.Engine"/>，如 xelatex；会话 + CSRF）。
-    /// </summary>
-    private static async Task SetProjectCompilerAsync(
-        string sessionId, string csrf, string projectId, string compiler, CancellationToken ct)
-    {
-        var payload = JsonSerializer.Serialize(new Dictionary<string, string> { ["compiler"] = compiler });
-        using var request = new HttpRequestMessage(
-            HttpMethod.Post, $"{AyakaleafService.BaseUrl}/project/{projectId}/settings")
-        {
-            Content = new StringContent(payload, Encoding.UTF8, "application/json"),
-        };
-        request.Headers.TryAddWithoutValidation("Cookie", "overleaf.sid=" + sessionId);
-        request.Headers.TryAddWithoutValidation("X-CSRF-TOKEN", csrf);
-        request.Headers.TryAddWithoutValidation("Accept", "application/json");
-
-        using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
-            .ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-            throw new InvalidOperationException(
-                $"设置编译器（{compiler}）失败：服务端返回 HTTP {(int)response.StatusCode}");
     }
 
     /// <summary>
@@ -634,18 +657,7 @@ public static class TemplateGalleryImportService
     /// 关键词写入描述即可命中中文与英文检索（FR-006）。
     /// </summary>
     private static string BuildDescriptionMd(TemplateInfo template) =>
-        template.Description + "\n\n关键词：" + GetSearchKeywords(template.TemplateId);
-
-    /// <summary>按模板标识取搜索关键词（写入 descriptionMD，供画廊关键词搜索命中）。</summary>
-    private static string GetSearchKeywords(string templateId) => templateId switch
-    {
-        "exam" => "试卷 考试 出卷 期中 期末 单元测验 中学 选择题 填空题 解答题 exam paper test",
-        "answersheet" => "答题卡 涂卡 准考证号 客观题 主观题 密封线 answer sheet",
-        "thesis" => "毕设 毕业设计 毕业论文 本科 论文 参考文献 GB/T 7714 学位论文 thesis",
-        "contest" => "竞赛 数学建模 建模 报告 摘要 模型 contest 数模",
-        "journal" => "期刊 投稿 双栏 学术论文 中文期刊 中图分类号 journal paper",
-        _ => templateId,
-    };
+        template.Description + "\n\n关键词：" + TemplateLibraryService.GetSearchKeywords(template.TemplateId);
 
     /// <summary>
     /// 解析模板对应的画廊分类 key（category 取 <c>/templates/&lt;key&gt;</c>，与
@@ -662,13 +674,9 @@ public static class TemplateGalleryImportService
         if (string.IsNullOrEmpty(raw))
             return null;
         var sceneKey = template.Category.ToString().ToLowerInvariant();
-        foreach (var token in raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
-        {
-            if (string.Equals(token, template.TemplateId, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(token, sceneKey, StringComparison.OrdinalIgnoreCase))
-                return token;
-        }
-        return null;
+        var keys = raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return keys.FirstOrDefault(key => key.Equals(template.TemplateId, StringComparison.OrdinalIgnoreCase))
+            ?? keys.FirstOrDefault(key => key.Equals(sceneKey, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>读取 JSON 响应中的字符串属性（缺失 / 非字符串时返回 null）。</summary>
