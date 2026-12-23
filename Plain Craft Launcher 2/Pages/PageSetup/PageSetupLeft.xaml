@@ -61,11 +61,32 @@
                 </local:MyListItem.Buttons>
             </local:MyListItem>
 
-            <local:MyListItem x:Name="ItemAyakaleaf" IsScaleAnimationEnabled="False" Tag="12" MinPaddingRight="35"
-                               Check="PageCheck"
-                               Height="36" VerticalAlignment="Top" Title="{DynamicResource Setup.Left.Item.Ayakaleaf}" Type="RadioBox"
-                               LogoScale="0.95"
-                               SvgIcon="lucide/book-marked" />
+            <TextBlock x:Name="TextAyakaleafCategory" Text="{DynamicResource Setup.Left.Category.Ayakaleaf}" Margin="13,5,5,3" Opacity="0.6" FontSize="12" />
+
+            <local:MyListItem x:Name="ItemAyakaleafDocuments" Tag="12" Check="PageCheck" Type="RadioBox"
+                              IsScaleAnimationEnabled="False" Height="36" MinPaddingRight="16" SvgIcon="lucide/book-marked"
+                              Title="{DynamicResource Setup.Left.Item.AyakaleafDocuments}"
+                              ToolTip="{DynamicResource Setup.Left.Item.AyakaleafDocuments.ToolTip}" ToolTipService.Placement="Right" />
+            <local:MyListItem x:Name="ItemAyakaleafMcp" Tag="13" Check="PageCheck" Type="RadioBox"
+                              IsScaleAnimationEnabled="False" Height="36" MinPaddingRight="16" SvgIcon="lucide/sparkles"
+                              Title="{DynamicResource Setup.Left.Item.AyakaleafMcp}"
+                              ToolTip="{DynamicResource Setup.Left.Item.AyakaleafMcp.ToolTip}" ToolTipService.Placement="Right" />
+            <local:MyListItem x:Name="ItemAyakaleafGit" Tag="14" Check="PageCheck" Type="RadioBox"
+                              IsScaleAnimationEnabled="False" Height="36" MinPaddingRight="16" SvgIcon="lucide/git-pull-request-arrow"
+                              Title="{DynamicResource Setup.Left.Item.AyakaleafGit}"
+                              ToolTip="{DynamicResource Setup.Left.Item.AyakaleafGit.ToolTip}" ToolTipService.Placement="Right" />
+            <local:MyListItem x:Name="ItemAyakaleafSecurity" Tag="15" Check="PageCheck" Type="RadioBox"
+                              IsScaleAnimationEnabled="False" Height="36" MinPaddingRight="16" SvgIcon="lucide/shield-check"
+                              Title="{DynamicResource Setup.Left.Item.AyakaleafSecurity}"
+                              ToolTip="{DynamicResource Setup.Left.Item.AyakaleafSecurity.ToolTip}" ToolTipService.Placement="Right" />
+            <local:MyListItem x:Name="ItemAyakaleafBranding" Tag="16" Check="PageCheck" Type="RadioBox"
+                              IsScaleAnimationEnabled="False" Height="36" MinPaddingRight="16" SvgIcon="lucide/globe"
+                              Title="{DynamicResource Setup.Left.Item.AyakaleafBranding}"
+                              ToolTip="{DynamicResource Setup.Left.Item.AyakaleafBranding.ToolTip}" ToolTipService.Placement="Right" />
+            <local:MyListItem x:Name="ItemAyakaleafResources" Tag="17" Check="PageCheck" Type="RadioBox"
+                              IsScaleAnimationEnabled="False" Height="36" MinPaddingRight="16" SvgIcon="lucide/server"
+                              Title="{DynamicResource Setup.Left.Item.AyakaleafResources}"
+                              ToolTip="{DynamicResource Setup.Left.Item.AyakaleafResources.ToolTip}" ToolTipService.Placement="Right" />
 
             <TextBlock Text="{DynamicResource Setup.Left.Category.About}" Margin="13,5,5,3" Opacity="0.6" FontSize="12" x:Name="TextAboutCategory" />
 

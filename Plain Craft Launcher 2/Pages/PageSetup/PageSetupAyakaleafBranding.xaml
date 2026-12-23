@@ -1,0 +1,74 @@
+<local:AyakaleafSettingsPage
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:PCL" xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d" x:Class="PCL.PageSetupAyakaleafBranding">
+    <local:MyScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="PanBack">
+        <StackPanel x:Name="PanMain" Margin="25,10">
+            <local:MyHint Text="{DynamicResource Setup.Ayakaleaf.RestartHint}" Theme="Yellow" Margin="0,15" />
+
+            <!-- 品牌化 -->
+            <local:MyCard Margin="0,0,0,15" Title="{DynamicResource Setup.Ayakaleaf.Branding.Title}">
+                <StackPanel Margin="25,40,25,15">
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Branding.AppName}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextAppName" Tag="AyakaleafAppName"
+                                         LostFocus="TextLostFocus" />
+                    </Grid>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Branding.NavTitle}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextNavTitle" Tag="AyakaleafNavTitle"
+                                         LostFocus="TextLostFocus" />
+                    </Grid>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Branding.HeaderImage}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextHeaderImageUrl" Tag="AyakaleafHeaderImageUrl"
+                                         LostFocus="TextLostFocus" />
+                    </Grid>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Branding.HeaderImageLight}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextHeaderImageUrlLight" Tag="AyakaleafHeaderImageUrlLight"
+                                         LostFocus="TextLostFocus" />
+                    </Grid>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Branding.HeaderImageDark}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextHeaderImageUrlDark" Tag="AyakaleafHeaderImageUrlDark"
+                                         LostFocus="TextLostFocus" />
+                    </Grid>
+                </StackPanel>
+            </local:MyCard>
+
+            <!-- 界面语言 -->
+            <local:MyCard Margin="0,0,0,15" Title="{DynamicResource Setup.Ayakaleaf.Languages.Title}">
+                <StackPanel Margin="25,40,25,15">
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Languages.Description}" Opacity="0.6"
+                               TextWrapping="Wrap" Margin="0,0,0,10" />
+                    <StackPanel x:Name="PanLanguages" />
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Languages.Hint}" Opacity="0.6"
+                               TextWrapping="Wrap" Margin="0,10,0,0" />
+                </StackPanel>
+            </local:MyCard>
+        </StackPanel>
+    </local:MyScrollViewer>
+</local:AyakaleafSettingsPage>

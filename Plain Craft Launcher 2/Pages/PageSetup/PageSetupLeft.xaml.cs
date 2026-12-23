@@ -7,55 +7,61 @@ namespace PCL;
 
 public partial class PageSetupLeft
 {
-    private bool isLoad;
-    private bool isPageSwitched; // 如果在 Loaded 前切换到其他页面，会导致触发 Loaded 时再次切换一次
+    private PageSetupAyakaleafDocuments? _ayakaleafDocuments;
+    private PageSetupAyakaleafMcp? _ayakaleafMcp;
+    private PageSetupAyakaleafGit? _ayakaleafGit;
+    private PageSetupAyakaleafSecurity? _ayakaleafSecurity;
+    private PageSetupAyakaleafBranding? _ayakaleafBranding;
+    private PageSetupAyakaleafResources? _ayakaleafResources;
 
-    private void PageSetupLeft_Loaded(object sender, RoutedEventArgs e)
+    // 按侧栏顺序选择可见页。隐藏最后一项时保留个性化，方便恢复设置。
+    internal void RefreshVisibility()
     {
-        // 是否处于隐藏的子页面
-        var isHiddenPage = false;
         var hide = Config.Preference.Hide;
+        Visibility Show(bool hidden) => hidden && !PageSetupUI.HiddenForceShow ? Visibility.Collapsed : Visibility.Visible;
+        ItemUI.Visibility = Show(hide.SetupUi);
+        ItemLauncherLanguage.Visibility = Show(hide.SetupLauncherLanguage);
+        ItemLauncherMisc.Visibility = Show(hide.SetupLauncherMisc);
+        ItemAyakaleafDocuments.Visibility = Show(hide.SetupAyakaleafDocuments);
+        ItemAyakaleafMcp.Visibility = Show(hide.SetupAyakaleafMcp);
+        ItemAyakaleafGit.Visibility = Show(hide.SetupAyakaleafGit);
+        ItemAyakaleafSecurity.Visibility = Show(hide.SetupAyakaleafSecurity);
+        ItemAyakaleafBranding.Visibility = Show(hide.SetupAyakaleafBranding);
+        ItemAyakaleafResources.Visibility = Show(hide.SetupAyakaleafResources);
+        ItemAbout.Visibility = Show(hide.SetupAbout);
+        ItemUpdate.Visibility = Show(hide.SetupUpdate);
+        ItemFeedback.Visibility = Show(hide.SetupFeedback);
+        ItemLog.Visibility = Show(hide.SetupLog);
 
-        if (ItemUI.Checked && hide.SetupUi) isHiddenPage = true;
-        if (ItemLauncherLanguage.Checked && hide.SetupLauncherLanguage) isHiddenPage = true;
-        if (ItemLauncherMisc.Checked && hide.SetupLauncherMisc) isHiddenPage = true;
-        if (ItemAbout.Checked && hide.SetupAbout) isHiddenPage = true;
-        if (ItemUpdate.Checked && hide.SetupUpdate) isHiddenPage = true;
-        if (ItemFeedback.Checked && hide.SetupFeedback) isHiddenPage = true;
-        if (ItemLog.Checked && hide.SetupLog) isHiddenPage = true;
-        if (PageSetupUI.HiddenForceShow)
-            isHiddenPage = false;
-        // 若页面错误，或尚未加载，则继续
-        if (isLoad && !isHiddenPage)
-            return;
-        isLoad = true;
-        // 刷新子页面隐藏情况
-        PageSetupUI.HiddenRefresh();
-        // 选择第一个未被禁用的子页面
-        if (isPageSwitched)
-            return;
-        var hideCfg = Config.Preference.Hide;
-        if (!hideCfg.SetupUi)
-            ItemUI.SetChecked(true, false, false);
-        else if (!hideCfg.SetupLauncherLanguage)
-            ItemLauncherLanguage.SetChecked(true, false, false);
-        else if (!hideCfg.SetupLauncherMisc)
-            ItemLauncherMisc.SetChecked(true, false, false);
-        else if (!hideCfg.SetupAbout)
-            ItemAbout.SetChecked(true, false, false);
-        else if (!hideCfg.SetupUpdate)
-            ItemUpdate.SetChecked(true, false, false);
-        else if (!hideCfg.SetupFeedback)
-            ItemFeedback.SetChecked(true, false, false);
-        else if (!hideCfg.SetupLog)
-            ItemLog.SetChecked(true, false, false);
-        else
-            ItemUI.SetChecked(true, false, false);
-    }
+        var visible = PanItem.Children.OfType<MyListItem>().Where(item => item.Visibility == Visibility.Visible).ToList();
+        if (visible.Count == 0)
+        {
+            ItemUI.Visibility = Visibility.Visible;
+            visible.Add(ItemUI);
+        }
 
-    private void PageOtherLeft_Unloaded(object sender, RoutedEventArgs e)
-    {
-        isPageSwitched = false;
+        // 每个分组标题仅在其后有可见项时显示。
+        TextBlock? category = null;
+        foreach (UIElement element in PanItem.Children)
+        {
+            if (element is TextBlock title)
+            {
+                category = title;
+                title.Visibility = Visibility.Collapsed;
+            }
+            else if (category != null && element.Visibility == Visibility.Visible)
+            {
+                category.Visibility = Visibility.Visible;
+                category.Opacity = 0.6;
+                category = null;
+            }
+        }
+
+        var selected = visible.FirstOrDefault(item => ModBase.Val(item.Tag) == (int)pageID) ?? visible[0];
+        if (!IsLoaded)
+            pageID = (FormMain.PageSubType)ModBase.Val(selected.Tag);
+        else if (!selected.Checked)
+            selected.SetChecked(true, false, false);
     }
 
     public void Reset(object sender, EventArgs e)
@@ -143,34 +149,16 @@ public partial class PageSetupLeft
     #region 页面切换
 
     /// <summary>
-    ///     当前页面的编号。从左往右从 0 开始计算。
+    ///     当前设置子页，对应侧栏的 Tag。
     /// </summary>
     public FormMain.PageSubType pageID;
 
     public PageSetupLeft()
     {
         InitializeComponent();
-        // 选择第一个未被禁用的子页面
-        var hideCfg = Config.Preference.Hide;
-        if (!hideCfg.SetupUi)
-            pageID = FormMain.PageSubType.SetupUI;
-        else if (!hideCfg.SetupLauncherLanguage)
-            pageID = FormMain.PageSubType.SetupLauncherLanguage;
-        else if (!hideCfg.SetupLauncherMisc)
-            pageID = FormMain.PageSubType.SetupLauncherMisc;
-        else if (!hideCfg.SetupAbout)
-            pageID = FormMain.PageSubType.SetupAbout;
-        else if (!hideCfg.SetupUpdate)
-            pageID = FormMain.PageSubType.SetupUpdate;
-        else if (!hideCfg.SetupFeedback)
-            pageID = FormMain.PageSubType.SetupFeedback;
-        else if (!hideCfg.SetupLog)
-            pageID = FormMain.PageSubType.SetupLog;
-        else
-            pageID = FormMain.PageSubType.SetupUI;
         AnimatedControl = PanItem;
-        Loaded += PageSetupLeft_Loaded;
-        Unloaded += PageOtherLeft_Unloaded;
+        RefreshVisibility();
+        Loaded += (_, _) => RefreshVisibility();
     }
 
     /// <summary>
@@ -191,7 +179,7 @@ public partial class PageSetupLeft
     public object PageGet(FormMain.PageSubType? id = null)
     {
         var targetID = id ?? pageID;
-        switch (id)
+        switch (targetID)
         {
             case FormMain.PageSubType.SetupUI:
             {
@@ -235,16 +223,22 @@ public partial class PageSetupLeft
                     ModMain.frmSetupLauncherMisc = new PageSetupLauncherMisc();
                 return ModMain.frmSetupLauncherMisc;
             }
-            case FormMain.PageSubType.SetupAyakaleaf:
-            {
-                if (ModMain.frmSetupAyakaleaf is null)
-                    ModMain.frmSetupAyakaleaf = new PageSetupAyakaleaf();
-                return ModMain.frmSetupAyakaleaf;
-            }
+            case FormMain.PageSubType.SetupAyakaleafDocuments:
+                return _ayakaleafDocuments ??= new PageSetupAyakaleafDocuments();
+            case FormMain.PageSubType.SetupAyakaleafMcp:
+                return _ayakaleafMcp ??= new PageSetupAyakaleafMcp();
+            case FormMain.PageSubType.SetupAyakaleafGit:
+                return _ayakaleafGit ??= new PageSetupAyakaleafGit();
+            case FormMain.PageSubType.SetupAyakaleafSecurity:
+                return _ayakaleafSecurity ??= new PageSetupAyakaleafSecurity();
+            case FormMain.PageSubType.SetupAyakaleafBranding:
+                return _ayakaleafBranding ??= new PageSetupAyakaleafBranding();
+            case FormMain.PageSubType.SetupAyakaleafResources:
+                return _ayakaleafResources ??= new PageSetupAyakaleafResources();
 
             default:
             {
-                throw new Exception("未知的设置子页面种类：" + (int)id);
+                throw new Exception("未知的设置子页面种类：" + (int)targetID);
             }
         }
     }
@@ -257,7 +251,6 @@ public partial class PageSetupLeft
         if (pageID == id)
             return;
         ModAnimation.AniControlEnabled += 1;
-        isPageSwitched = true;
         try
         {
             PageChangeRun((MyPageRight)PageGet(id));

@@ -48,7 +48,7 @@ public partial class FormMain
                 changelog = Lang.Text("Main.UpdateLog.Empty");
             if (ModMain.MyMsgBoxMarkdown(changelog,
                     Lang.Text("Main.UpdateLog.Title", ModBase.versionBranchName, ModBase.versionBaseName), Lang.Text("Common.Action.Confirm"), Lang.Text("Main.UpdateLog.FullChangelog")) ==
-                2) ModBase.OpenWebsite("https://github.com/PCL-Community/PCL2-CE/releases");
+                2) ModBase.OpenWebsite("https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases");
         }, "UpdateLog Output");
     }
 
@@ -86,15 +86,6 @@ public partial class FormMain
         var lastVersion = States.System.LastVersion;
         if (lastVersion < ModBase.versionCode)
         {
-            // 重新询问是否启用遥测数据收集
-            if (lastVersion <= 511)
-            {
-                if (!Config.System.TelemetryConfig.IsDefault() && Config.System.Telemetry)
-                {
-                    Config.System.TelemetryConfig.Reset();
-                    ModBase.Log("[Start] 遥测策略变更：由旧版本升级到含新版遥测的版本，已重置遥测设置");
-                }
-            }
             // 触发升级
             UpgradeSub(lastVersion);
         }
@@ -273,7 +264,7 @@ public partial class FormMain
                         $"{hint}{"\r\n"}{"\r\n"}{Lang.Text("Main.SpecialVersion.HideHintNotice")}",
                         Lang.Text("Main.SpecialVersion.Title"), Lang.Text("Main.SpecialVersion.IUnderstand"), Lang.Text("Main.SpecialVersion.OpenDownloadPageAndExit"), isWarn: true, button2Action: () =>
                         {
-                            ModBase.OpenWebsite("https://github.com/PCL-Community/PCL2-CE/releases/latest");
+                            ModBase.OpenWebsite("https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/latest");
                             EndProgram(false);
                         });
                 }
@@ -282,8 +273,6 @@ public partial class FormMain
 #endif
                 // EULA 默认同意
                 States.System.LauncherEula = true;
-                // 遥测默认关闭
-                Config.System.TelemetryConfig.SetValue(false, forceNewValue: true);
                 // 本地用户：恢复会话并执行登录门禁
                 ModBase.RunInNewThread(() =>
                 {
@@ -377,13 +366,6 @@ public partial class FormMain
         if (lowerVersionCode >= ModBase.versionCode)
             return;
         ShowUpdateLog();
-        
-        // 重置自定义主页配置
-        if (lastVersionCode < 521 && Config.Preference.Homepage.SelectedPreset >= 3)
-        {
-            Config.Preference.Homepage.SelectedPreset = 0;
-            ModMain.MyMsgBox(Lang.Text("Main.HomepageReset.Content"), Lang.Text("Main.HomepageReset.Title"));
-        }
     }
 
     private void DowngradeSub(int lastVersionCode)
@@ -966,8 +948,7 @@ public partial class FormMain
             var extension = filePath.AfterLast(".").ToLower();
             if (extension == "xaml")
             {
-                // AyakaLauncher 本地版：主页固定为欢迎页，不再支持拖入 XAML 主页
-                HintService.Hint("本地版主页固定为欢迎页，无法加载自定义主页。", HintType.Info);
+                HintService.Hint("启动器使用服务台作为首页，不支持加载自定义 XAML 主页。", HintType.Info);
                 return;
             }
 
@@ -1167,11 +1148,6 @@ public partial class FormMain
         ///     环境自检（引导页）。这是一个副页面，从服务台进入。
         /// </summary>
         Environment = 13,
-
-        /// <summary>
-        ///     中文模板库。这是一个副页面，从服务台进入。
-        /// </summary>
-        Templates = 14,
     }
 
     /// <summary>
@@ -1187,7 +1163,12 @@ public partial class FormMain
         SetupUpdate = 8,
         SetupLauncherMisc = 10,
         SetupLauncherLanguage = 11,
-        SetupAyakaleaf = 12
+        SetupAyakaleafDocuments = 12,
+        SetupAyakaleafMcp = 13,
+        SetupAyakaleafGit = 14,
+        SetupAyakaleafSecurity = 15,
+        SetupAyakaleafBranding = 16,
+        SetupAyakaleafResources = 17
     }
 
     /// <summary>
@@ -1220,10 +1201,6 @@ public partial class FormMain
             case PageType.Environment:
             {
                 return Lang.Text("Main.Title.Environment");
-            }
-            case PageType.Templates:
-            {
-                return Lang.Text("Main.Title.Templates");
             }
 
             default:
@@ -1520,12 +1497,6 @@ public partial class FormMain
                     {
                         ModMain.frmAccounts ??= new PageAccounts();
                         PageChangeAnim(new MyPageLeft(), ModMain.frmAccounts);
-                        break;
-                    }
-                case PageType.Templates: // 中文模板库（副页面）
-                    {
-                        ModMain.frmTemplates ??= new PageTemplates();
-                        PageChangeAnim(new MyPageLeft(), ModMain.frmTemplates);
                         break;
                     }
                 case PageType.Environment: // 环境自检（副页面）

@@ -34,7 +34,6 @@ public static class ModMain
     public static PagePackages? frmPackages;
     public static PageAccounts? frmAccounts;
     public static PageEnvironment? frmEnvironment;
-    public static PageTemplates? frmTemplates;
     public static PageSpeedLeft? frmSpeedLeft;
     public static PageSpeedRight? frmSpeedRight;
     public static PageSetupLeft? frmSetupLeft;
@@ -45,7 +44,6 @@ public static class ModMain
     public static PageSetupFeedback? frmSetupFeedback;
     public static PageSetupLauncherLanguage? frmSetupLauncherLanguage;
     public static PageSetupLauncherMisc? frmSetupLauncherMisc;
-    public static PageSetupAyakaleaf? frmSetupAyakaleaf;
 
     public static MySlider? dragControl = null;
     private static int timer4Count;

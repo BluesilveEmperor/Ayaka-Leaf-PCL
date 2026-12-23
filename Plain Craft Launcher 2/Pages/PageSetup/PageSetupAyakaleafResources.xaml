@@ -1,0 +1,98 @@
+<local:AyakaleafSettingsPage
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:PCL" xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d" x:Class="PCL.PageSetupAyakaleafResources">
+    <local:MyScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="PanBack">
+        <StackPanel x:Name="PanMain" Margin="25,10">
+            <local:MyHint Text="{DynamicResource Setup.Ayakaleaf.RestartHint}" Theme="Yellow" Margin="0,15" />
+
+            <!-- 资源限制（FR-002） -->
+            <local:MyCard Margin="0,0,0,15" Title="{DynamicResource Setup.Ayakaleaf.Resources.Title}">
+                <StackPanel Margin="25,40,25,15">
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Resources.Description}" Opacity="0.6"
+                               TextWrapping="Wrap" Margin="0,0,0,10" />
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Resources.Memory}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextMemoryLimit" Tag="AyakaleafMemoryLimitMb"
+                                         HintText="6144"
+                                         ToolTip="{DynamicResource Setup.Ayakaleaf.Resources.Memory.ToolTip}"
+                                         LostFocus="TextLostFocus" />
+                    </Grid>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Resources.Cpu}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextCpuLimit" Tag="AyakaleafCpuLimitCores"
+                                         HintText="0"
+                                         ToolTip="{DynamicResource Setup.Ayakaleaf.Resources.Cpu.ToolTip}"
+                                         LostFocus="TextLostFocus" />
+                    </Grid>
+                </StackPanel>
+            </local:MyCard>
+
+            <!-- 磁盘维护：停止服务后自动压缩虚拟磁盘 -->
+            <local:MyCard Margin="0,0,0,15" Title="{DynamicResource Setup.Ayakaleaf.Disk.Title}">
+                <StackPanel Margin="25,40,25,15">
+                    <local:MyCheckBox x:Name="CheckCompactVhdx" Tag="AyakaleafCompactVhdxOnStop" Height="22"
+                                      Text="{DynamicResource Setup.Ayakaleaf.Disk.Compact}"
+                                      Change="CheckBoxChange" />
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Disk.Compact.Description}" Opacity="0.6"
+                               TextWrapping="Wrap" Margin="0,6,0,0" />
+                    <local:MyCheckBox x:Name="CheckCleanCache" Tag="AyakaleafCleanCacheOnStop" Height="22" Margin="0,15,0,0"
+                                      Text="{DynamicResource Setup.Ayakaleaf.Disk.Clean}" Change="CheckBoxChange" />
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Disk.Description}" Opacity="0.65"
+                               TextWrapping="Wrap" Margin="0,6,0,10" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="100" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{DynamicResource Setup.Ayakaleaf.Disk.Work}" />
+                        <local:MyTextBox x:Name="TextCacheHours" Grid.Column="1" Margin="0,3" LostFocus="DiskValueLostFocus"/>
+                        <TextBlock Grid.Row="1" VerticalAlignment="Center" TextWrapping="Wrap" Text="{DynamicResource Setup.Ayakaleaf.Disk.Output}" />
+                        <local:MyTextBox x:Name="TextOutputMinutes" Grid.Row="1" Grid.Column="1" Margin="0,3" LostFocus="DiskValueLostFocus"/>
+                        <TextBlock Grid.Row="2" VerticalAlignment="Center" TextWrapping="Wrap" Text="{DynamicResource Setup.Ayakaleaf.Disk.Alert}" />
+                        <local:MyTextBox x:Name="TextDiskLimit" Grid.Row="2" Grid.Column="1" Margin="0,3" LostFocus="DiskValueLostFocus"/>
+                    </Grid>
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Disk.Hint}" Opacity="0.65" TextWrapping="Wrap" Margin="0,6,0,0" />
+                </StackPanel>
+            </local:MyCard>
+
+            <!-- 高级 -->
+            <local:MyCard Margin="0,0,0,15" Title="{DynamicResource Setup.Ayakaleaf.Advanced.Title}" CanSwap="True" IsSwapped="True">
+                <StackPanel Margin="25,40,25,15">
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Advanced.Image}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextOverleafImage" Tag="AyakaleafOverleafImage"
+                                         HintText="sharelatex/sharelatex:server-pro"
+                                         ToolTip="{DynamicResource Setup.Ayakaleaf.Advanced.Image.ToolTip}"
+                                         LostFocus="TextLostFocus" />
+                    </Grid>
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Advanced.Env}" Margin="0,0,0,6" />
+                    <local:MyTextBox x:Name="TextAdvancedEnv" Tag="AyakaleafAdvancedEnv"
+                                     AcceptsReturn="True" TextWrapping="Wrap" Height="140"
+                                     VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
+                                     HintText="{DynamicResource Setup.Ayakaleaf.Advanced.Env.Hint}"
+                                     LostFocus="TextLostFocus" />
+                </StackPanel>
+            </local:MyCard>
+        </StackPanel>
+    </local:MyScrollViewer>
+</local:AyakaleafSettingsPage>

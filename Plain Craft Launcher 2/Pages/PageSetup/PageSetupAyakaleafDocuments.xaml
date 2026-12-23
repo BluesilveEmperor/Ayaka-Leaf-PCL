@@ -1,0 +1,76 @@
+<local:AyakaleafSettingsPage
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:PCL" xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d" x:Class="PCL.PageSetupAyakaleafDocuments">
+    <local:MyScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="PanBack">
+        <StackPanel x:Name="PanMain" Margin="25,10">
+            <local:MyHint Text="{DynamicResource Setup.Ayakaleaf.RestartHint}" Theme="Yellow" Margin="0,15" />
+
+            <!-- Pandoc 文档导入（镜像内置，状态随镜像与容器运行状态显示） -->
+            <local:MyCard Margin="0,0,0,15" Title="{DynamicResource Setup.Ayakaleaf.Pandoc.Title}">
+                <StackPanel Margin="25,40,25,15">
+                    <DockPanel Height="22">
+                        <TextBlock x:Name="LabPandocStatus" DockPanel.Dock="Right" VerticalAlignment="Center"
+                                   Opacity="0.6" Text="{DynamicResource Setup.Ayakaleaf.Pandoc.Checking}" />
+                        <TextBlock VerticalAlignment="Center"
+                                   Text="{DynamicResource Setup.Ayakaleaf.Pandoc.Label}" />
+                    </DockPanel>
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Pandoc.Description}" Opacity="0.6"
+                               TextWrapping="Wrap" Margin="0,6,0,0" />
+                </StackPanel>
+            </local:MyCard>
+
+            <!-- 文献引用 -->
+            <local:MyCard Margin="0,0,0,15" Title="{DynamicResource Setup.Ayakaleaf.Reference.Title}">
+                <StackPanel Margin="25,40,25,15">
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Reference.Zotero}" FontWeight="Bold" Margin="0,0,0,6" />
+                    <local:MyCheckBox x:Name="CheckZotero" Tag="AyakaleafEnableZotero" Height="22"
+                                      Text="{DynamicResource Setup.Ayakaleaf.Reference.Enable}"
+                                      Change="CheckBoxChange" Margin="0,0,0,8" />
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Reference.ClientId}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextZoteroClientId" Tag="AyakaleafZoteroClientId"
+                                         LostFocus="TextLostFocus" />
+                    </Grid>
+                    <Grid Margin="0,0,0,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Reference.ClientSecret}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextZoteroClientSecret" Tag="AyakaleafZoteroClientSecret"
+                                         LostFocus="TextLostFocus" />
+                    </Grid>
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Reference.Mendeley}" FontWeight="Bold" Margin="0,0,0,6" />
+                    <local:MyCheckBox x:Name="CheckMendeley" Tag="AyakaleafEnableMendeley" Height="22"
+                                      Text="{DynamicResource Setup.Ayakaleaf.Reference.Enable}"
+                                      Change="CheckBoxChange" Margin="0,0,0,8" />
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Reference.ClientId}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextMendeleyClientId" Tag="AyakaleafMendeleyClientId"
+                                         LostFocus="TextLostFocus" />
+                    </Grid>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Reference.ClientSecret}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextMendeleyClientSecret" Tag="AyakaleafMendeleyClientSecret"
+                                         LostFocus="TextLostFocus" />
+                    </Grid>
+                </StackPanel>
+            </local:MyCard>
+        </StackPanel>
+    </local:MyScrollViewer>
+</local:AyakaleafSettingsPage>

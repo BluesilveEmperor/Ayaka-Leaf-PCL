@@ -1,0 +1,125 @@
+<local:AyakaleafSettingsPage
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:PCL" xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d" x:Class="PCL.PageSetupAyakaleafGit">
+    <local:MyScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="PanBack">
+        <StackPanel x:Name="PanMain" Margin="25,10">
+            <local:MyHint Text="{DynamicResource Setup.Ayakaleaf.RestartHint}" Theme="Yellow" Margin="0,15" />
+
+            <!-- Git-Bridge -->
+            <local:MyCard Margin="0,0,0,15" Title="{DynamicResource Setup.Ayakaleaf.GitBridge.Title}">
+                <StackPanel Margin="25,40,25,15">
+                    <local:MyCheckBox x:Name="CheckGitBridge" Tag="AyakaleafEnableGitBridge" Height="22"
+                                      Text="{DynamicResource Setup.Ayakaleaf.GitBridge.Enable}"
+                                      Change="CheckBoxChange" />
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.GitBridge.Description}" Opacity="0.6"
+                               TextWrapping="Wrap" Margin="0,6,0,0" />
+                </StackPanel>
+            </local:MyCard>
+
+            <!-- Git 双向同步 -->
+            <local:MyCard Margin="0,0,0,15" Title="{DynamicResource Setup.Ayakaleaf.GitSync.Title}">
+                <StackPanel Margin="25,40,25,15">
+                    <local:MyHint Text="{DynamicResource Setup.Ayakaleaf.GitSync.RequireBridge}" Theme="Yellow" />
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.GitSync.LanWarning}" Opacity="0.6"
+                               TextWrapping="Wrap" Margin="0,8,0,10" />
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.GitSync.Github}" FontWeight="Bold" Margin="0,0,0,6" />
+                    <local:MyCheckBox x:Name="CheckGithub" Tag="AyakaleafEnableGithubSync" Height="22"
+                                      Text="{DynamicResource Setup.Ayakaleaf.GitSync.Enable}"
+                                      Change="CheckBoxChange" Margin="0,0,0,8" />
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.GitSync.Url}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextGithubUrl" Tag="AyakaleafGithubSyncUrl"
+                                         LostFocus="TextLostFocus" />
+                    </Grid>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.GitSync.ClientId}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextGithubClientId" Tag="AyakaleafGithubClientId"
+                                         LostFocus="TextLostFocus" />
+                    </Grid>
+                    <Grid Margin="0,0,0,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.GitSync.ClientSecret}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextGithubClientSecret" Tag="AyakaleafGithubClientSecret"
+                                         LostFocus="TextLostFocus" />
+                    </Grid>
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.GitSync.Gitlab}" FontWeight="Bold" Margin="0,0,0,6" />
+                    <local:MyCheckBox x:Name="CheckGitlab" Tag="AyakaleafEnableGitlabSync" Height="22"
+                                      Text="{DynamicResource Setup.Ayakaleaf.GitSync.Enable}"
+                                      Change="CheckBoxChange" Margin="0,0,0,8" />
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.GitSync.Url}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextGitlabUrl" Tag="AyakaleafGitlabSyncUrl"
+                                         LostFocus="TextLostFocus" />
+                    </Grid>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.GitSync.ClientId}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextGitlabClientId" Tag="AyakaleafGitlabClientId"
+                                         LostFocus="TextLostFocus" />
+                    </Grid>
+                    <Grid Margin="0,0,0,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.GitSync.ClientSecret}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextGitlabClientSecret" Tag="AyakaleafGitlabClientSecret"
+                                         LostFocus="TextLostFocus" />
+                    </Grid>
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.GitSync.Gitea}" FontWeight="Bold" Margin="0,0,0,6" />
+                    <local:MyCheckBox x:Name="CheckGitea" Tag="AyakaleafEnableGiteaSync" Height="22"
+                                      Text="{DynamicResource Setup.Ayakaleaf.GitSync.Enable}"
+                                      Change="CheckBoxChange" Margin="0,0,0,8" />
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.GitSync.Url}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextGiteaUrl" Tag="AyakaleafGiteaSyncUrl"
+                                         LostFocus="TextLostFocus" />
+                    </Grid>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.GitSync.ClientId}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextGiteaClientId" Tag="AyakaleafGiteaClientId"
+                                         LostFocus="TextLostFocus" />
+                    </Grid>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.GitSync.ClientSecret}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextGiteaClientSecret" Tag="AyakaleafGiteaClientSecret"
+                                         LostFocus="TextLostFocus" />
+                    </Grid>
+                </StackPanel>
+            </local:MyCard>
+        </StackPanel>
+    </local:MyScrollViewer>
+</local:AyakaleafSettingsPage>

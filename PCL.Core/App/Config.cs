@@ -26,16 +26,6 @@ public static partial class Config
         [ConfigItem<bool>("SystemDisableHardwareAcceleration", false)] public partial bool DisableHardwareAcceleration { get; set; }
 
         /// <summary>
-        /// 遥测。
-        /// </summary>
-        [ConfigItem<bool>("SystemTelemetry", false)] public partial bool Telemetry { get; set; }
-
-        /// <summary>
-        /// 实时日志最大行数。
-        /// </summary>
-        [ConfigItem<int>("SystemMaxLog", 13)] public partial int MaxGameLog { get; set; }
-
-        /// <summary>
         /// 动画帧率上限。
         /// </summary>
         [ConfigItem<int>("UiAniFPS", 59)] public partial int AnimationFpsLimit { get; set; }
@@ -119,11 +109,6 @@ public static partial class Config
         /// 锁定窗口大小。
         /// </summary>
         [ConfigItem<bool>("UiLockWindowSize", false)] public partial bool LockWindowSize { get; set; }
-
-        /// <summary>
-        /// 在启动游戏时显示你知道吗。
-        /// </summary>
-        [ConfigItem<bool>("UiShowLaunchingHint", true, ConfigSource.Local)] public partial bool ShowLaunchingHint { get; set; }
 
         /// <summary>
         /// 标题内容类型。
@@ -246,11 +231,6 @@ public static partial class Config
             /// 内容裁剪模式。
             /// </summary>
             [ConfigItem<int>("UiBackgroundSuit", 0, ConfigSource.Local)] public partial int WallpaperSuitMode { get; set; }
-
-            /// <summary>
-            /// 视频自动暂停。
-            /// </summary>
-            [ConfigItem<bool>("UiAutoPauseVideo", true, ConfigSource.Local)] public partial bool AutoPauseVideo { get; set; }
         }
 
         /// <summary>
@@ -280,27 +260,6 @@ public static partial class Config
         }
 
         /// <summary>
-        /// 自定义主页。
-        /// </summary>
-        [ConfigGroup("Homepage")] partial class HomepageConfigGroup
-        {
-            /// <summary>
-            /// 主页来源类型。
-            /// </summary>
-            [ConfigItem<int>("UiCustomType", 0, ConfigSource.Local)] public partial int Type { get; set; }
-
-            /// <summary>
-            /// 预设选项。
-            /// </summary>
-            [ConfigItem<int>("UiCustomPreset", 0, ConfigSource.Local)] public partial int SelectedPreset { get; set; }
-
-            /// <summary>
-            /// 自定义 URL。
-            /// </summary>
-            [ConfigItem<string>("UiCustomNet", "", ConfigSource.Local)] public partial string CustomUrl { get; set; }
-        }
-
-        /// <summary>
         /// 背景音乐。
         /// </summary>
         [ConfigGroup("Music")] partial class MusicConfigGroup
@@ -309,16 +268,6 @@ public static partial class Config
             /// 音量。
             /// </summary>
             [ConfigItem<int>("UiMusicVolume", 500, ConfigSource.Local)] public partial int Volume { get; set; }
-
-            /// <summary>
-            /// 启动游戏后自动暂停。
-            /// </summary>
-            [ConfigItem<bool>("UiMusicStop", false, ConfigSource.Local)] public partial bool StopInGame { get; set; }
-
-            /// <summary>
-            /// 启动游戏后自动开始播放。
-            /// </summary>
-            [ConfigItem<bool>("UiMusicStart", false, ConfigSource.Local)] public partial bool StartInGame { get; set; }
 
             /// <summary>
             /// 自动开始播放。
@@ -346,6 +295,7 @@ public static partial class Config
             [ConfigItem<bool>("UiHiddenPageDownload", false, ConfigSource.Local)] public partial bool PageDownload { get; set; }
             [ConfigItem<bool>("UiHiddenPageSetup", false, ConfigSource.Local)] public partial bool PageSetup { get; set; }
             [ConfigItem<bool>("UiHiddenPageTools", false, ConfigSource.Local)] public partial bool PageTools { get; set; }
+            [ConfigItem<bool>("UiHiddenPageCollab", false, ConfigSource.Local)] public partial bool PageCollab { get; set; }
 
             // 子页面 设置
             [ConfigItem<bool>("UiHiddenSetupUi", false, ConfigSource.Local)] public partial bool SetupUi { get; set; }
@@ -355,6 +305,13 @@ public static partial class Config
             [ConfigItem<bool>("UiHiddenSetupAbout", false, ConfigSource.Local)] public partial bool SetupAbout { get; set; } // 修正名称
             [ConfigItem<bool>("UiHiddenSetupFeedback", false, ConfigSource.Local)] public partial bool SetupFeedback { get; set; } // 修正名称
             [ConfigItem<bool>("UiHiddenSetupLog", false, ConfigSource.Local)] public partial bool SetupLog { get; set; } // 修正名称
+
+            [ConfigItem<bool>("UiHiddenSetupAyakaleafDocuments", false, ConfigSource.Local)] public partial bool SetupAyakaleafDocuments { get; set; }
+            [ConfigItem<bool>("UiHiddenSetupAyakaleafMcp", false, ConfigSource.Local)] public partial bool SetupAyakaleafMcp { get; set; }
+            [ConfigItem<bool>("UiHiddenSetupAyakaleafGit", false, ConfigSource.Local)] public partial bool SetupAyakaleafGit { get; set; }
+            [ConfigItem<bool>("UiHiddenSetupAyakaleafSecurity", false, ConfigSource.Local)] public partial bool SetupAyakaleafSecurity { get; set; }
+            [ConfigItem<bool>("UiHiddenSetupAyakaleafBranding", false, ConfigSource.Local)] public partial bool SetupAyakaleafBranding { get; set; }
+            [ConfigItem<bool>("UiHiddenSetupAyakaleafResources", false, ConfigSource.Local)] public partial bool SetupAyakaleafResources { get; set; }
 
             // 特定功能
             [ConfigItem<bool>("UiHiddenFunctionHidden", false, ConfigSource.Local)] public partial bool FunctionHidden { get; set; }
@@ -532,9 +489,6 @@ public static partial class Config
         [ConfigItem<int>("AyakaleafAiTokenQuota", 0, ConfigSource.Local)] public partial int AiTokenQuota { get; set; }
 
         // ---------------- 模板画廊 ----------------
-
-        /// <summary>是否启用模板画廊（/templates 导航入口）。</summary>
-        [ConfigItem<bool>("AyakaleafEnableTemplateGallery", false, ConfigSource.Local)] public partial bool EnableTemplateGallery { get; set; }
 
         /// <summary>模板归属用户 ID（ayakaleaf 服务端用户 ObjectId；留空使用镜像默认值）。</summary>
         [ConfigItem<string>("AyakaleafTemplatesUserId", "", ConfigSource.Local)] public partial string TemplatesUserId { get; set; }

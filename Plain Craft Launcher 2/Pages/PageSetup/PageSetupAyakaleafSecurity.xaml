@@ -1,0 +1,85 @@
+<local:AyakaleafSettingsPage
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:PCL" xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d" x:Class="PCL.PageSetupAyakaleafSecurity">
+    <local:MyScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="PanBack">
+        <StackPanel x:Name="PanMain" Margin="25,10">
+            <local:MyHint Text="{DynamicResource Setup.Ayakaleaf.RestartHint}" Theme="Yellow" Margin="0,15" />
+
+            <!-- 注册与安全 -->
+            <local:MyCard Margin="0,0,0,15" Title="{DynamicResource Setup.Ayakaleaf.Registration.Title}">
+                <StackPanel Margin="25,40,25,15">
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Registration.Mode}" Margin="0,0,0,6" />
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <local:MyRadioBox x:Name="RadioRegOpen" Tag="AyakaleafRegistrationMode/0" Height="22"
+                                          Text="{DynamicResource Setup.Ayakaleaf.Registration.Mode.Open}"
+                                          Check="RadioBoxChange" Margin="0,0,25,0" />
+                        <local:MyRadioBox Grid.Column="1" x:Name="RadioRegDomainList" Tag="AyakaleafRegistrationMode/1" Height="22"
+                                          Text="{DynamicResource Setup.Ayakaleaf.Registration.Mode.DomainList}"
+                                          Check="RadioBoxChange" Margin="0,0,25,0" />
+                        <local:MyRadioBox Grid.Column="2" x:Name="RadioRegClosed" Tag="AyakaleafRegistrationMode/2" Height="22"
+                                          Text="{DynamicResource Setup.Ayakaleaf.Registration.Mode.Closed}"
+                                          Check="RadioBoxChange" />
+                    </Grid>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Registration.Domains}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextRegistrationDomains" Tag="AyakaleafRegistrationDomains"
+                                         AcceptsReturn="True" TextWrapping="Wrap" Height="60"
+                                         VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
+                                         LostFocus="TextLostFocus" />
+                    </Grid>
+                    <local:MyHint Text="{DynamicResource Setup.Ayakaleaf.Registration.DomainListWarning}" Theme="Yellow"
+                                  Margin="0,0,0,12" />
+                    <local:MyCheckBox x:Name="CheckRecaptcha" Tag="AyakaleafEnableRecaptcha" Height="22"
+                                      Text="{DynamicResource Setup.Ayakaleaf.Registration.Recaptcha}"
+                                      Change="CheckBoxChange" Margin="0,0,0,8" />
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Registration.SiteKey}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextRecaptchaSiteKey" Tag="AyakaleafRecaptchaSiteKey"
+                                         LostFocus="TextLostFocus" />
+                    </Grid>
+                    <Grid Margin="0,0,0,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Registration.SecretKey}" />
+                        <local:MyTextBox Grid.Column="1" x:Name="TextRecaptchaSecretKey" Tag="AyakaleafRecaptchaSecretKey"
+                                         LostFocus="TextLostFocus" />
+                    </Grid>
+                    <local:MyCheckBox x:Name="CheckHibp" Tag="AyakaleafEnableHibp" Height="22"
+                                      Text="{DynamicResource Setup.Ayakaleaf.Registration.Hibp}"
+                                      Change="CheckBoxChange" />
+                </StackPanel>
+            </local:MyCard>
+
+            <!-- 本地 https 证书（仅限 localhost 的非 CA 叶证书） -->
+            <local:MyCard Margin="0,0,0,15" Title="{DynamicResource Setup.Ayakaleaf.CaCert.Title}">
+                <StackPanel Margin="25,40,25,15">
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.CaCert.Description}" Opacity="0.6"
+                               TextWrapping="Wrap" Margin="0,0,0,10" />
+                    <local:MyButton x:Name="BtnExportCaCert" MinWidth="150" HorizontalAlignment="Left"
+                                    Text="{DynamicResource Setup.Ayakaleaf.CaCert.Export}"
+                                    Click="BtnExportCaCert_OnClick" />
+                    <TextBlock x:Name="LabCaCertExport" Margin="0,8,0,0" FontSize="12" Opacity="0.7"
+                               TextWrapping="Wrap" Visibility="Collapsed" />
+                </StackPanel>
+            </local:MyCard>
+        </StackPanel>
+    </local:MyScrollViewer>
+</local:AyakaleafSettingsPage>
