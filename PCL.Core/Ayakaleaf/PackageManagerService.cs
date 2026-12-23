@@ -47,6 +47,7 @@ public static class PackageManagerService
     /// <summary>tlmgr 直连 CTAN 可能很慢，搜索与安装给足超时。</summary>
     private const int SearchTimeoutMs = 120_000;
     private const int InstallTimeoutMs = 30 * 60_000;
+    private const int SelfUpdateTimeoutMs = 10 * 60_000;
 
     /// <summary>容器是否可执行 tlmgr（服务已启动且镜像带 TeX Live）。</summary>
     public static async Task<bool> IsAvailableAsync(CancellationToken ct = default)
@@ -74,9 +75,11 @@ public static class PackageManagerService
                 .ToList();
         }
 
-        // --global: 连未安装的一起搜；--keyword: 匹配名称与描述
+        // --global: 连未安装的一起搜；--all: 匹配名称、描述与文件名。
+        // 注意 TL2026 实测：不带 --all 时 --global 搜索恒为空（介质库不参与
+        // 默认的名称/描述匹配），必须加 --all 才有结果；tlmgr 没有 --keyword 选项。
         var r = await RunAsync(
-            $"exec {Container} tlmgr search --global --keyword {Escape(keyword)}",
+            $"exec {Container} tlmgr search --global --all {Escape(keyword)}",
             SearchTimeoutMs, ct).ConfigureAwait(false);
 
         if (!r.IsSuccess)
@@ -97,19 +100,8 @@ public static class PackageManagerService
             .Select(n => n.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (list.Count == 0) return PackageOperationResult.Ok("没有需要安装的宏包");
 
-        var sb = new StringBuilder();
-        var result = await RunStreamingAsync(
-            $"exec {Container} tlmgr install {string.Join(" ", list.Select(Escape))}",
-            line =>
-            {
-                sb.AppendLine(line);
-                // tlmgr 的进度行形如 "[12/40, 00:03/00:21] install: foo"，原样交给界面
-                if (line.StartsWith("["))
-                    progress?.Report(line.Trim());
-                else if (line.StartsWith("install: ") || line.StartsWith("tlmgr: "))
-                    progress?.Report(line.Trim());
-            },
-            InstallTimeoutMs, ct).ConfigureAwait(false);
+        var installCmd = $"exec {Container} tlmgr install {string.Join(" ", list.Select(Escape))}";
+        var result = await RunTlmgrWithSelfUpdateAsync(installCmd, progress, ct).ConfigureAwait(false);
 
         // 退出码 + 状态复查双重确认（C 契约要求）
         var missing = new List<string>();
@@ -119,11 +111,55 @@ public static class PackageManagerService
         }
 
         var ok = result.IsSuccess && missing.Count == 0;
-        var detail = sb.ToString();
+        var detail = result.Stdout + result.Stderr;
         if (!ok && missing.Count > 0)
             detail += Environment.NewLine + "未确认安装：" + string.Join(", ", missing);
         return new PackageOperationResult(ok, detail);
     }
+
+    /// <summary>
+    /// 执行一条会访问远端仓库的 tlmgr 命令；若因「tlmgr itself needs to be
+    /// updated」被拒（镜像构建后 tlnet 上的 tlmgr 已更新，TL 会拒绝一切安装），
+    /// 先自动 <c>tlmgr update --self</c> 再重试一次。
+    /// </summary>
+    private static async Task<WslResult> RunTlmgrWithSelfUpdateAsync(
+        string arguments, IProgress<string>? progress, CancellationToken ct)
+    {
+        var output = new StringBuilder();
+        var r = await RunStreamingAsync(arguments,
+            line =>
+            {
+                output.AppendLine(line);
+                // tlmgr 的进度行形如 "[12/40, 00:03/00:21] install: foo"，原样交给界面
+                if (line.StartsWith("[") || line.StartsWith("install: ") || line.StartsWith("tlmgr: "))
+                    progress?.Report(line.Trim());
+            },
+            line => output.AppendLine(line),
+            InstallTimeoutMs, ct).ConfigureAwait(false);
+
+        if (r.IsSuccess || !IsTlmgrOutdated(output.ToString())) return r;
+
+        progress?.Report("tlmgr 需要自更新（镜像构建后仓库已前移），正在更新…");
+        var self = await RunStreamingAsync(
+            $"exec {Container} tlmgr update --self",
+            line => progress?.Report(line.Trim()),
+            null,
+            SelfUpdateTimeoutMs, ct).ConfigureAwait(false);
+        if (!self.IsSuccess)
+            return new WslResult(self.ExitCode, output + self.Stdout, self.Stderr);
+
+        progress?.Report("tlmgr 已更新，重试安装…");
+        output.Clear();
+        return await RunStreamingAsync(arguments,
+            line => output.AppendLine(line),
+            line => output.AppendLine(line),
+            InstallTimeoutMs, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>识别「本地 tlmgr 落后于远端仓库，拒绝安装」的特征输出。</summary>
+    private static bool IsTlmgrOutdated(string text) =>
+        text.Contains("tlmgr itself needs to be updated", StringComparison.OrdinalIgnoreCase)
+        || text.Contains("update --self", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// 卸载宏包。集合类条目拒绝卸载（会连带拆掉自动依赖，破坏镜像约定）。
@@ -149,6 +185,9 @@ public static class PackageManagerService
                 if (line.StartsWith("remove: ") || line.StartsWith("tlmgr: "))
                     progress?.Report(line.Trim());
             },
+            // "not removing X, needed by collection-*" 等拒绝原因写在 stderr，
+            // 不捕获的话失败提示只会落到"未知错误"
+            line => sb.AppendLine(line),
             InstallTimeoutMs, ct).ConfigureAwait(false);
 
         var stillThere = await IsInstalledAsync(name, ct).ConfigureAwait(false);
@@ -182,8 +221,9 @@ public static class PackageManagerService
     // ---------------- 解析 ----------------
 
     /// <summary>
-    /// 解析 <c>tlmgr search --global --keyword</c> 输出：
-    /// 包名单独成行，其后以空白开头的行为描述。
+    /// 解析 <c>tlmgr search --global --all</c> 输出：
+    /// 包名单独成行，其后以空白开头的行为描述；--all 会额外输出命中的
+    /// 文件路径（形如 <c>tlpkg/…</c> / <c>texmf-dist/…</c>），不进描述。
     /// </summary>
     internal static IEnumerable<TexPackageInfo> ParseSearchOutput(string output, IReadOnlyCollection<string> installed)
     {
@@ -218,13 +258,16 @@ public static class PackageManagerService
             }
             else if (current != null)
             {
+                var trimmed = line.Trim();
+                // 文件名命中行（--all）：含路径分隔符的不当作描述
+                if (trimmed.Contains('/', StringComparison.Ordinal)) continue;
                 if (desc.Length > 0) desc.Append(' ');
-                desc.Append(line.Trim());
+                desc.Append(trimmed);
             }
         }
 
         items.AddRange(Flush());
-        return items.Where(i => i.Name.Length > 0);
+        return items.Where(i => i.Name.Length > 0 && !i.Name.StartsWith("00texlive", StringComparison.Ordinal));
     }
 
     private static async Task<TexPackageInfo?> GetInfoAsync(
@@ -258,6 +301,6 @@ public static class PackageManagerService
         WslcInterop.RunAsync(arguments, timeoutMs, ct);
 
     private static Task<WslResult> RunStreamingAsync(
-        string arguments, Action<string> onLine, int timeoutMs, CancellationToken ct) =>
-        WslcInterop.RunStreamingAsync(arguments, onLine, null, timeoutMs, ct);
+        string arguments, Action<string> onLine, Action<string>? onErrorLine, int timeoutMs, CancellationToken ct) =>
+        WslcInterop.RunStreamingAsync(arguments, onLine, onErrorLine, timeoutMs, ct);
 }
