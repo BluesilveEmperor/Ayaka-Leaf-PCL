@@ -28,7 +28,7 @@
             <TextBlock x:Name="LabSiteUrl" Text="" FontSize="12" Opacity="0.55" Margin="0,3,0,0" />
         </StackPanel>
         <local:MyButton Grid.Row="2" x:Name="BtnStart" Height="54" Margin="20,10" Text="启动 Ayakaleaf"
-                        ColorType="Highlight" Click="BtnStart_Click" IsEnabled="False" />
+                        ColorType="Highlight" Click="BtnStart_Click" />
         <Grid Grid.Row="3" Margin="20,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="1*" />

@@ -63,7 +63,7 @@ public partial class PageMirror
                 ? $"部署将加载镜像包 {selected.TarballName}（{selected.SizeLabel}）。"
                 : $"本地没有离线包 {selected.TarballName}。已加载的镜像仍可使用，重新导入前请补回离线包。");
         if (overridden)
-            hint += " 注意：已设置显式镜像覆盖（设置 → Ayakaleaf → 高级），启动时以覆盖值为准。";
+            hint += " 注意：已设置显式镜像覆盖（设置 → 资源与磁盘 → 高级），启动时以覆盖值为准。";
         LabVariantHint.Text = hint;
     }
 
@@ -197,7 +197,7 @@ public partial class PageMirror
         var hasEffective = images.Any(i => $"{i.Repository}:{i.Tag}" == effective);
         var hint = hasEffective
             ? ""
-            : "警告：配置的镜像不在本地镜像列表中，启动服务将失败。请先导入对应镜像包，或在「设置 → Ayakaleaf → 高级」中修正镜像配置。";
+            : "警告：配置的镜像不在本地镜像列表中，启动服务将失败。请先导入对应镜像包，或在「设置 → 资源与磁盘 → 高级」中修正镜像配置。";
 
         var containers = await AyakaleafService.GetContainersAsync();
         var overleaf = containers.FirstOrDefault(c => c.Name == AyakaleafService.OverleafContainer);
@@ -217,6 +217,8 @@ public partial class PageMirror
     {
         if (!TryLock()) return;
         BtnRecycle.IsEnabled = false;
+        LabRecycle.Text = "正在核对离线包…";
+        LabRecycle.Visibility = Visibility.Visible;
         try
         {
             IProgress<string> progress = new Progress<string>(msg => LabRecycle.Text = msg);

@@ -62,7 +62,7 @@ public partial class PageServiceStatus
             LabCacheDetail.Text = $"编译目录 {Metric("data.compiles")}　输出 {Metric("data.output")}\n" +
                 $"资源缓存 {Metric("data.cache")}　历史记录 {Metric("data.history")}";
             LabPolicy.Text = $"清理范围为 {CacheHours} 小时未改动的编译与资源缓存、{OutputMinutes} 分钟前的旧输出。" +
-                "保留每个项目的最新输出。可在「设置 → Ayakaleaf → 磁盘维护」调整。";
+                "保留每个项目的最新输出。可在「设置 → 资源与磁盘 → 磁盘维护」调整。";
             LabExpired.Text = Metric("eligible");
             BtnClean.IsEnabled = snapshot.Metrics.GetValueOrDefault("count") > 0;
             BtnClean.Text = snapshot.Idle ? "清理过期缓存" : "停止并清理";

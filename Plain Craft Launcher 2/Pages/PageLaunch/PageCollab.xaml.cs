@@ -23,6 +23,7 @@ public partial class PageCollab
     {
         InitializeComponent();
         _session = CollabService.GetOrCreateSession();
+        TextInvite.TextChanged += (_, _) => UpdateJoinButton();
         Loaded += PageCollab_Loaded;
         Unloaded += PageCollab_Unloaded;
         // 显示名默认预填启动器本地用户名，可修改（FR-010；未登录本地用户则留空，清洗后回退 guest）
@@ -57,6 +58,12 @@ public partial class PageCollab
             return;
         }
         Refresh();
+    }
+
+    private void UpdateJoinButton()
+    {
+        BtnJoin.IsEnabled = (_session.Stage is CollabStage.Idle or CollabStage.Failed)
+                            && !string.IsNullOrWhiteSpace(TextInvite.Text);
     }
 
     private void Refresh()
@@ -128,11 +135,12 @@ public partial class PageCollab
 
         // 按钮
         BtnStartHost.IsEnabled = idle;
-        BtnJoin.IsEnabled = idle && !string.IsNullOrWhiteSpace(TextInvite.Text);
+        UpdateJoinButton();
         BtnStop.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
 
         // 房主：邀请码
         bool hostReady = role == CollabRole.Host && stage == CollabStage.Ready && _session.InviteCode is not null;
+        BtnStartHost.Visibility = hostReady ? Visibility.Collapsed : Visibility.Visible;
         LabInviteCode.Visibility = hostReady ? Visibility.Visible : Visibility.Collapsed;
         LabInviteCode.Text = _session.InviteCode ?? "";
         BtnCopyCode.Visibility = hostReady ? Visibility.Visible : Visibility.Collapsed;
@@ -140,6 +148,8 @@ public partial class PageCollab
         // 队友：转发地址与工作台
         PanForwards.Children.Clear();
         bool guestReady = role == CollabRole.Guest && stage == CollabStage.Ready;
+        PanJoinFields.Visibility = BtnJoin.Visibility = guestReady ? Visibility.Collapsed : Visibility.Visible;
+        PanForwards.Visibility = guestReady ? Visibility.Visible : Visibility.Collapsed;
         if (guestReady)
         {
             foreach (var forward in _session.Forwards)

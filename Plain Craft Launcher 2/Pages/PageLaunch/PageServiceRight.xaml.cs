@@ -20,7 +20,11 @@ public partial class PageServiceRight
         // 镜像可能在启动器运行期间被外部删除/清理，页面重新显示时再探测一次。
         IsVisibleChanged += (_, e) =>
         {
-            if (e.NewValue is true) _ = RefreshDeployCardAsync();
+            if (e.NewValue is true && IsLoaded)
+            {
+                _ = RefreshDeployCardAsync();
+                RefreshFeatureChips();
+            }
         };
         // 局域网地址若不跟随网络变化刷新，切网（Wi-Fi↔热点等）后会一直显示旧 IP 误导用户。
         // NetworkAddressChanged 在后台线程触发，须切回 UI 线程更新界面。
@@ -60,15 +64,15 @@ public partial class PageServiceRight
         CheckLanAccess.SetChecked(Config.Ayakaleaf.AllowLanAccess, false);
         RefreshLanAddress();
         RefreshFeatureChips();
-        RefreshContainers();
-        RefreshLog();
+        CardContainers.Visibility = CardLog.Visibility = Config.Ayakaleaf.Deployed ? Visibility.Visible : Visibility.Collapsed;
+        if (!CardContainers.IsSwapped) RefreshContainers();
+        if (!CardLog.IsSwapped) RefreshLog();
     }
 
     private void ResetDeployCardTexts()
     {
         LabDeployTitle.Text = "部署内嵌运行时";
-        LabDeployDesc.Text =
-            "首次使用需要把随程序分发的内嵌运行时导入 WSL（自动完成：导入专用发行版、就绪 Docker、导入服务镜像），全程无需手动安装任何组件。";
+        LabDeployDesc.Text = "请先运行「环境自检」。部署时将通过 WSL 容器工具（wslc）导入基础镜像和所选的 Overleaf 镜像。";
         BtnDeploy.Text = "开始部署";
     }
 
@@ -109,8 +113,7 @@ public partial class PageServiceRight
         CardDeploy.Visibility = Visibility.Visible;
         LabDeployTitle.Text = "内嵌运行时镜像缺失";
         LabDeployDesc.Text =
-            $"本地镜像库缺少：{string.Join("、", missing)}。可能是 wslc 容器或会话被删除导致。" +
-            "点击下方按钮可从 runtime\\images 重新加载镜像包，项目数据卷不受影响。";
+            $"缺少镜像 {string.Join("、", missing)}。重新部署会从 runtime\\images 加载镜像包，保留项目数据。";
         BtnDeploy.Text = "重新部署";
     }
 
@@ -122,22 +125,13 @@ public partial class PageServiceRight
     {
         PanFeatureChips.Children.Clear();
         var names = AyakaleafService.GetEnabledFeatureNames();
-        if (names.Count == 0)
-        {
-            PanFeatureChips.Children.Add(new TextBlock
-            {
-                Text = "（所有可选功能均未启用）",
-                Opacity = 0.6,
-                FontSize = 12.5,
-            });
-            return;
-        }
+        CardFeatures.Title = $"已启用功能（{names.Count}）";
+        if (CardFeatures.IsSwapped) return;
         foreach (var name in names)
         {
             var chip = new Border
             {
-                Background = new SolidColorBrush(Color.FromArgb(0x22, 0x00, 0x8a, 0x00)),
-                CornerRadius = new CornerRadius(9),
+                CornerRadius = new CornerRadius(4),
                 Padding = new Thickness(10, 3, 10, 3),
                 Margin = new Thickness(0, 0, 8, 8),
             };
@@ -145,13 +139,26 @@ public partial class PageServiceRight
             {
                 Text = name,
                 FontSize = 12,
-                Foreground = Brushes.ForestGreen,
             };
+            chip.SetResourceReference(Border.BackgroundProperty, "ColorBrush7");
             PanFeatureChips.Children.Add(chip);
         }
     }
 
-    private void BtnRefreshFeatures_Click(object sender, System.Windows.Input.MouseButtonEventArgs e) => RefreshFeatureChips();
+    private void CardFeatures_Swap(object sender, ModBase.RouteEventArgs e)
+    {
+        if (!CardFeatures.IsSwapped) RefreshFeatureChips();
+    }
+
+    private void CardContainers_Swap(object sender, ModBase.RouteEventArgs e)
+    {
+        if (!CardContainers.IsSwapped) RefreshContainers();
+    }
+
+    private void CardLog_Swap(object sender, ModBase.RouteEventArgs e)
+    {
+        if (!CardLog.IsSwapped) RefreshLog();
+    }
 
     /// <summary>
     /// 更新局域网访问地址提示（跟随开关状态与本机当前 IP）。
@@ -159,17 +166,15 @@ public partial class PageServiceRight
     private void RefreshLanAddress()
     {
         var url = AyakaleafService.LanSiteUrl;
-        if (url == null)
-        {
-            LabLanAddress.Visibility = Visibility.Collapsed;
-            return;
-        }
-        LabLanAddress.Visibility = Visibility.Visible;
-        var lanIp = AyakaleafService.ResolveLanAddress();
-        // 简体中文端口提示仅在 zh-CN 语言启用时展示（未启用时该端口不映射）
-        LabLanAddress.Text = AyakaleafService.IsLanguageEnabled("zh-CN")
-            ? $"队友访问地址：{url}（简体中文：http://{lanIp}:{AyakaleafService.ChinesePort}）"
-            : $"队友访问地址：{url}";
+        PanLanAddresses.Visibility = url == null ? Visibility.Collapsed : Visibility.Visible;
+        LabLocalOnly.Visibility = url == null ? Visibility.Visible : Visibility.Collapsed;
+        if (url == null) return;
+
+        LabLanAddress.Text = url;
+        var showChinese = AyakaleafService.IsLanguageEnabled("zh-CN");
+        PanChineseAddress.Visibility = showChinese ? Visibility.Visible : Visibility.Collapsed;
+        if (showChinese)
+            LabChineseAddress.Text = new UriBuilder(url) { Port = AyakaleafService.ChinesePort }.Uri.GetLeftPart(UriPartial.Authority);
     }
 
     private void CheckLanAccess_Change(object sender, bool user)
@@ -203,7 +208,7 @@ public partial class PageServiceRight
         catch (Exception ex)
         {
             PanContainers.Children.Clear();
-            PanContainers.Children.Add(new TextBlock { Text = "获取容器列表失败：" + ex.Message, Opacity = 0.6, FontSize = 12.5 });
+            PanContainers.Children.Add(new TextBlock { Text = "获取容器列表失败：" + ex.Message, TextWrapping = TextWrapping.Wrap, Opacity = 0.6, FontSize = 12.5 });
             return;
         }
         PanContainers.Children.Clear();
@@ -236,6 +241,7 @@ public partial class PageServiceRight
             var name = new TextBlock
             {
                 Text = c.Name,
+                TextWrapping = TextWrapping.Wrap,
                 FontWeight = FontWeights.Bold,
                 VerticalAlignment = VerticalAlignment.Center,
             };
@@ -243,6 +249,8 @@ public partial class PageServiceRight
             var status = new TextBlock
             {
                 Text = c.Status,
+                MaxWidth = 180,
+                TextWrapping = TextWrapping.Wrap,
                 Opacity = 0.65,
                 FontSize = 12,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -271,7 +279,7 @@ public partial class PageServiceRight
         }
     }
 
-    private void BtnRefreshContainers_Click(object sender, System.Windows.Input.MouseButtonEventArgs e) => RefreshAll();
+    private void BtnRefreshContainers_Click(object sender, System.Windows.Input.MouseButtonEventArgs e) => RefreshContainers();
 
     private void BtnRefreshLog_Click(object sender, System.Windows.Input.MouseButtonEventArgs e) => RefreshLog();
 

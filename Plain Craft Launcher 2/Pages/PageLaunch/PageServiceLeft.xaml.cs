@@ -11,7 +11,9 @@ namespace PCL;
 public partial class PageServiceLeft
 {
     private readonly DispatcherTimer _timer;
-    private int _busy;
+    // 轮询和启停由 UI 线程协调。轮询期间也要接受用户的首次点击。
+    private Task<AyakaleafStatus>? _statusCheck;
+    private bool _operating;
     private int _openBusy;
     private int _browserBusy;
     private bool _isLoaded;
@@ -65,6 +67,13 @@ public partial class PageServiceLeft
         LabSiteUrl.Text = status is AyakaleafStatus.Running
             ? AyakaleafService.BrowserUrlForLanguage(Config.Ayakaleaf.InterfaceLanguage)
             : "";
+        BtnStart.Text = status switch
+        {
+            AyakaleafStatus.Starting => "正在启动…",
+            AyakaleafStatus.Running => "Ayakaleaf 已启动",
+            AyakaleafStatus.Stopping => "正在停止…",
+            _ => "启动 Ayakaleaf",
+        };
         BtnStart.IsEnabled = status is AyakaleafStatus.Stopped or AyakaleafStatus.Error or AyakaleafStatus.NotDeployed;
         BtnStop.IsEnabled = status is AyakaleafStatus.Running;
         BtnOpen.IsEnabled = status is AyakaleafStatus.Running;
@@ -73,34 +82,36 @@ public partial class PageServiceLeft
             LabProgress.Visibility = Visibility.Collapsed;
     }
 
-    private async void RefreshStatusAsync()
+    private static async Task<AyakaleafStatus> ReadStatusAsync()
     {
-        if (Interlocked.Exchange(ref _busy, 1) == 1) return;
         try
         {
-            if (!Config.Ayakaleaf.Deployed)
-            {
-                SetStatus(AyakaleafStatus.NotDeployed);
-                return;
-            }
-            var alive = await AyakaleafService.ProbeAsync();
-            // 服务已在运行而启动器刚重启：补一次 https 探活，供状态行展示正确的入口地址
-            if (alive && !AyakaleafService.TlsAvailable)
+            if (!Config.Ayakaleaf.Deployed) return AyakaleafStatus.NotDeployed;
+            if (!await AyakaleafService.ProbeAsync()) return AyakaleafStatus.Stopped;
+            // 启动器重启时补一次 HTTPS 探活，以显示正确的入口地址。
+            if (!AyakaleafService.TlsAvailable)
                 await AyakaleafService.RefreshTlsAvailabilityAsync();
-            SetStatus(alive ? AyakaleafStatus.Running : AyakaleafStatus.Stopped);
-            if (alive && DateTime.UtcNow >= _nextDiskCheck && !DiskMaintenanceService.Busy)
-            {
-                _nextDiskCheck = DateTime.UtcNow.AddMinutes(5);
-                _ = CheckDiskWarningAsync();
-            }
+            return AyakaleafStatus.Running;
         }
         catch
         {
-            SetStatus(AyakaleafStatus.Error);
+            return AyakaleafStatus.Error;
         }
-        finally
+    }
+
+    private async void RefreshStatusAsync()
+    {
+        if (_operating || _statusCheck != null) return;
+        var check = _statusCheck = ReadStatusAsync();
+        var status = await check;
+        // 点击启停后，旧探测结果不能再覆盖进度或重新启用按钮。
+        if (_statusCheck != check) return;
+        _statusCheck = null;
+        SetStatus(status);
+        if (status == AyakaleafStatus.Running && DateTime.UtcNow >= _nextDiskCheck && !DiskMaintenanceService.Busy)
         {
-            Interlocked.Exchange(ref _busy, 0);
+            _nextDiskCheck = DateTime.UtcNow.AddMinutes(5);
+            _ = CheckDiskWarningAsync();
         }
     }
 
@@ -116,15 +127,24 @@ public partial class PageServiceLeft
         catch (Exception ex) { ModBase.Log(ex, "[Ayakaleaf] 检查磁盘用量失败", ModBase.LogLevel.Normal); }
     }
 
-    private void RunStackOperation(bool start)
+    private async void RunStackOperation(bool start)
     {
-        if (Interlocked.Exchange(ref _busy, 1) == 1) return;
+        if (_operating) return;
+        _operating = true;
+        var check = _statusCheck;
+        _statusCheck = null;
         SetStatus(start ? AyakaleafStatus.Starting : AyakaleafStatus.Stopping);
-        BtnStart.IsEnabled = false;
-        BtnStop.IsEnabled = false;
-        BtnOpen.IsEnabled = false;
-        BtnBrowser.IsEnabled = false;
         LabProgress.Visibility = Visibility.Visible;
+        if (start && check != null)
+        {
+            LabProgress.Text = "正在确认服务状态，未运行时将自动启动…";
+            if (await check == AyakaleafStatus.Running)
+            {
+                _operating = false;
+                SetStatus(AyakaleafStatus.Running);
+                return;
+            }
+        }
         LabProgress.Text = start ? "正在启动…" : "正在停止…";
         ModBase.RunInNewThread(() =>
         {
@@ -166,8 +186,11 @@ public partial class PageServiceLeft
             }
             finally
             {
-                Interlocked.Exchange(ref _busy, 0);
-                ModBase.RunInUi(RefreshStatusAsync);
+                ModBase.RunInUi(() =>
+                {
+                    _operating = false;
+                    RefreshStatusAsync();
+                });
             }
         }, "Ayakaleaf Stack " + (start ? "Start" : "Stop"));
     }
