@@ -26,22 +26,6 @@ public static partial class States
     }
 
     /// <summary>
-    /// 游戏与启动相关状态。
-    /// </summary>
-    [ConfigGroup("Game")] partial class GameStatesGroup
-    {
-        /// <summary>
-        /// 当前文件夹。
-        /// </summary>
-        [ConfigItem<string>("LaunchFolderSelect", "", ConfigSource.Local)] public partial string SelectedFolder { get; set; }
-
-        /// <summary>
-        /// 所有文件夹。
-        /// </summary>
-        [ConfigItem<string>("LaunchFolders", "")] public partial string Folders { get; set; }
-    }
-
-    /// <summary>
     /// 用户界面状态。
     /// </summary>
     [ConfigGroup("UI")] partial class UiStatesGroup
@@ -97,12 +81,6 @@ public static partial class States
         /// 上个最高 Alpha 版本。
         /// </summary>
         [ConfigItem<int>("SystemHighestAlphaVersionReg", 0, ConfigSource.SharedEncrypt)] public partial int LastAlphaVersion { get; set; }
-
-        /// <summary>
-        /// 启动器公告。
-        /// </summary>
-        [ConfigItem<int>("SystemSystemActivity", 0, ConfigSource.Local)] public partial int AnnounceSolution { get; set; }
-
     }
 
     /// <summary>

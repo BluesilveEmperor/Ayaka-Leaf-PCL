@@ -54,7 +54,6 @@ public partial class PageSetupUI
             ComboDarkMode.SelectedIndex = (int)Config.Preference.Theme.ColorMode;
             ComboDarkColor.SelectedIndex = (int)Config.Preference.Theme.DarkColor;
             ComboLightColor.SelectedIndex = (int)Config.Preference.Theme.LightColor;
-            CheckShowLaunchingHint.Checked = Config.Preference.ShowLaunchingHint;
 
             // 字体设置
             ComboUiFont.SelectedFontTag = Config.Preference.Font;
@@ -71,12 +70,6 @@ public partial class PageSetupUI
             SliderBackgroundBlur.Value = Config.Preference.Background.WallpaperBlurRadius;
             ComboBackgroundSuit.SelectedIndex = Config.Preference.Background.WallpaperSuitMode;
             CheckBackgroundColorful.Checked = Config.Preference.Background.BackgroundColorful;
-            var autoPauseVideo = Config.Preference.Background.AutoPauseVideo;
-            CheckAutoPauseVideo.Checked = autoPauseVideo;
-            if (ModVideoBack.IsGaming)
-                if (autoPauseVideo)
-                    BtnBackgroundRefresh.IsEnabled = false;
-
             BackgroundRefresh(false, false);
 
             // 标题栏
@@ -91,33 +84,28 @@ public partial class PageSetupUI
             // 背景音乐
             CheckMusicRandom.Checked = Config.Preference.Music.ShufflePlayback;
             CheckMusicAuto.Checked = Config.Preference.Music.StartOnStartup;
-            CheckMusicStop.Checked = Config.Preference.Music.StopInGame;
-            CheckMusicStart.Checked = Config.Preference.Music.StartInGame;
             CheckMusicSMTC.Checked = Config.Preference.Music.EnableSMTC;
             SliderMusicVolume.Value = Config.Preference.Music.Volume;
             MusicRefreshUI();
 
-            // 主页：AyakaLauncher 本地版固定为欢迎页，无主页设置
-
-            // 功能隐藏
-            // 获取配置组引用
             var uiHidden = Config.Preference.Hide;
-
-            // 主页面
             CheckHiddenPageDownload.Checked = uiHidden.PageDownload;
             CheckHiddenPageSetup.Checked = uiHidden.PageSetup;
             CheckHiddenPageTools.Checked = uiHidden.PageTools;
-
-            // 子页面 设置
-            CheckHiddenSetupUI.Checked = uiHidden.SetupUi;
+            CheckHiddenPageCollab.Checked = uiHidden.PageCollab;
+            CheckHiddenSetupUi.Checked = uiHidden.SetupUi;
             CheckHiddenSetupLauncherLanguage.Checked = uiHidden.SetupLauncherLanguage;
-            CheckHiddenLauncherMisc.Checked = uiHidden.SetupLauncherMisc;
-            CheckHiddenSetupUpdate.Checked = uiHidden.SetupUpdate;
+            CheckHiddenSetupLauncherMisc.Checked = uiHidden.SetupLauncherMisc;
+            CheckHiddenSetupAyakaleafDocuments.Checked = uiHidden.SetupAyakaleafDocuments;
+            CheckHiddenSetupAyakaleafMcp.Checked = uiHidden.SetupAyakaleafMcp;
+            CheckHiddenSetupAyakaleafGit.Checked = uiHidden.SetupAyakaleafGit;
+            CheckHiddenSetupAyakaleafSecurity.Checked = uiHidden.SetupAyakaleafSecurity;
+            CheckHiddenSetupAyakaleafBranding.Checked = uiHidden.SetupAyakaleafBranding;
+            CheckHiddenSetupAyakaleafResources.Checked = uiHidden.SetupAyakaleafResources;
             CheckHiddenSetupAbout.Checked = uiHidden.SetupAbout;
+            CheckHiddenSetupUpdate.Checked = uiHidden.SetupUpdate;
             CheckHiddenSetupFeedback.Checked = uiHidden.SetupFeedback;
             CheckHiddenSetupLog.Checked = uiHidden.SetupLog;
-
-            // 特定功能
             CheckHiddenFunctionHidden.Checked = uiHidden.FunctionHidden;
         }
         catch (NullReferenceException ex)
@@ -228,7 +216,6 @@ public partial class PageSetupUI
             PanBackgroundBlur.Visibility = Visibility.Visible;
             PanBackgroundSuit.Visibility = Visibility.Visible;
             BtnBackgroundClear.Visibility = Visibility.Visible;
-            CheckAutoPauseVideo.Visibility = Visibility.Visible;
             CardBackground.Title = Lang.Text("Setup.Ui.Background.TitleWithCount", count);
         }
         else
@@ -237,7 +224,6 @@ public partial class PageSetupUI
             PanBackgroundBlur.Visibility = Visibility.Collapsed;
             PanBackgroundSuit.Visibility = Visibility.Collapsed;
             BtnBackgroundClear.Visibility = Visibility.Collapsed;
-            CheckAutoPauseVideo.Visibility = Visibility.Collapsed;
             CardBackground.Title = Lang.Text("Setup.Ui.Background.TitleDefault");
         }
 
@@ -300,12 +286,6 @@ public partial class PageSetupUI
                 }
             };
             ModMain.frmMain.VideoBack.MediaFailed -= videoHandler;
-            ModVideoBack.GamingStateChanged -= ModVideoBack.OnGamingStateChanged;
-            ModVideoBack.ForcePlayChanged -= ModVideoBack.OnForcePlayChanged;
-            ModVideoBack.GamingStateChanged += ModVideoBack.OnGamingStateChanged;
-            ModVideoBack.ForcePlayChanged += ModVideoBack.OnForcePlayChanged;
-            if (!Config.Preference.Background.AutoPauseVideo)
-                ModVideoBack.ForcePlay = true;
             // 加载
             if (pic.Count == 0)
             {
@@ -590,25 +570,6 @@ public partial class PageSetupUI
             });
     }
 
-    private void CheckMusicStart_Change(object sender, bool user)
-    {
-        CheckBoxChange(sender, user);
-        if (ModAnimation.AniControlEnabled != 0)
-            return;
-        if (CheckMusicStart.Checked == true)
-            CheckMusicStop.Checked = false;
-    }
-
-    private void CheckMusicStop_Change()
-    {
-        if (ModAnimation.AniControlEnabled != 0)
-            return;
-        if (CheckMusicStop.Checked == true)
-            CheckMusicStart.Checked = false;
-    }
-
-    // 主页：本地版固定欢迎页，无自定义入口
-
     // 主题
     private void ThemeColor_Change(object senderRaw, SelectionChangedEventArgs e)
     {
@@ -631,18 +592,6 @@ public partial class PageSetupUI
         SliderBlurSamplingRate.getHintText = new Func<object, object>(v => Lang.Number(Convert.ToDouble(v) / 100d, "P0"));
     }
 
-    private void CheckMusicStart_OnChange(object sender, bool user)
-    {
-        CheckBoxChange(sender, user);
-        CheckMusicStart_Change(sender, user);
-    }
-
-    private void CheckMusicStop_OnChange(object sender, bool user)
-    {
-        CheckBoxChange(sender, user);
-        CheckMusicStop_Change();
-    }
-
     #region 功能隐藏
 
     /// <summary>
@@ -663,31 +612,19 @@ public partial class PageSetupUI
     /// </summary>
     public static void HiddenRefresh()
     {
-        if (ModMain.frmMain.PanTitleSelect is null || !ModMain.frmMain.PanTitleSelect.IsLoaded)
+        if (ModMain.frmMain?.PanTitleSelect is null || !ModMain.frmMain.PanTitleSelect.IsLoaded)
             return;
         try
         {
             // 获取配置组引用以缩短代码
             var conf = Config.Preference.Hide;
 
-            // 顶部栏：下载、设置、工具
-            var isAllTitleHidden = !HiddenForceShow && conf.PageDownload && conf.PageSetup && conf.PageTools;
-
-            if (isAllTitleHidden)
-            {
-                ModMain.frmMain.PanTitleSelect.Visibility = Visibility.Collapsed;
-            }
-            else
-            {
-                ModMain.frmMain.PanTitleSelect.Visibility = Visibility.Visible;
-                ModMain.frmMain.BtnTitleSelect1.Visibility = !HiddenForceShow && conf.PageDownload
-                    ? Visibility.Collapsed
-                    : Visibility.Visible;
-                ModMain.frmMain.BtnTitleSelect2.Visibility =
-                    !HiddenForceShow && conf.PageSetup ? Visibility.Collapsed : Visibility.Visible;
-                ModMain.frmMain.BtnTitleSelect3.Visibility =
-                    !HiddenForceShow && conf.PageTools ? Visibility.Collapsed : Visibility.Visible;
-            }
+            // 保留原有镜像和备份配置键，服务页始终可用。
+            Visibility Show(bool hidden) => hidden && !HiddenForceShow ? Visibility.Collapsed : Visibility.Visible;
+            ModMain.frmMain.BtnTitleSelect1.Visibility = Show(conf.PageDownload);
+            ModMain.frmMain.BtnTitleSelect2.Visibility = Show(conf.PageSetup);
+            ModMain.frmMain.BtnTitleSelect3.Visibility = Show(conf.PageTools);
+            ModMain.frmMain.BtnTitleSelect4.Visibility = Show(conf.PageCollab);
 
             // 功能隐藏设置卡片
             if (ModMain.frmSetupUI is not null)
@@ -698,63 +635,8 @@ public partial class PageSetupUI
                 ModMain.frmSetupUI.CardSwitch.Title = HiddenForceShow ? Lang.Text("Setup.Ui.FeatureHide.TitleTemporarilyDisabled") : Lang.Text("Setup.Ui.FeatureHide.Title");
             }
 
-            // 设置子页面 (FrmSetupLeft)
-            if (ModMain.frmSetupLeft is not null)
-            {
-                ModMain.frmSetupLeft.ItemUI.Visibility =
-                    !HiddenForceShow && conf.SetupUi ? Visibility.Collapsed : Visibility.Visible;
-                ModMain.frmSetupLeft.ItemLauncherLanguage.Visibility = !HiddenForceShow && conf.SetupLauncherLanguage
-                    ? Visibility.Collapsed
-                    : Visibility.Visible;
-                ModMain.frmSetupLeft.ItemLauncherMisc.Visibility = !HiddenForceShow && conf.SetupLauncherMisc
-                    ? Visibility.Collapsed
-                    : Visibility.Visible;
-                ModMain.frmSetupLeft.ItemUpdate.Visibility =
-                    !HiddenForceShow && conf.SetupUpdate ? Visibility.Collapsed : Visibility.Visible;
-                ModMain.frmSetupLeft.ItemAbout.Visibility =
-                    !HiddenForceShow && conf.SetupAbout ? Visibility.Collapsed : Visibility.Visible;
-                ModMain.frmSetupLeft.ItemFeedback.Visibility = !HiddenForceShow && conf.SetupFeedback
-                    ? Visibility.Collapsed
-                    : Visibility.Visible;
-                ModMain.frmSetupLeft.ItemLog.Visibility =
-                    !HiddenForceShow && conf.SetupLog ? Visibility.Collapsed : Visibility.Visible;
-
-                var categories = new[]
-                {
-                    (ModMain.frmSetupLeft.TextLauncherCategory, !(conf.SetupUi && conf.SetupLauncherLanguage && conf.SetupLauncherMisc)),
-                    (ModMain.frmSetupLeft.TextAboutCategory,
-                        !(conf.SetupAbout && conf.SetupUpdate && conf.SetupFeedback && conf.SetupLog))
-                };
-
-                foreach (var category in categories)
-                {
-                    var isVisible = category.Item2 || HiddenForceShow;
-                    category.Item1.Visibility = isVisible ? Visibility.Visible : Visibility.Collapsed;
-                    if (isVisible)
-                        category.Item1.Opacity = 0.6d;
-                }
-
-                // 统计设置页可用项数量
-                var setupCount = 0;
-                if (!conf.SetupUi)
-                    setupCount += 1;
-                if (!conf.SetupLauncherLanguage)
-                    setupCount += 1;
-                if (!conf.SetupLauncherMisc)
-                    setupCount += 1;
-                if (!conf.SetupUpdate)
-                    setupCount += 1;
-                if (!conf.SetupAbout)
-                    setupCount += 1;
-                if (!conf.SetupFeedback)
-                    setupCount += 1;
-                if (!conf.SetupLog)
-                    setupCount += 1;
-                ModMain.frmSetupLeft.PanItem.Visibility =
-                    setupCount < 2 && !HiddenForceShow ? Visibility.Collapsed : Visibility.Visible;
-            }
+            ModMain.frmSetupLeft?.RefreshVisibility();
         }
-
         catch (Exception ex)
         {
             ModBase.Log(

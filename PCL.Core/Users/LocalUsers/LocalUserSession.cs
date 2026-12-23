@@ -66,7 +66,7 @@ public sealed class LocalUserSession : IDisposable
     public bool IsAuthenticated => Current is not null;
 
     /// <summary>
-    /// 当前登录用户的独立游戏目录。未登录时返回 null。
+    /// 当前登录用户的独立数据目录。未登录时返回 null。
     /// </summary>
     public string? CurrentDataDirectory
     {

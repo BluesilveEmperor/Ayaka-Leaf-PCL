@@ -14,7 +14,7 @@ public sealed class LocalUser
     [JsonPropertyName("id")] public string Id { get; set; } = string.Empty;
 
     /// <summary>
-    /// 登录用户名。唯一，且作为该用户游戏目录的目录名。
+    /// 登录用户名。唯一，且作为该用户数据目录的目录名。
     /// </summary>
     [JsonPropertyName("userName")] public string UserName { get; set; } = string.Empty;
 
@@ -64,7 +64,7 @@ public sealed class LocalUser
     [JsonPropertyName("isDisabled")] public bool IsDisabled { get; set; }
 
     /// <summary>
-    /// 该用户的独立游戏目录名。默认与用户名一致，可与用户名解耦。
+    /// 该用户的独立数据目录名。默认与用户名一致，可与用户名解耦。
     /// </summary>
     [JsonPropertyName("dataDirectoryName")] public string DataDirectoryName { get; set; } = string.Empty;
 

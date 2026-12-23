@@ -41,10 +41,6 @@ public class ModSetup
         Config.Preference.LockWindowSizeConfig.Observe(new ConfigObserver(ConfigEvent.Changed,
             e => UiLockWindowSize((bool)e.Value!)));
 
-        // UI - Video Background
-        Config.Preference.Background.AutoPauseVideoConfig.Observe(new ConfigObserver(ConfigEvent.Changed,
-            e => UiAutoPauseVideo((bool)e.Value!)));
-
         // UI - Background Image
         Config.Preference.Background.WallpaperOpacityConfig.Observe(new ConfigObserver(ConfigEvent.Changed,
             e => UiBackgroundOpacity((int)e.Value!)));
@@ -112,9 +108,6 @@ public class ModSetup
         UiLauncherTheme(Config.Preference.Theme.ThemeSelected);
         UiBackgroundColorful(Config.Preference.Background.BackgroundColorful);
         UiLockWindowSize(Config.Preference.LockWindowSize);
-
-        // UI - Video Background
-        UiAutoPauseVideo(Config.Preference.Background.AutoPauseVideo);
 
         // UI - Background Image
         UiBackgroundOpacity(Config.Preference.Background.WallpaperOpacity);
@@ -206,22 +199,6 @@ public class ModSetup
             ModMain.frmMain.RemoveResizer();
         else
             ModMain.frmMain.AddResizer();
-    }
-
-    // 视频背景
-    public static void UiAutoPauseVideo(bool value)
-    {
-        if (!value)
-        {
-            ModVideoBack.ForcePlay = true;
-            ModVideoBack.VideoPlay();
-        }
-        else
-        {
-            ModVideoBack.ForcePlay = false;
-            if (ModVideoBack.IsGaming)
-                ModVideoBack.VideoPause();
-        }
     }
 
     // 背景图片
@@ -352,8 +329,6 @@ public class ModSetup
                 userSummary: Lang.Text("Setup.Error.OperationFailed"));
         }
     }
-
-    // 主页：AyakaLauncher 本地版主页固定为欢迎页，原主页类型联动已移除
 
     // 高级材质
     public static void UiBlur(bool value)

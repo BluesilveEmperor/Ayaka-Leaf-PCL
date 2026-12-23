@@ -63,7 +63,7 @@ public static class LocalUserUi
     #region 启动初始化
 
     /// <summary>
-    /// 启动时初始化：恢复会话，并将游戏目录校正到当前用户的独立目录。
+    /// 启动时恢复本地用户会话。
     /// </summary>
     public static void InitializeOnStartup()
     {
@@ -77,63 +77,7 @@ public static class LocalUserUi
             return;
         }
 
-        var user = LocalUserSession.Instance.Current;
-        if (user is not null)
-        {
-            ApplyUserGameFolder(user);
-        }
-        else
-        {
-            ReleaseUserGameFolder();
-        }
     }
-
-    #endregion
-
-    #region 用户数据目录
-
-    /// <summary>
-    /// 将当前登录用户的独立目录记录为选中目录。随登录、注册、切换调用。
-    /// AyakaLauncher 本地版：MC 文件夹列表已移除，仅更新 States 中的选中目录。
-    /// </summary>
-    public static void ApplyUserGameFolder(LocalUser user)
-    {
-        try
-        {
-            var directory = LocalUserService.GetUserDataDirectory(user);
-            Directory.CreateDirectory(Path.Combine(directory, "versions"));
-            States.Game.SelectedFolder = directory.Replace(ModBase.exePath, "$");
-            ModBase.Log("[LocalUser] 已切换到用户游戏目录：" + directory);
-        }
-        catch (Exception ex)
-        {
-            ModBase.Log(ex, "[LocalUser] 应用用户游戏目录失败");
-        }
-    }
-
-    /// <summary>
-    /// 若当前选中的游戏文件夹位于用户数据根目录内，则回退到普通文件夹。登出时调用。
-    /// </summary>
-    public static void ReleaseUserGameFolder()
-    {
-        try
-        {
-            var selected = States.Game.SelectedFolder?.ToString()?.Replace("$", ModBase.exePath) ?? "";
-            if (string.IsNullOrEmpty(selected) ||
-                !selected.StartsWith(LocalUserService.UsersRootDirectory, StringComparison.OrdinalIgnoreCase))
-                return;
-
-            // AyakaLauncher 本地版：MC 多文件夹列表已移除，登出后直接回退到启动器旁默认目录
-            var target = ModBase.exePath + @".minecraft\";
-            States.Game.SelectedFolder = target.Replace(ModBase.exePath, "$");
-            ModBase.Log("[LocalUser] 已登出用户游戏目录，回退到：" + target);
-        }
-        catch (Exception ex)
-        {
-            ModBase.Log(ex, "[LocalUser] 回退游戏目录失败");
-        }
-    }
-
 
     #endregion
 
@@ -333,7 +277,7 @@ public static class LocalUserUi
     public static async Task ShowRegisterAsync()
     {
         var userName = _UiInput("注册本地用户", "请输入用户名（3-16 位字母、数字或下划线）",
-            "用户名将同时作为该用户的游戏数据目录名与游戏内玩家名",
+            "用于登录本地账号和标识个人数据目录",
             validateRules:
             [
                 new PCL.Core.Utils.Validate.RegexValidator("^[A-Za-z0-9_]{3,16}$", "用户名需为 3-16 位字母、数字或下划线")
@@ -380,7 +324,6 @@ public static class LocalUserUi
                 await LocalUserSession.Instance.LoginAsAsync(user.Id).ConfigureAwait(true);
                 HintService.Hint($"注册成功：{user.DisplayName}", HintType.Success);
                 ModBase.Log($"[LocalUser] 用户 {user.UserName} 已注册");
-                ApplyUserGameFolder(user);
                 break;
             }
             case LocalUserResult.UserNameTaken:
@@ -428,7 +371,6 @@ public static class LocalUserUi
             {
                 HintService.Hint($"登录成功：{user.DisplayName}", HintType.Success);
                 ModBase.Log($"[LocalUser] 用户 {user.UserName} 已登录");
-                ApplyUserGameFolder(user);
                 break;
             }
             case LocalUserResult.InvalidPassword:
@@ -493,7 +435,6 @@ public static class LocalUserUi
         if (result == LocalUserResult.Success)
         {
             HintService.Hint($"已切换到用户：{target.DisplayName}", HintType.Success);
-            ApplyUserGameFolder(target);
         }
         else
         {
@@ -502,12 +443,11 @@ public static class LocalUserUi
     }
 
     /// <summary>
-    /// 登出当前用户：清会话、必要时回退游戏目录。
+    /// 登出当前本地用户。
     /// </summary>
     public static void LogoutCurrentUser()
     {
         LocalUserSession.Instance.Logout();
-        ReleaseUserGameFolder();
         HintService.Hint("已登出本地用户。", HintType.Success);
     }
 
@@ -785,7 +725,7 @@ public static class LocalUserUi
             case 2 when !isSelf: // 删除
             {
                 var confirm = _UiConfirm(
-                    $"将删除用户 {target.UserName} 及其全部游戏数据（存档、版本、配置），且不可恢复！确定继续？",
+                    $"将永久删除本地用户 {target.UserName} 及其个人数据目录，并尝试删除对应的 Ayakaleaf 服务端账号和本机凭据。请先备份重要数据。确定继续？",
                     "删除本地用户", "删除", "取消", true);
                 if (confirm != 1) return true;
                 if (target.IsAdmin && await _CountEnabledAdminsAsync(session) <= 1)
@@ -802,7 +742,7 @@ public static class LocalUserUi
                 }
 
                 // 本地删除成功后同步清理 Ayakaleaf 服务端账号与本机凭据：
-                // 服务端清理失败不回滚本地删除（游戏数据目录已删），仅明确提示剩余操作
+                // 服务端清理失败不回滚本地删除（本地用户数据已删），仅明确提示剩余操作
                 try
                 {
                     await AyakaleafAccountService.DeleteServerAccountAsync(target.UserName).ConfigureAwait(true);

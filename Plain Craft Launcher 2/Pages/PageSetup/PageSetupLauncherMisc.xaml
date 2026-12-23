@@ -15,70 +15,24 @@
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="28" />
-                        <RowDefinition Height="9" />
-                        <RowDefinition Height="28" />
-                        <RowDefinition Height="5" />
-                        <RowDefinition Height="28" />
-                        <RowDefinition Height="5" />
-                        <RowDefinition Height="20" />
-                        <RowDefinition Height="8" />
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <TextBlock VerticalAlignment="Center" HorizontalAlignment="Left" Text="{DynamicResource Setup.Misc.System.Announcement}" Margin="0,0,25,0"
-                               Grid.Row="0" />
-                    <local:MyComboBox x:Name="ComboSystemActivity" Tag="SystemSystemActivity" Grid.Column="1"
-                                      Grid.Row="0"
-                                      SelectionChanged="ComboSystemActivity_OnSelectionChanged">
-                        <local:MyComboBoxItem Content="{DynamicResource Setup.Misc.System.Announcement.All}" ToolTip="{DynamicResource Setup.Misc.System.Announcement.All.ToolTip}" />
-                        <local:MyComboBoxItem Content="{DynamicResource Setup.Misc.System.Announcement.ImportantOnly}" />
-                        <local:MyComboBoxItem Content="{DynamicResource Setup.Misc.System.Announcement.Disabled}" />
-                    </local:MyComboBox>
-                    <TextBlock Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Left" Text="{DynamicResource Setup.Misc.System.MaxFps}"
-                               Margin="0,0,25,0" />
-                    <local:MySlider x:Name="SliderAniFPS" Grid.Row="2" Tag="UiAniFPS" MaxValue="59" Value="59"
-                                    Grid.Column="1"
-                                     ToolTip="{DynamicResource Setup.Misc.System.MaxFps.ToolTip}"
-                                    Change="SliderChange" />
-                    <TextBlock Grid.Row="4" VerticalAlignment="Center" HorizontalAlignment="Left" Text="{DynamicResource Setup.Misc.System.MaxLogLines}"
-                               Margin="0,0,25,0" />
-                    <local:MySlider x:Name="SliderMaxLog" Grid.Row="4" Tag="SystemMaxLog" MaxValue="29" Value="13"
-                                    Grid.Column="1"
-                                     ToolTip="{DynamicResource Setup.Misc.System.MaxLogLines.ToolTip}"
-                                    Change="SliderChange" />
-                    <Grid Grid.Row="6" Grid.ColumnSpan="5">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" SharedSizeGroup="CheckBox" />
-                            <ColumnDefinition Width="Auto" SharedSizeGroup="CheckBox" />
-                            <ColumnDefinition Width="Auto" SharedSizeGroup="CheckBox" />
-                            <ColumnDefinition Width="Auto" SharedSizeGroup="CheckBox" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="20" />
-                        </Grid.RowDefinitions>
-                        <local:MyCheckBox Grid.Row="0" Grid.Column="0" Text="{DynamicResource Setup.Misc.System.DisableHardwareAcceleration}" x:Name="CheckSystemDisableHardwareAcceleration" Tag="SystemDisableHardwareAcceleration" Change="CheckSystemDisableHardwareAcceleration_OnChange"/>
-                        <local:MyCheckBox Grid.Row="0" Grid.Column="1" Text="{DynamicResource Setup.Misc.System.Telemetry}" x:Name="CheckSystemTelemetry" Tag="SystemTelemetry" Change="CheckBoxChange"
-                          ToolTip="{DynamicResource Setup.Misc.System.Telemetry.ToolTip}"/>
-                    </Grid>
-                    <Grid Grid.Row="8" Grid.ColumnSpan="5">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" SharedSizeGroup="Button" />
-                            <ColumnDefinition Width="Auto" SharedSizeGroup="Button" />
-                            <ColumnDefinition Width="Auto" SharedSizeGroup="Button" />
-                            <ColumnDefinition Width="Auto" SharedSizeGroup="Button" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="35" />
-                        </Grid.RowDefinitions>
-                        <local:MyButton Grid.Column="0" Grid.Row="0" x:Name="BtnSystemSettingExp" MinWidth="140"
-                                        Text="{DynamicResource Setup.Misc.System.ExportSettings}" Padding="13,0" Margin="0,0,20,0"
-                                        Click="BtnSystemSettingExp_Click" />
-                        <local:MyButton Grid.Column="1" Grid.Row="0" x:Name="BtnSystemSettingImp" MinWidth="140"
-                                        Text="{DynamicResource Setup.Misc.System.ImportSettings}" Padding="13,0" Margin="0,0,20,0"
-                                        Click="BtnSystemSettingImp_Click" />
-                        <local:MyButton Grid.Column="2" Grid.Row="0" x:Name="BtnSystemStopUsingPclCe" MinWidth="140"
-                                        Text="{DynamicResource Setup.Misc.System.StopUsingPclCe}" Padding="13,0" Margin="0,0,20,0"
-                                        ColorType="Red" Click="BtnSystemStopUsingPclCe_Click" />
-                    </Grid>
+                    <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Misc.System.MaxFps}" Margin="0,0,25,0" />
+                    <local:MySlider x:Name="SliderAniFPS" Tag="UiAniFPS" MaxValue="59" Value="59" Grid.Column="1"
+                                    ToolTip="{DynamicResource Setup.Misc.System.MaxFps.ToolTip}" Change="SliderChange" />
+                    <local:MyCheckBox Grid.Row="1" Grid.ColumnSpan="2" Height="22" Margin="0,10,0,5"
+                                      Text="{DynamicResource Setup.Misc.System.DisableHardwareAcceleration}"
+                                      x:Name="CheckSystemDisableHardwareAcceleration" Tag="SystemDisableHardwareAcceleration"
+                                      Change="CheckSystemDisableHardwareAcceleration_OnChange" />
+                    <WrapPanel Grid.Row="2" Grid.ColumnSpan="2">
+                        <local:MyButton MinWidth="140" Height="35" Padding="13,0" Margin="0,8,15,0"
+                                        Text="{DynamicResource Setup.Misc.System.ExportSettings}" Click="BtnSystemSettingExp_Click" />
+                        <local:MyButton MinWidth="140" Height="35" Padding="13,0" Margin="0,8,15,0"
+                                        Text="{DynamicResource Setup.Misc.System.ImportSettings}" Click="BtnSystemSettingImp_Click" />
+                        <local:MyButton MinWidth="140" Height="35" Padding="13,0" Margin="0,8,0,0"
+                                        Text="{DynamicResource Setup.Misc.System.OpenDataFolder}" Click="OpenDataFolder_Click" />
+                    </WrapPanel>
                 </Grid>
             </local:MyCard>
 

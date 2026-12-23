@@ -65,9 +65,6 @@
                                           x:Name="CheckLauncherLogo" Tag="UiLauncherLogo" Change="CheckBoxChange" />
                         <local:MyCheckBox Text="{DynamicResource Setup.Ui.Basic.LockWindow}" Margin="-1,0,0,7" Height="22" x:Name="CheckLockWindowSize"
                                           Tag="UiLockWindowSize" Change="CheckBoxChange" />
-                        <local:MyCheckBox Text="{DynamicResource Setup.Ui.Basic.ShowTriviaHint}" Margin="-1,0,0,7" Height="22"
-                                           x:Name="CheckShowLaunchingHint" Tag="UiShowLaunchingHint"
-                                           Change="CheckBoxChange" />
                         <StackPanel x:Name="PanelBlur" Margin="0,0,0,10">
                             <local:MyCheckBox Text="{DynamicResource Setup.Ui.Basic.AdvancedMaterial}" Height="22" x:Name="CheckBlur" Tag="UiBlur"
                                               ToolTip="{DynamicResource Setup.Ui.Basic.AdvancedMaterial.ToolTip}"
@@ -164,9 +161,6 @@
                                         Grid.Column="1" Change="SliderChange"
                                          ToolTip="{DynamicResource Setup.Ui.Background.Blur.ToolTip}" />
                     </Grid>
-                    <local:MyCheckBox Text="{DynamicResource Setup.Ui.Background.PauseVideo}" Margin="-1,0,0,8" Height="22"
-                                      x:Name="CheckAutoPauseVideo" Tag="UiAutoPauseVideo" Change="CheckBoxChange"
-                                      ToolTip="{DynamicResource Setup.Ui.Background.PauseVideo.ToolTip}" IsEnabled="True" />
                     <local:MyCheckBox Text="{DynamicResource Setup.Ui.Background.ColorOverlay}" Margin="-1,0,0,8" Height="22" x:Name="CheckBackgroundColorful"
                                       Tag="UiBackgroundColorful" Change="CheckBoxChange" />
                     <Grid Height="35" Margin="0,2,0,0">
@@ -204,10 +198,6 @@
                                           Tag="UiMusicRandom" Change="CheckBoxChange" />
                         <local:MyCheckBox Text="{DynamicResource Setup.Ui.Music.AutoStart}" Margin="0,0,0,5" Height="22" x:Name="CheckMusicAuto"
                                           Tag="UiMusicAuto" Change="CheckBoxChange" />
-                        <local:MyCheckBox Text="{DynamicResource Setup.Ui.Music.StartInGame}" Margin="0,0,0,5" Height="22"
-                                          x:Name="CheckMusicStart" Tag="UiMusicStart" Change="CheckMusicStart_OnChange" />
-                        <local:MyCheckBox Text="{DynamicResource Setup.Ui.Music.StopInGame}" Margin="0,0,0,5" Height="22"
-                                          x:Name="CheckMusicStop" Tag="UiMusicStop" Change="CheckMusicStop_OnChange" />
                         <local:MyCheckBox Text="{DynamicResource Setup.Ui.Music.Smtc}" Margin="0,0,0,5" Height="22"
                                           x:Name="CheckMusicSMTC" Tag="UiMusicSMTC" Change="CheckBoxChange"
                                           ToolTip="{DynamicResource Setup.Ui.Music.Smtc.ToolTip}" />
@@ -275,61 +265,57 @@
             <local:MyCard x:Name="CardSwitch" Margin="0,0,0,15" Title="{DynamicResource Setup.Ui.FeatureHide.Title}">
                 <StackPanel Margin="25,38,15,15">
                     <TextBlock Margin="0,1,0,1" Text="{DynamicResource Setup.Ui.FeatureHide.Description}" TextWrapping="Wrap" />
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="18" />
-                            <ColumnDefinition Width="0.8*" />
-                            <ColumnDefinition Width="0.9*" />
-                            <ColumnDefinition Width="0.8*" />
-                            <ColumnDefinition Width="0.8*" />
-                            <ColumnDefinition Width="1.0*" />
-                            <ColumnDefinition Width="1.0*" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="4" />
-                            <RowDefinition Height="30" />
-                            <RowDefinition Height="30" />
-                            <RowDefinition Height="30" />
-                            <RowDefinition Height="30" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <TextBlock Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Left" Text="{DynamicResource Setup.Ui.FeatureHide.MainPage}" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="1" Grid.Column="2" Text="{DynamicResource Setup.Ui.FeatureHide.Item.Download}"
-                                          x:Name="CheckHiddenPageDownload" Tag="UiHiddenPageDownload"
-                                          Change="CheckBoxChange" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="1" Grid.Column="3" Text="{DynamicResource Setup.Ui.FeatureHide.Item.Settings}"
+                    <TextBlock Margin="0,14,0,4" FontWeight="SemiBold" Text="{DynamicResource Setup.Ui.FeatureHide.MainPage}" />
+                    <WrapPanel>
+                        <local:MyCheckBox MinWidth="124" Height="26" Margin="0,0,12,0" Text="{DynamicResource Setup.Ui.FeatureHide.Item.Mirror}"
+                                          x:Name="CheckHiddenPageDownload" Tag="UiHiddenPageDownload" Change="CheckBoxChange" />
+                        <local:MyCheckBox MinWidth="124" Height="26" Margin="0,0,12,0" Text="{DynamicResource Main.Tab.Settings}"
                                           x:Name="CheckHiddenPageSetup" Tag="UiHiddenPageSetup" Change="CheckBoxChange" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="1" Grid.Column="4" Text="{DynamicResource Setup.Ui.FeatureHide.Item.Tools}"
+                        <local:MyCheckBox MinWidth="124" Height="26" Margin="0,0,12,0" Text="{DynamicResource Setup.Ui.FeatureHide.Item.Backup}"
                                           x:Name="CheckHiddenPageTools" Tag="UiHiddenPageTools" Change="CheckBoxChange" />
-                        <TextBlock Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Left" Text="{DynamicResource Setup.Ui.FeatureHide.SubSetup}" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="2" Grid.Column="2"
-                                          Text="{DynamicResource Setup.Ui.FeatureHide.Item.Ui}" x:Name="CheckHiddenSetupUI" Tag="UiHiddenSetupUi"
-                                          Change="CheckBoxChange" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="2" Grid.Column="3" Text="{DynamicResource Setup.Ui.FeatureHide.Item.Language}"
-                                          x:Name="CheckHiddenSetupLauncherLanguage" Tag="UiHiddenSetupLauncherLanguage"
-                                          Change="CheckBoxChange" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="2" Grid.Column="4" Text="{DynamicResource Setup.Ui.FeatureHide.Item.Misc}"
-                                          x:Name="CheckHiddenLauncherMisc" Tag="UiHiddenSetupLauncherMisc"
-                                          Change="CheckBoxChange" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="2" Grid.Column="5"
-                                          Text="{DynamicResource Setup.Ui.FeatureHide.Item.Update}" x:Name="CheckHiddenSetupUpdate" Tag="UiHiddenSetupUpdate"
-                                          Change="CheckBoxChange" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="3" Grid.Column="2" Text="{DynamicResource Setup.Ui.FeatureHide.Item.About}"
-                                          x:Name="CheckHiddenSetupAbout" Tag="UiHiddenSetupAbout"
-                                          Change="CheckBoxChange" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="3" Grid.Column="3" Text="{DynamicResource Setup.Ui.FeatureHide.Item.Feedback}"
-                                          x:Name="CheckHiddenSetupFeedback" Tag="UiHiddenSetupFeedback"
-                                          Change="CheckBoxChange" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="3" Grid.Column="4"
-                                          Text="{DynamicResource Setup.Ui.FeatureHide.Item.Log}" x:Name="CheckHiddenSetupLog" Tag="UiHiddenSetupLog"
-                                          Change="CheckBoxChange" />
-                        <TextBlock Grid.Row="4" VerticalAlignment="Center" HorizontalAlignment="Left" Text="{DynamicResource Setup.Ui.FeatureHide.SpecificFeature}" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="4" Grid.Column="2"
-                                          Text="{DynamicResource Setup.Ui.FeatureHide.Item.FeatureHide}" x:Name="CheckHiddenFunctionHidden" Tag="UiHiddenFunctionHidden"
-                                          ToolTip="{DynamicResource Setup.Ui.FeatureHide.Item.FeatureHide.ToolTip}"
-                                          Change="CheckBoxChange" />
-                    </Grid>
+                        <local:MyCheckBox MinWidth="124" Height="26" Margin="0,0,12,0" Text="{DynamicResource Setup.Ui.FeatureHide.Item.Collab}"
+                                          x:Name="CheckHiddenPageCollab" Tag="UiHiddenPageCollab" Change="CheckBoxChange" />
+                    </WrapPanel>
+                    <TextBlock Margin="0,14,0,4" FontWeight="SemiBold" Text="{DynamicResource Setup.Left.Category.Launcher}" />
+                    <WrapPanel>
+                        <local:MyCheckBox MinWidth="124" Height="26" Margin="0,0,12,0" Text="{DynamicResource Setup.Left.Item.Ui}"
+                                          x:Name="CheckHiddenSetupUi" Tag="UiHiddenSetupUi" Change="CheckBoxChange" />
+                        <local:MyCheckBox MinWidth="124" Height="26" Margin="0,0,12,0" Text="{DynamicResource Setup.Language.Title}"
+                                          x:Name="CheckHiddenSetupLauncherLanguage" Tag="UiHiddenSetupLauncherLanguage" Change="CheckBoxChange" />
+                        <local:MyCheckBox MinWidth="124" Height="26" Margin="0,0,12,0" Text="{DynamicResource Setup.Left.Item.Misc}"
+                                          x:Name="CheckHiddenSetupLauncherMisc" Tag="UiHiddenSetupLauncherMisc" Change="CheckBoxChange" />
+                    </WrapPanel>
+                    <TextBlock Margin="0,14,0,4" FontWeight="SemiBold" Text="{DynamicResource Setup.Left.Category.Ayakaleaf}" />
+                    <WrapPanel>
+                        <local:MyCheckBox MinWidth="124" Height="26" Margin="0,0,12,0" Text="{DynamicResource Setup.Left.Item.AyakaleafDocuments}"
+                                          x:Name="CheckHiddenSetupAyakaleafDocuments" Tag="UiHiddenSetupAyakaleafDocuments" Change="CheckBoxChange" />
+                        <local:MyCheckBox MinWidth="124" Height="26" Margin="0,0,12,0" Text="{DynamicResource Setup.Left.Item.AyakaleafMcp}"
+                                          x:Name="CheckHiddenSetupAyakaleafMcp" Tag="UiHiddenSetupAyakaleafMcp" Change="CheckBoxChange" />
+                        <local:MyCheckBox MinWidth="124" Height="26" Margin="0,0,12,0" Text="{DynamicResource Setup.Left.Item.AyakaleafGit}"
+                                          x:Name="CheckHiddenSetupAyakaleafGit" Tag="UiHiddenSetupAyakaleafGit" Change="CheckBoxChange" />
+                        <local:MyCheckBox MinWidth="124" Height="26" Margin="0,0,12,0" Text="{DynamicResource Setup.Left.Item.AyakaleafSecurity}"
+                                          x:Name="CheckHiddenSetupAyakaleafSecurity" Tag="UiHiddenSetupAyakaleafSecurity" Change="CheckBoxChange" />
+                        <local:MyCheckBox MinWidth="124" Height="26" Margin="0,0,12,0" Text="{DynamicResource Setup.Left.Item.AyakaleafBranding}"
+                                          x:Name="CheckHiddenSetupAyakaleafBranding" Tag="UiHiddenSetupAyakaleafBranding" Change="CheckBoxChange" />
+                        <local:MyCheckBox MinWidth="124" Height="26" Margin="0,0,12,0" Text="{DynamicResource Setup.Left.Item.AyakaleafResources}"
+                                          x:Name="CheckHiddenSetupAyakaleafResources" Tag="UiHiddenSetupAyakaleafResources" Change="CheckBoxChange" />
+                    </WrapPanel>
+                    <TextBlock Margin="0,14,0,4" FontWeight="SemiBold" Text="{DynamicResource Setup.Left.Category.About}" />
+                    <WrapPanel>
+                        <local:MyCheckBox MinWidth="124" Height="26" Margin="0,0,12,0" Text="{DynamicResource Setup.Left.Item.About}"
+                                          x:Name="CheckHiddenSetupAbout" Tag="UiHiddenSetupAbout" Change="CheckBoxChange" />
+                        <local:MyCheckBox MinWidth="124" Height="26" Margin="0,0,12,0" Text="{DynamicResource Setup.Left.Item.Update}"
+                                          x:Name="CheckHiddenSetupUpdate" Tag="UiHiddenSetupUpdate" Change="CheckBoxChange" />
+                        <local:MyCheckBox MinWidth="124" Height="26" Margin="0,0,12,0" Text="{DynamicResource Setup.Left.Item.Feedback}"
+                                          x:Name="CheckHiddenSetupFeedback" Tag="UiHiddenSetupFeedback" Change="CheckBoxChange" />
+                        <local:MyCheckBox MinWidth="124" Height="26" Margin="0,0,12,0" Text="{DynamicResource Setup.Left.Item.Log}"
+                                          x:Name="CheckHiddenSetupLog" Tag="UiHiddenSetupLog" Change="CheckBoxChange" />
+                    </WrapPanel>
+                    <TextBlock Margin="0,14,0,4" FontWeight="SemiBold" Text="{DynamicResource Setup.Ui.FeatureHide.SpecificFeature}" />
+                    <WrapPanel>
+                        <local:MyCheckBox MinWidth="124" Height="26" Margin="0,0,12,0" Text="{DynamicResource Setup.Ui.FeatureHide.Item.FeatureHide}"
+                                          x:Name="CheckHiddenFunctionHidden" Tag="UiHiddenFunctionHidden" Change="CheckBoxChange" ToolTip="{DynamicResource Setup.Ui.FeatureHide.Item.FeatureHide.ToolTip}" />
+                    </WrapPanel>
                 </StackPanel>
             </local:MyCard>
         </StackPanel>

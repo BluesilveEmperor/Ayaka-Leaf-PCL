@@ -54,7 +54,7 @@ public sealed class LocalUserService : IDisposable
     }
 
     /// <summary>
-    /// 用户数据根目录。所有用户的独立游戏目录均位于其下。
+    /// 用户数据根目录。所有用户的独立数据目录均位于其下。
     /// 随启动器目录存放（<c>PCL\Users</c>），便于便携管理，不同启动器目录之间互不串数据。
     /// </summary>
     public static string UsersRootDirectory => Path.Combine(Paths.Data, "Users");
@@ -248,7 +248,7 @@ public sealed class LocalUserService : IDisposable
     }
 
     /// <summary>
-    /// 解析用户的独立游戏目录（不存在则创建）。
+    /// 解析用户的独立数据目录（不存在则创建）。
     /// </summary>
     public static string GetUserDataDirectory(LocalUser user)
     {
@@ -261,7 +261,7 @@ public sealed class LocalUserService : IDisposable
     }
 
     /// <summary>
-    /// 解析用户的独立游戏目录（按用户标识）。
+    /// 解析用户的独立数据目录（按用户标识）。
     /// </summary>
     public static string GetUserDataDirectoryById(string userId, string fallbackName)
     {

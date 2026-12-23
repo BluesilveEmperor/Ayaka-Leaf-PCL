@@ -48,7 +48,6 @@ public partial class PageHelpDetail : IRefreshable
 
     private void ApplyContent(HelpContent content)
     {
-        // 修改时应同时修改 PageLaunchRight.LoadContent。
         var xaml = ModMain.ArgumentReplace(content.Xaml);
         while (xaml.Contains("xmlns"))
             xaml = xaml.RegexReplace("xmlns[^\"']*(\"|')[^\"']*(\"|')", "").Replace("xmlns", "");
