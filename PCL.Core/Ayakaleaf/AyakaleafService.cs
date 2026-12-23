@@ -699,7 +699,7 @@ public static class AyakaleafService
     /// <summary>
     /// 构建 Overleaf 容器的功能环境变量集合（不含基础连接变量与站点地址，
     /// 也不含经 --env-file 传递的语言映射）。
-    /// 每个功能遵循「开关开启且必要凭据非空才注入」；凭据缺失时不注入半套变量。
+    /// 可选功能遵循「开关开启且必要凭据非空才注入」；凭据缺失时不注入半套变量。
     /// </summary>
     private static List<KeyValuePair<string, string>> BuildFeatureEnvironment()
     {
@@ -731,15 +731,12 @@ public static class AyakaleafService
             }
         }
 
-        // Template Gallery
-        if (cfg.EnableTemplateGallery)
-        {
-            env.Add(new("OVERLEAF_TEMPLATE_GALLERY", "true"));
-            if (!string.IsNullOrWhiteSpace(cfg.TemplatesUserId))
-                env.Add(new("OVERLEAF_TEMPLATES_USER_ID", cfg.TemplatesUserId.Trim()));
-            if (!string.IsNullOrWhiteSpace(cfg.TemplateCategories))
-                env.Add(new("OVERLEAF_TEMPLATE_CATEGORIES", cfg.TemplateCategories.Trim()));
-        }
+        // 首次创建容器即启用画廊，保留旧版自定义的模板账号和分类。
+        env.Add(new("OVERLEAF_TEMPLATE_GALLERY", "true"));
+        if (!string.IsNullOrWhiteSpace(cfg.TemplatesUserId))
+            env.Add(new("OVERLEAF_TEMPLATES_USER_ID", cfg.TemplatesUserId.Trim()));
+        if (!string.IsNullOrWhiteSpace(cfg.TemplateCategories))
+            env.Add(new("OVERLEAF_TEMPLATE_CATEGORIES", cfg.TemplateCategories.Trim()));
 
         // GitHub Sync
         if (cfg.EnableGithubSync && cfg.EnableGitBridge &&
@@ -820,7 +817,7 @@ public static class AyakaleafService
             if (line.Length == 0 || line.StartsWith('#') || eq <= 0) continue;
             var key = line[..eq].Trim();
             var value = line[(eq + 1)..].Trim();
-            if (key.Length == 0) continue;
+            if (key.Length == 0 || key == "OVERLEAF_TEMPLATE_GALLERY") continue;
             env.Add(new(key, value));
         }
 
@@ -1807,27 +1804,17 @@ public static class AyakaleafService
     }
 
     /// <summary>
-    /// 服务就绪后自动把内置模板发布进画廊（US2，T008）：
-    /// fire-and-forget 后台执行——画廊开关关闭时直接跳过（FR-009）；
-    /// 任何异常吞掉只记日志，不阻塞启动主流程、不影响就绪探测控制流。
+    /// 每次服务就绪后在后台补齐内置模板，跳过同名模板，失败不阻塞启动。
     /// </summary>
     private static void RunTemplateGalleryAutoImport()
     {
-        if (!Config.Ayakaleaf.EnableTemplateGallery)
-        {
-            LogWrapper.Info("[Ayakaleaf] 模板画廊开关未启用，跳过自动导入（FR-009）");
-            return;
-        }
         _ = Task.Run(async () =>
         {
             try
             {
                 // 本地用户名取值与账号服务调用处一致（OverleafProjectContentService 等三处既有惯例）
                 var userName = LocalUserSession.Instance.Current?.UserName ?? string.Empty;
-                await TemplateGalleryImportService.ImportAllAsync(
-                    userName,
-                    forceUpdate: false,
-                    trigger: GalleryImportTrigger.Auto).ConfigureAwait(false);
+                await TemplateGalleryImportService.ImportAllAsync(userName).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -2137,7 +2124,7 @@ public static class AyakaleafService
         if (cfg.EnableAi && !string.IsNullOrWhiteSpace(cfg.AiBaseUrl) &&
             !string.IsNullOrWhiteSpace(cfg.AiApiKey) && !string.IsNullOrWhiteSpace(cfg.AiModel))
             names.Add("AI 助手");
-        if (cfg.EnableTemplateGallery) names.Add("模板画廊");
+        names.Add("模板画廊");
         if (cfg.EnableGithubSync && cfg.EnableGitBridge &&
             !string.IsNullOrWhiteSpace(cfg.GithubClientId) && !string.IsNullOrWhiteSpace(cfg.GithubClientSecret))
             names.Add("GitHub 同步");

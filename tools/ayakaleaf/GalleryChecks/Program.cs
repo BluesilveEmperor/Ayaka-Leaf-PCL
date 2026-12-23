@@ -127,7 +127,8 @@ internal static class Checks
     static async Task CheckPipeline()
     {
         int uploads = 0, deletes = 0, compilers = 0, publishes = 0;
-        bool failSettings = false, found = false, unsupported = false;
+        bool failSettings = false, unsupported = false;
+        var published = new HashSet<string>();
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         bool pdfSet = false;
         PCL.Core.Ayakaleaf.HttpClient.Respond = async request =>
@@ -141,7 +142,8 @@ internal static class Checks
                 case "/user/settings": text = "<meta name=\"ol-csrfToken\" content=\"fake\">"; break;
                 case "/api/template":
                     if (unsupported) code = 404;
-                    text = found ? "{}" : "null";
+                    var title = Uri.UnescapeDataString(request.RequestUri.Query.Split("&val=")[1]);
+                    text = published.Contains(title) ? "{}" : "null";
                     break;
                 case "/project/new/upload":
                     uploads++;
@@ -153,8 +155,12 @@ internal static class Checks
                     if (failSettings) code = 400;
                     break;
                 case var path when path.StartsWith("/template/new/"):
-                    publishes++;
-                    if (publishes == 2) code = 500;
+                    using (var payload = JsonDocument.Parse(body))
+                    {
+                        Require(!payload.RootElement.GetProperty("override").GetBoolean(), "must not overwrite");
+                        if (++publishes == 2) code = 500;
+                        else published.Add(payload.RootElement.GetProperty("name").GetString()!);
+                    }
                     text = "{\"template_id\":\"mock-id\"}";
                     break;
                 case var path when path.StartsWith("/Project/"):
@@ -164,24 +170,24 @@ internal static class Checks
             }
             return new HttpResponseMessage((HttpStatusCode)code) { Content = new StringContent(text) };
         };
-        var trigger = GalleryImportTrigger.Manual;
         var seen = new List<GalleryImportRun>();
         TemplateGalleryImportService.ProgressChanged += () => seen.Add(TemplateGalleryImportService.LastRun!);
-        var first = TemplateGalleryImportService.ImportAllAsync("mock", false, trigger);
-        var busy = await TemplateGalleryImportService.ImportAllAsync("mock", false, trigger);
+        var first = TemplateGalleryImportService.ImportAllAsync("mock");
+        var busy = await TemplateGalleryImportService.ImportAllAsync("mock");
         start.SetResult();
         var run = await first;
-        Require(busy.IsRunning && run.CanRetry && run.Items.Count == 5 && run.Items.Count(i => i.Status == TemplateImportStatus.Failed) == 1, "failure or concurrency");
+        Require(busy.IsRunning && run.Items.Count == 5 && run.Items.Count(i => i.Status == TemplateImportStatus.Failed) == 1, "failure or concurrency");
         Require(seen.Count(s => s.CurrentTitle != null) == 5 && !seen.Last().IsRunning, "progress");
-        var retry = await TemplateGalleryImportService.RetryFailedAsync("mock", run);
-        Require(retry.Total == 1 && retry.Items.Single().TemplateId == "answersheet" &&
-            retry.Items.Single().Status == TemplateImportStatus.Success && uploads == 6 && deletes == 6 && compilers == 6, "retry and cleanup");
-        found = true;
-        var skipped = await TemplateGalleryImportService.ImportAllAsync("mock", false, trigger);
-        Require(skipped.Items.All(i => i.Status == TemplateImportStatus.Skipped) && uploads == 6, "duplicate");
+        var retry = await TemplateGalleryImportService.ImportAllAsync("mock");
+        var filled = retry.Items.Single(i => i.Status == TemplateImportStatus.Success);
+        Require(filled.TemplateId == "answersheet" && retry.Items.Count(i => i.Status == TemplateImportStatus.Skipped) == 4 &&
+            uploads == 6 && deletes == 6 && compilers == 6, "next startup fills only the missing template");
+        var skipped = await TemplateGalleryImportService.ImportAllAsync("mock");
+        Require(skipped.Items.Count == 5 &&
+            skipped.Items.All(i => i.Status == TemplateImportStatus.Skipped) && uploads == 6, "automatic restart skips existing templates");
         unsupported = true;
-        var stopped = await TemplateGalleryImportService.ImportAllAsync("mock", false, trigger);
-        Require(!stopped.CanRetry && stopped.NotSupportedReason != null && uploads == 6, "server 404");
+        var stopped = await TemplateGalleryImportService.ImportAllAsync("mock");
+        Require(stopped.NotSupportedReason != null && uploads == 6, "server 404");
         var info = TemplateLibraryService.GetGalleryTemplate("pku-master")!;
         var created = await TemplateLibraryService.CreateProjectFromTemplateAsync(info, "mock");
         Require(created.Status == TemplateCreateStatus.Created && !created.CompilerSetupFailed && compilers == 7, "compiler");
@@ -193,6 +199,6 @@ internal static class Checks
         Require(journal.Engine == "pdflatex" && TemplateLibraryService.GetGalleryTemplate("jr-../tog") == null, "journal engine and id");
         var submitted = await TemplateLibraryService.CreateProjectFromTemplateAsync(journal, "journal");
         Require(submitted.Status == TemplateCreateStatus.Created && !submitted.CompilerSetupFailed && compilers == 9 && pdfSet, "pdfLaTeX compiler");
-        Console.WriteLine("PASS: progress, concurrency, failed-only retry, cleanup, duplicates, 404, creation and compiler fallback");
+        Console.WriteLine("PASS: progress, concurrency, automatic retry without overwrite, cleanup, duplicates, 404, creation and compiler fallback");
     }
 }

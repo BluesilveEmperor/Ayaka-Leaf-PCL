@@ -71,7 +71,7 @@ public static partial class OverleafProjectContentService
     /// <summary>服务未运行时的统一可执行指引（FR-011）。</summary>
     public const string ServiceOfflineGuidance =
         "Ayakaleaf 服务未在运行。请先启动服务后再重试：\n" +
-        "1) 在启动器「设置 → Ayakaleaf」点击「启动」按钮，或调用 MCP 工具 ayakaleaf_start；\n" +
+        "1) 在启动器「服务」页点击「启动 Ayakaleaf」按钮，或调用 MCP 工具 ayakaleaf_start；\n" +
         "2) 等待状态变为「运行中」（可用 ayakaleaf_status 查看进度）；\n" +
         "3) 返回后重新调用当前操作。";
 

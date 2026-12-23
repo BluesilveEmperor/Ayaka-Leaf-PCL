@@ -13,23 +13,13 @@ using PCL.Core.Users;
 
 namespace PCL.Core.Ayakaleaf;
 
-/// <summary>模板画廊导入的触发方式。</summary>
-public enum GalleryImportTrigger
-{
-    /// <summary>服务就绪后自动触发（US2）。</summary>
-    Auto,
-
-    /// <summary>设置页手动触发（US3）。</summary>
-    Manual,
-}
-
 /// <summary>单个模板的导入结果状态。</summary>
 public enum TemplateImportStatus
 {
-    /// <summary>发布成功（画廊已出现 / 已按强制更新覆盖）。</summary>
+    /// <summary>发布成功。</summary>
     Success,
 
-    /// <summary>跳过（画廊已存在同名模板且未勾选强制更新，或整轮导入提前终止）。</summary>
+    /// <summary>跳过（画廊已存在同名模板，或整轮导入提前终止）。</summary>
     Skipped,
 
     /// <summary>导入失败（登录、上传、编译、发布任一环节出错）。</summary>
@@ -47,15 +37,9 @@ public sealed record TemplateImportItem(
     TemplateImportStatus Status,
     string Message);
 
-/// <summary>一轮模板画廊导入运行（US2 / US3 状态展示数据源）。</summary>
+/// <summary>一轮模板画廊导入运行。</summary>
 public sealed record GalleryImportRun
 {
-    /// <summary>触发方式（自动 / 手动）。</summary>
-    public GalleryImportTrigger Trigger { get; init; }
-
-    /// <summary>是否强制更新（服务端已存在同名模板时覆盖：version + 1）。</summary>
-    public bool ForceUpdate { get; init; }
-
     /// <summary>本轮开始时间（UTC）。</summary>
     public DateTimeOffset StartedAtUtc { get; init; }
 
@@ -68,12 +52,9 @@ public sealed record GalleryImportRun
     /// <summary>整轮未执行或提前终止的全局原因（如「服务端不支持模板画廊」「未登录本地用户」「当前账号无模板管理权限」）；完整跑完无全局异常时为 null。</summary>
     public string? NotSupportedReason { get; init; }
 
-    /// <summary>本轮计划处理的模板数，重试时只计失败项。</summary>
+    /// <summary>本轮计划处理的模板数。</summary>
     public int Total { get; init; }
     public string? CurrentTitle { get; init; }
-    public bool CanRetry => !IsRunning && NotSupportedReason is null &&
-        Items.Any(item => item.Status == TemplateImportStatus.Failed);
-
     /// <summary>逐模板导入结果（整轮未执行时按模板填充 Skipped / Failed 占位）。</summary>
     public IReadOnlyList<TemplateImportItem> Items { get; init; } = Array.Empty<TemplateImportItem>();
 }
@@ -92,14 +73,14 @@ public sealed record GalleryImportRun
 /// </para>
 /// <para>
 /// 错误语义（plan R4 / FR-005 / FR-011）：409 → 按已存在跳过；403 → 当前账号无模板
-/// 管理权限；404 → 服务端不支持模板画廊（镜像过旧或画廊开关未生效），整轮终止；
+/// 管理权限；404 → 服务端不支持模板画廊（镜像过旧或画廊配置未生效），整轮终止；
 /// 单模板失败记录原因后继续下一个。本服务持有独立 HttpClient（不走系统代理、
 /// 不共享 Cookie 容器），会话 Cookie 与 CSRF 按请求手动附加。
 /// </para>
 /// </summary>
 public static class TemplateGalleryImportService
 {
-    /// <summary>LastRun / IsImporting 的跨线程读写锁。</summary>
+    /// <summary>LastRun 的跨线程读写锁。</summary>
     private static readonly object StateGate = new();
 
     private static GalleryImportRun? _lastRun;
@@ -136,15 +117,6 @@ public static class TemplateGalleryImportService
         }
     }
 
-    /// <summary>是否有导入正在进行。</summary>
-    public static bool IsImporting
-    {
-        get
-        {
-            lock (StateGate) return _lastRun is { IsRunning: true };
-        }
-    }
-
     // ==================== 整轮编排（T007 / US2 入口） ====================
 
     /// <summary>
@@ -152,7 +124,7 @@ public static class TemplateGalleryImportService
     /// 结果全部落在返回的 <see cref="GalleryImportRun"/> 里（除编程错误外不抛异常）。
     /// <para>
     /// 防重入（plan R10）：已有导入进行中时不再排队，直接返回该进行中的运行
-    /// （自动 + 手动并发时，后到者拿到的就是占用状态）。
+    /// 的快照。
     /// </para>
     /// <para>
     /// 整轮终止语义：本地用户未登录 / 账号登录失败 → 全部 Skipped；
@@ -162,51 +134,20 @@ public static class TemplateGalleryImportService
     /// </para>
     /// </summary>
     /// <param name="localUserName">本地用户名（账号服务据此取/建 Ayakaleaf 账号）。</param>
-    /// <param name="forceUpdate">强制更新：画廊已存在同名模板时覆盖（服务端 version+1）。</param>
-    /// <param name="trigger">触发方式（自动 / 手动，仅用于记录与展示）。</param>
     /// <param name="ct">取消令牌。</param>
-    public static Task<GalleryImportRun> ImportAllAsync(
-        string localUserName,
-        bool forceUpdate,
-        GalleryImportTrigger trigger,
-        CancellationToken ct = default) =>
-        RunAsync(localUserName, forceUpdate, trigger, null, ct);
-
-    /// <summary>只重试上次失败项。若上次是强制更新，调用方须再次确认覆盖。</summary>
-    public static Task<GalleryImportRun> RetryFailedAsync(
-        string localUserName, GalleryImportRun previous, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(previous);
-        if (!previous.CanRetry) throw new InvalidOperationException("没有可重试的失败模板。");
-        return RunAsync(localUserName, previous.ForceUpdate, GalleryImportTrigger.Manual, previous, ct);
-    }
-
-    private static async Task<GalleryImportRun> RunAsync(
-        string localUserName, bool forceUpdate, GalleryImportTrigger trigger,
-        GalleryImportRun? retry, CancellationToken ct)
+    public static async Task<GalleryImportRun> ImportAllAsync(string localUserName, CancellationToken ct = default)
     {
         var templates = TemplateLibraryService.GetTemplates();
-        if (retry is not null)
-        {
-            var ids = retry.Items.Where(i => i.Status == TemplateImportStatus.Failed)
-                .Select(i => i.TemplateId).ToHashSet(StringComparer.Ordinal);
-            templates = templates.Where(t => ids.Contains(t.TemplateId)).ToArray();
-        }
-
         var run = new GalleryImportRun
         {
-            Trigger = trigger,
-            ForceUpdate = forceUpdate,
             StartedAtUtc = DateTimeOffset.UtcNow,
             Total = templates.Count,
             IsRunning = true,
         };
-        // 检查重入与登记同一把锁，避免两次点击在占门和写入 LastRun 之间排成两轮。
+        // 检查重入与登记同一把锁，避免重复启动时同时发布相同模板。
         lock (StateGate)
         {
             if (_lastRun is { IsRunning: true } current) return current;
-            if (retry is not null && !ReferenceEquals(retry, _lastRun))
-                throw new InvalidOperationException("导入记录已改变，请重新确认重试范围。");
             _lastRun = run;
         }
 
@@ -215,7 +156,7 @@ public static class TemplateGalleryImportService
         try
         {
             NotifyProgress();
-            LogWrapper.Info($"[Ayakaleaf] 模板画廊导入开始（{trigger}，{templates.Count} 项，强制更新={forceUpdate}）");
+            LogWrapper.Info($"[Ayakaleaf] 模板画廊导入开始（{templates.Count} 项）");
             ct.ThrowIfCancellationRequested();
             AyakaleafAccount? account = null;
             string? sessionId = null;
@@ -271,7 +212,7 @@ public static class TemplateGalleryImportService
                     NotifyProgress();
                     try
                     {
-                        var item = await ImportOneAsync(account!, sessionId!, csrf!, template, forceUpdate, ct)
+                        var item = await ImportOneAsync(account!, sessionId!, csrf!, template, ct)
                             .ConfigureAwait(false);
                         results[template.TemplateId] = item;
                         switch (item.Status)
@@ -356,10 +297,11 @@ public static class TemplateGalleryImportService
 
     // ==================== 单模板导入管线（T004–T006） ====================
 
-    /// <summary>服务端不支持模板画廊（预查重 404：镜像过旧或画廊开关未生效），整轮导入终止。</summary>
+    /// <summary>服务端不支持模板画廊（预查重 404：镜像过旧或画廊配置未生效），整轮导入终止。</summary>
     private sealed class TemplateGalleryNotSupportedException : Exception
     {
-        public TemplateGalleryNotSupportedException(string message) : base(message) { }
+        public TemplateGalleryNotSupportedException()
+            : base("服务端未提供模板画廊，请重启服务。若仍不可用，请更新运行时镜像。") { }
     }
 
     /// <summary>发布被拒（403）：当前账号既非站点管理员、也非「模板用户 ID」对应账号。</summary>
@@ -397,7 +339,6 @@ public static class TemplateGalleryImportService
         string sessionId,
         string csrf,
         TemplateInfo template,
-        bool forceUpdate,
         CancellationToken ct)
     {
         string? projectId = null;
@@ -405,7 +346,7 @@ public static class TemplateGalleryImportService
         {
             // 1) 预查重（画廊关闭时 404 → 不支持异常，整轮终止）
             var exists = await CheckTemplateExistsAsync(template.Title, ct).ConfigureAwait(false);
-            if (exists && !forceUpdate)
+            if (exists)
                 return new TemplateImportItem(template.TemplateId, template.Title,
                     TemplateImportStatus.Skipped, "画廊已存在同名模板");
 
@@ -451,7 +392,7 @@ public static class TemplateGalleryImportService
 
                 // 5) 发布进画廊（409 → 已存在跳过；403/404 → 专用异常整轮终止）
                 var templateId = await PublishTemplateAsync(
-                    sessionId, csrf, projectId, template, pdf.Build, forceUpdate, ct).ConfigureAwait(false);
+                    sessionId, csrf, projectId, template, pdf.Build, ct).ConfigureAwait(false);
                 return new TemplateImportItem(template.TemplateId, template.Title,
                     TemplateImportStatus.Success, templateId);
             }
@@ -512,8 +453,7 @@ public static class TemplateGalleryImportService
             .ConfigureAwait(false);
         var statusCode = (int)response.StatusCode;
         if (statusCode == 404)
-            throw new TemplateGalleryNotSupportedException(
-                "服务端不支持模板画廊（镜像过旧或画廊开关未生效），请更新运行时镜像并在服务设置中启用模板画廊后重启服务。");
+            throw new TemplateGalleryNotSupportedException();
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException($"模板预查重请求失败：服务端返回 HTTP {statusCode}");
 
@@ -548,7 +488,6 @@ public static class TemplateGalleryImportService
         string projectId,
         TemplateInfo template,
         string build,
-        bool forceUpdate,
         CancellationToken ct)
     {
         var payload = new Dictionary<string, object>
@@ -558,7 +497,7 @@ public static class TemplateGalleryImportService
             ["license"] = DefaultLicense,
             ["descriptionMD"] = BuildDescriptionMd(template),
             ["build"] = build,
-            ["override"] = forceUpdate, // 强制更新：服务端对同名模板 version+1 并替换资产（FR-003）
+            ["override"] = false, // 预查重后若其他账号发布了同名模板，也保留已有内容。
         };
         var categoryKey = ResolveCategoryKey(template);
         if (categoryKey is not null)
@@ -608,12 +547,9 @@ public static class TemplateGalleryImportService
             }
             case 403:
                 throw new TemplatePublishForbiddenException(
-                    "当前账号无模板管理权限（需站点管理员或「模板用户 ID」对应账号），" +
-                    "请在服务设置中把「模板用户 ID」配为该账号的用户 ID 后重启服务。");
+                    "当前账号无模板管理权限，请使用站点管理员或已指定的模板账号启动服务。");
             case 404:
-                throw new TemplateGalleryNotSupportedException(
-                    "服务端不支持模板画廊（镜像过旧或画廊开关未生效），" +
-                    "请更新运行时镜像并在服务设置中启用模板画廊后重启服务。");
+                throw new TemplateGalleryNotSupportedException();
             default:
             {
                 var serverMessage = TryReadStringProp(body, "message");

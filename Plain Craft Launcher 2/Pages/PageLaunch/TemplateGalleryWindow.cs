@@ -6,7 +6,6 @@ using System.Windows.Controls;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 using Microsoft.Win32;
-using PCL.Core.App;
 using PCL.Core.Ayakaleaf;
 using PCL.Core.Users;
 
@@ -129,16 +128,7 @@ public sealed class TemplateGalleryWindow : Window
             }
             catch (Exception ex) { MessageBox.Show(this, ex.Message, "保存失败"); }
         };
-        var classic = new Button { Content = "进入经典内置模板库", Height = 36, Margin = new Thickness(0, 12, 0, 0) };
-        classic.Click += (_, _) =>
-        {
-            // The classic template page lives in the launcher, which may have been hidden.
-            ModMain.frmMain?.ShowWindowToTop();
-            ModMain.frmMain?.PageChange(new FormMain.PageStackData { page = FormMain.PageType.Templates });
-            Close();
-        };
         panel.Children.Add(save);
-        panel.Children.Add(classic);
         Content = panel;
     }
 
@@ -231,11 +221,6 @@ public sealed class TemplateGalleryWindow : Window
             var action = data.GetProperty("action").GetString();
             if (action == "server")
             {
-                if (!Config.Ayakaleaf.EnableTemplateGallery)
-                {
-                    Reply("请先在服务设置中开启模板画廊并重启服务。本地模板仍可使用。");
-                    return;
-                }
                 var account = await AyakaleafAccountService.GetOrCreateAccountAsync(
                     LocalUserSession.Instance.Current?.UserName ?? "");
                 var sid = await AyakaleafAccountService.LoginWithRecoveryAsync(account);

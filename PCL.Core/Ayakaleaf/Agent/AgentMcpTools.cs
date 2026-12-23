@@ -456,15 +456,14 @@ internal static partial class AgentMcpTools
             return McpToolResult.Fail("project_id 必须是 24 位十六进制项目标识（可从 overleaf_list_projects 获取）。");
         if (!Config.Ayakaleaf.EnableGitBridge)
             return McpToolResult.Fail(
-                "Overleaf MCP 需要启用 Git-Bridge（设置 → Ayakaleaf → Git-Bridge），并重启服务后才能访问。");
+                "Overleaf MCP 需要启用 Git-Bridge（设置 → Git 同步 → Git-Bridge），并重启服务后才能访问。");
 
         var payload = new JsonObject
         {
             ["projectId"] = projectId,
             ["url"] = $"{AyakaleafService.BaseUrl}/project/{projectId}/mcp",
             ["authorization"] = "Bearer <Overleaf 个人访问令牌>",
-            ["note"] = "令牌可在启动器『设置 → Ayakaleaf → AI Agent 接入』中一键生成并复制完整客户端配置；" +
-                       "也可在 Overleaf「账号设置 → Git 集成」自行创建。",
+            ["note"] = "请在 Overleaf「账号设置 → Git 集成」创建个人访问令牌。启动器的本机 MCP 令牌仅适用于本机服务。",
         };
         return McpToolResult.Ok(payload.ToJsonString());
     }
@@ -505,7 +504,7 @@ internal static partial class AgentMcpTools
 
         return (null,
             "未指定 project_id，且设置页尚未选择默认项目。请二选一：\n" +
-            "1) 调用 overleaf_context / overleaf_list_projects 查看项目后，在启动器「设置 → Ayakaleaf → AI Agent 接入（MCP）→ 项目」选择一个默认项目；\n" +
+            "1) 调用 overleaf_context / overleaf_list_projects 查看项目后，在启动器「设置 → AI 接入 (MCP) → 项目」选择一个默认项目；\n" +
             "2) 在本次调用中显式传入 project_id（24 位十六进制标识）。");
     }
 
@@ -1106,7 +1105,7 @@ internal static partial class AgentMcpTools
         sb.Append("工作流：overleaf_context（本工具）→ overleaf_list_files / overleaf_read_file → overleaf_edit_file（局部修改，推荐）/ overleaf_write_file（整文件重写 / 新建）→ overleaf_compile。\n");
         sb.Append("project_id 可省略，缺省作用于设置页选中的默认项目。\n");
         if (!hasDefault)
-            sb.Append("当前未确定默认项目：请在「设置 → Ayakaleaf → AI Agent 接入（MCP）→ 项目」选择一个默认项目，或在调用时显式传入 project_id。\n");
+            sb.Append("当前未确定默认项目：请在「设置 → AI 接入 (MCP) → 项目」选择一个默认项目，或在调用时显式传入 project_id。\n");
         sb.Append("写入与编辑器保存同通道，工作台与在线协作者实时可见；overleaf_write_file 为整文件替换『最后写入者胜』，overleaf_edit_file 为精准局部修改（全或无、写后读回校验）。\n");
         sb.Append("图片 / PDF 等二进制文件用 overleaf_upload_file 从本机绝对路径上传（重名会被拒绝）。\n");
         sb.Append("本服务不提供删除工具，删除 / 重命名请在工作台操作。\n");
