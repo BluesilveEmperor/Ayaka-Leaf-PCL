@@ -502,7 +502,7 @@
                 </StackPanel>
             </local:MyCard>
 
-            <!-- 本地 https 证书（CA） -->
+            <!-- 本地 https 证书（仅限 localhost 的非 CA 叶证书） -->
             <local:MyCard Margin="0,0,0,15" Title="{DynamicResource Setup.Ayakaleaf.CaCert.Title}">
                 <StackPanel Margin="25,40,25,15">
                     <TextBlock Text="{DynamicResource Setup.Ayakaleaf.CaCert.Description}" Opacity="0.6"

@@ -160,7 +160,7 @@ public static class AyakaleafService
     /// <summary>备份导出默认目录。</summary>
     public static string BackupDirectory => Path.Combine(AppContext.BaseDirectory, "backups");
 
-    /// <summary>CA 证书安装包导出默认目录（本机导出，每台机器证书不同）。</summary>
+    /// <summary>本地 https 证书安装包导出默认目录（本机导出，每台机器证书不同）。</summary>
     public static string CaCertExportDirectory => Path.Combine(AppContext.BaseDirectory, "exports", "ca-cert");
 
     public static string BaseUrl => $"http://localhost:{Config.Ayakaleaf.Port}";
@@ -1231,22 +1231,35 @@ public static class AyakaleafService
     private static readonly HttpClient TlsProbeClient = new() { Timeout = TimeSpan.FromSeconds(3) };
 
     /// <summary>
-    /// 确保 https 访问就绪（幂等，每次启动执行）：生成自签名证书（存数据卷，跨容器
-    /// 重建稳定）→ 写 server 级 nginx 监听配置（与 http 同一 server 块，全部 location
-    /// ——含 /ayaka-view 预览别名——行为一致）→ 证书加入当前用户受信任根。
+    /// 确保 https 访问就绪（幂等，每次启动执行）：生成仅限本机域名的自签终端实体证书
+    /// （存数据卷，跨容器重建稳定）→ 写 server 级 nginx 监听配置（与 http 同一 server 块，
+    /// 全部 location——含 /ayaka-view 预览别名——行为一致）→ 证书加入当前用户受信任根。
     /// 任一步失败仅告警并清理残留配置，浏览器入口回落 http，服务本身不受影响。
     /// 背景：IDM 等下载工具经 WFP 内核驱动在网络层嗅探明文 HTTP 响应——URL 扩展名、
     /// Content-Type、响应体魔数在驱动处全部可读，URL/MIME 伪装无法对抗驱动级嗅探；
     /// TLS 加密后驱动完全失明（扩展层另有别名 + MIME 屏蔽 + 例外名单规避）。
+    /// 证书必须是 CA:FALSE 的叶证书：`openssl req -x509` 在 OpenSSL 3 下默认带
+    /// CA:TRUE（成为可给任意域名签发的根 CA），一旦被系统/浏览器/IDM 信任，信任范围
+    /// 就不止本机服务，会影响其他网站的证书校验与下载接管；改为非 CA 叶证书后，
+    /// 受信任根里只信任这一张 localhost 证书本身，无法为其他域名签发证书。
+    /// 旧数据卷里的 CA 证书按 basicConstraints 判定并自动重新生成（幂等）。
     /// </summary>
     private static async Task EnsureTlsAsync(Action<string> progress)
     {
         TlsAvailable = false;
         var genCert = await WslcInterop.RunAsync(
             $"exec {OverleafContainer} sh -c \"mkdir -p /var/lib/overleaf/data/ayaka-tls && " +
-            $"test -f {TlsCertContainerPath} || openssl req -x509 -newkey rsa:2048 -nodes " +
+            $"if [ ! -f {TlsCertContainerPath} ] || ! openssl x509 -in {TlsCertContainerPath} -noout -text 2>/dev/null | grep -q 'CA:FALSE'; then " +
+            $"rm -f {TlsCertContainerPath} {TlsKeyContainerPath}; " +
+            $"openssl req -x509 -newkey rsa:2048 -nodes " +
             $"-keyout {TlsKeyContainerPath} -out {TlsCertContainerPath} -days 3650 " +
-            "-subj /CN=localhost -addext subjectAltName=DNS:localhost,IP:127.0.0.1\"",
+            "-subj /CN=localhost " +
+            "-addext subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1 " +
+            "-addext basicConstraints=critical,CA:FALSE " +
+            "-addext keyUsage=critical,digitalSignature,keyEncipherment " +
+            "-addext extendedKeyUsage=serverAuth " +
+            "-addext subjectKeyIdentifier=hash " +
+            "-addext authorityKeyIdentifier=keyid:always; fi\"",
             120000);
         if (!genCert.IsSuccess)
         {
@@ -1274,7 +1287,9 @@ public static class AyakaleafService
     }
 
     /// <summary>
-    /// 把容器内 TLS 证书加入当前用户的受信任根（按指纹幂等，重复启动不重复添加）。
+    /// 把容器内 TLS 证书加入当前用户的受信任根（按指纹幂等，重复启动不重复添加），
+    /// 并顺带清理旧版本启动器装入的 localhost 根 CA（CA:TRUE，对任意域名有签发能力，
+    /// 会全局影响浏览器与 IDM 等系统组件，见 <see cref="EnsureTlsAsync"/>）。
     /// 失败仅告警：浏览器访问 https 时会显示证书警告（仍可手动继续）。
     /// </summary>
     private static async Task TryTrustTlsCertificateAsync()
@@ -1293,18 +1308,66 @@ public static class AyakaleafService
             // 导致证书永远加不进受信任根、浏览器无法走 https、IDM 驱动继续嗅探明文 PDF。
             using var cert = X509CertificateLoader.LoadCertificateFromFile(tempPath);
             using var store = new X509Store(StoreName.Root, StoreLocation.CurrentUser);
-            store.Open(OpenFlags.ReadOnly);
-            var trusted = store.Certificates.Find(X509FindType.FindByThumbprint, cert.Thumbprint, false);
-            store.Close();
-            if (trusted.Count > 0) return;
             store.Open(OpenFlags.ReadWrite);
-            store.Add(cert);
-            LogWrapper.Info($"[Ayakaleaf] TLS 证书已加入当前用户受信任根（指纹 {cert.Thumbprint}）");
+            RemoveLegacyLocalhostCaCerts(store, cert.Thumbprint);
+            if (store.Certificates.Find(X509FindType.FindByThumbprint, cert.Thumbprint, false).Count == 0)
+            {
+                store.Add(cert);
+                LogWrapper.Info($"[Ayakaleaf] TLS 证书已加入当前用户受信任根（指纹 {cert.Thumbprint}）");
+            }
+            store.Close();
         }
         catch (Exception ex)
         {
             LogWrapper.Warn(ex, "[Ayakaleaf] TLS 证书信任失败，浏览器将显示证书警告");
         }
+    }
+
+    /// <summary>
+    /// 从受信任根移除旧版本启动器生成的 localhost 根 CA（保留当前证书）。
+    /// 只匹配自签且主体恰为 <c>CN=localhost</c>、基本约束 CA=TRUE 的证书——旧版
+    /// <c>openssl req -x509 -subj /CN=localhost</c> 的固定特征，不误伤其他工具的证书。
+    /// </summary>
+    private static void RemoveLegacyLocalhostCaCerts(X509Store store, string keepThumbprint)
+    {
+        var legacy = store.Certificates
+            .Where(c => !string.Equals(c.Thumbprint, keepThumbprint, StringComparison.OrdinalIgnoreCase)
+                        && IsLegacyLocalhostCaCert(c))
+            .ToList();
+        foreach (var c in legacy)
+        {
+            try
+            {
+                store.Remove(c);
+                LogWrapper.Info($"[Ayakaleaf] 已从当前用户受信任根移除旧版本地根 CA 证书（指纹 {c.Thumbprint}）");
+            }
+            catch (Exception ex)
+            {
+                LogWrapper.Warn(ex, $"[Ayakaleaf] 移除旧版本地根 CA 证书失败（指纹 {c.Thumbprint}）");
+            }
+        }
+    }
+
+    /// <summary>是否为旧版本启动器生成的 localhost 根 CA（自签、CN=localhost、CA=TRUE）。</summary>
+    private static bool IsLegacyLocalhostCaCert(X509Certificate2 cert)
+    {
+        if (!string.Equals(cert.Subject, "CN=localhost", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!string.Equals(cert.Subject, cert.Issuer, StringComparison.OrdinalIgnoreCase)) return false;
+        foreach (var ext in cert.Extensions)
+        {
+            if (ext.Oid?.Value != "2.5.29.19") continue;
+            try
+            {
+                var bc = ext as X509BasicConstraintsExtension
+                         ?? new X509BasicConstraintsExtension(new AsnEncodedData(ext.Oid, ext.RawData), ext.Critical);
+                return bc.CertificateAuthority;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+        return false;
     }
 
     /// <summary>
@@ -1328,8 +1391,9 @@ public static class AyakaleafService
     }
 
     /// <summary>
-    /// 导出本机 TLS 证书（CA）的独立安装包：从容器取回当前证书（每机生成、与启动器自动
-    /// 信任的是同一张），配上内嵌的一键安装/卸载脚本与说明，打包为 zip 存到导出目录。
+    /// 导出本机 TLS 证书（仅限 localhost 的非 CA 叶证书）的独立安装包：从容器取回当前证书
+    /// （每机生成、与启动器自动信任的是同一张），配上内嵌的一键安装/卸载脚本与说明，
+    /// 打包为 zip 存到导出目录。
     /// 返回导出文件的完整路径。服务容器不可用或证书尚未生成时抛出中文异常提示。
     /// </summary>
     public static async Task<string> ExportCaCertPackageAsync(CancellationToken ct = default)

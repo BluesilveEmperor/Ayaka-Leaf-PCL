@@ -497,7 +497,7 @@ public partial class PageSetupAyakaleaf
         }
     }
 
-    // ---------------- 本地 https 证书（CA） ----------------
+    // ---------------- 本地 https 证书（仅限 localhost 的非 CA 叶证书） ----------------
 
     /// <summary>
     ///     导出本机 https 证书（CA）独立安装包：后台从服务容器取回当前证书 + 内嵌安装脚本打包为 zip，

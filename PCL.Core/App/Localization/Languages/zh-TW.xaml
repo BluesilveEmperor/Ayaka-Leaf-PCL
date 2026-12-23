@@ -2553,8 +2553,8 @@
     <sys:String x:Key="Setup.Ayakaleaf.Branding.HeaderImageLight">頂部圖片 URL（淺色）</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Branding.NavTitle">側欄標題</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Branding.Title">品牌化</sys:String>
-    <sys:String x:Key="Setup.Ayakaleaf.CaCert.Title">本地 https 憑證（CA）</sys:String>
-    <sys:String x:Key="Setup.Ayakaleaf.CaCert.Description">服務啟動時會為本機自動產生 https 憑證並加入目前使用者受信任根。匯出憑證安裝包可把同一張憑證配上一鍵安裝 / 解除安裝腳本打包為 zip，供本機其他瀏覽器、工具或帳戶安裝（需先啟動服務）。</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.CaCert.Title">本地 https 憑證</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.CaCert.Description">服務啟動時會為本機自動產生僅限 localhost 的 https 憑證（非 CA，不能為其他網站簽發憑證）並加入目前使用者受信任根。匯出憑證安裝包可把同一張憑證配上一鍵安裝 / 解除安裝腳本打包為 zip，供本機其他瀏覽器、工具或帳戶安裝（需先啟動服務）。</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.CaCert.Export">匯出憑證安裝包</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.CaCert.Exporting">正在匯出憑證安裝包…</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.CaCert.Exported">最近匯出：</sys:String>

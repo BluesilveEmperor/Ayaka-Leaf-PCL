@@ -2553,8 +2553,8 @@
     <sys:String x:Key="Setup.Ayakaleaf.Branding.HeaderImageLight">Header image URL (light)</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Branding.NavTitle">Sidebar title</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.Branding.Title">Branding</sys:String>
-    <sys:String x:Key="Setup.Ayakaleaf.CaCert.Title">Local https certificate (CA)</sys:String>
-    <sys:String x:Key="Setup.Ayakaleaf.CaCert.Description">The service generates a per-machine https certificate automatically on startup and adds it to the current user's trusted roots. Exporting the certificate package bundles the same certificate with install / uninstall scripts as a zip for other browsers, tools or accounts on this machine (start the service first).</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.CaCert.Title">Local https certificate</sys:String>
+    <sys:String x:Key="Setup.Ayakaleaf.CaCert.Description">The service generates a per-machine https certificate limited to localhost (not a CA, cannot issue certificates for other sites) automatically on startup and adds it to the current user's trusted roots. Exporting the certificate package bundles the same certificate with install / uninstall scripts as a zip for other browsers, tools or accounts on this machine (start the service first).</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.CaCert.Export">Export certificate package</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.CaCert.Exporting">Exporting certificate package…</sys:String>
     <sys:String x:Key="Setup.Ayakaleaf.CaCert.Exported">Last export: </sys:String>
