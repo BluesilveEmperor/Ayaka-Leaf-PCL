@@ -31,12 +31,12 @@
                         Margin="0,14,0,0"
                         LineHeight="19"
                         TextWrapping="Wrap"
-                        Text="AyakaLauncher 是 Ayakaleaf 的一体化桌面端：内嵌运行时一键部署，服务启停、镜像与数据备份全图形化管理。" />
+                        Text="AyakaLauncher 是 Ayakaleaf 的一体化桌面端，主打一键部署，配置、使用、更新简单：内嵌 WSLC 容器运行时无需 Docker Desktop 即可一键部署，服务启停、镜像与数据备份全图形化管理，在线更新自动校验并替换。" />
                     <TextBlock
                         Margin="0,6,0,0"
                         LineHeight="19"
                         TextWrapping="Wrap"
-                        Text="· 内置本地用户系统：注册、登录、切换用户与用户管理。&#x0a;· 内嵌 Ayakaleaf 运行时：无需预装 Docker 或 WSL 发行版，一键部署，完全离线可用。&#x0a;· 更新通过 GitHub Releases 分发，可在设置的「启动器更新」页管理更新通道。" />
+                        Text="· 内置本地用户系统：注册、登录、切换用户与用户管理。&#x0a;· 内嵌 Ayakaleaf 运行时：无需预装 Docker 或 WSL 发行版，一键部署，完全离线可用。&#x0a;· 更新通过 GitHub Releases 分发，可在设置的「软件更新」页管理更新通道。" />
                 </StackPanel>
             </local:MyCard>
             <local:MyCard

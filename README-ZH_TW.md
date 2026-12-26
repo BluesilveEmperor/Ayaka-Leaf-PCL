@@ -1,80 +1,154 @@
 [简体中文](README.md) | [English](README-EN.md) | **繁體中文**
 
-<div align="center">
-
-<img src="Plain Craft Launcher 2/Images/icon.ico" alt="Logo" width="80" height="80">
+![Logo](<Plain Craft Launcher 2/Images/icon.ico>)
 
 # AyakaLauncher
 
+**一鍵部署 · 設定簡單 · 使用簡單 · 更新簡單**
+
 **Ayakaleaf 一體化桌面端** · 基於 [PCL Community Edition](https://github.com/PCL-Community/PCL-CE) 二次開發
 
-</div>
-
-AyakaLauncher 是 [Ayakaleaf](https://github.com/ayaka-notes/ayakaleaf-pro)（Overleaf 伺服器定製版）的一體化桌面用戶端，基於 PCL Community Edition 的框架二次開發而來。
+AyakaLauncher 是 [Ayakaleaf](https://github.com/ayaka-notes/ayakaleaf-pro)（Overleaf 伺服器定製版）的一體化桌面用戶端，基於 PCL Community Edition 框架二次開發。**專案主打「一鍵部署」——部署省心，設定簡單、使用簡單、更新簡單**：內建 Windows WSL 容器執行環境（WSLC），無需 Docker Desktop 或手動搭建容器環境即可一鍵部署並啟動服務；常用設定全部圖形化（「設定」左側「Ayakaleaf 功能」六頁設定），服務啟停、範本建專案、文件匯入與資料備份都在介面內一鍵完成；更新透過內建線上更新通道下載並校驗 SHA256 後自動替換程式檔案。
 
 本專案已與 Minecraft 啟動功能**完全解耦**：不再包含任何 MC 相關程式碼、頁面與資源。
 
 ## ✨ 功能特性
 
-- **本機使用者系統** —— 註冊 / 登入 / 多使用者切換（SQLite + PBKDF2），每使用者獨立資料目錄，啟動登入門禁
-- **服務台** —— 一鍵部署 / 啟動 / 停止內建 Overleaf 服務（MongoDB 8.0 + Redis 7 + Overleaf；啟用 Git-Bridge 時另含 git-bridge 容器），自動初始化 MongoDB 副本集，服務就緒自動探測
-- **容器執行時** —— 基於 Windows WSL 3.0+ 內建容器能力（WSLC），**無需 Docker Desktop**，資料卷為獨立 vhd 檔案
-- **工作台** —— 內嵌 WebView2 開啟 Overleaf，自動開戶 + 自動登入，免手動輸入
-- **文件匯入（Pandoc）** —— 映像檔內建 Pandoc 3.x，工作台直接匯入 Word / Markdown 文件；匯入失敗給出中文原因提示，超大文件自動攔截
+### 📝 工作台與編輯體驗
+
+- **工作台與瀏覽器免登** —— 「打開工作台」（內嵌 WebView2）與「在瀏覽器中打開」均自動開戶並先驗證會話可存取專案列表，會話過期自動重新登入一次；瀏覽器經本機一次性權杖跳板注入 30 天 localhost 會話 Cookie 直達專案列表，全程免手動輸入帳號密碼
 - **公式聯動** —— 左側選取 LaTeX 公式程式碼，右側 PDF 自動高亮對應位置並捲動定位（重用 Overleaf 內建 SyncTeX）
 - **PDF 反向同步** —— 在 PDF 上點擊任意位置，編輯器自動跳到對應原始碼行並閃爍高亮（反向 SyncTeX 定位）；跨檔案定位失敗時自動回退官方雙擊流程
 - **錯誤中文化** —— 編譯錯誤日誌附中文解釋（點錯誤跳原始碼行的官方互動保留）；Word / Markdown 匯入失敗同樣給出中文原因
-- **首次啟動環境引導** —— 環境自檢頁列出 WSL / wslc / .NET 三項執行環境狀態，缺失項提供一鍵修復指引
-- **映像檔變體** —— Overleaf 主映像檔按 TeX Live 年度版本區分：2026（預設，約 3.5GB，精選巨集套件集）、2025 約 3.3GB / 2024 約 3.2GB / 2023 約 3.2GB / 2022 約 3.0GB（供依賴舊版巨集套件行為的文件使用），另附「高中版」精簡映像檔（約 1.7GB，涵蓋高中九科與技術選考排版）
-- **巨集套件面板** —— 頁面內搜尋 / 安裝 / 解除安裝 TeX Live 巨集套件（tlmgr 線上補裝）；精簡映像檔缺巨集套件時線上補裝即可，形成閉環
-- **服務狀態頁** —— 容器執行狀態、資源占用、最近日誌一頁可見，支援一鍵重新啟動服務
-- **本地 https 憑證匯出** —— 本地服務啟用 https 存取並自動產生僅限 localhost 的本機專屬憑證（非 CA 葉憑證，不能為其他網站簽發憑證）加入目前使用者受信任根；服務台「匯出憑證安裝包」一鍵把同一張憑證配上安裝 / 解除安裝腳本打包，供本機其他瀏覽器、工具或帳戶安裝
-- **伺服器端帳號管理** —— 頁面內列出伺服器端全部帳號：搜尋 / 停用 / 恢復 / 重設密碼 / 授予或撤銷管理員；協作帳號帶「協作」標記並顯示隊友顯示名稱
-- **本機範本畫廊** 可預覽及下載 63 個範本，涵蓋學位論文、試卷、答案卡、競賽報告與期刊投稿等情境。啟動服務後可直接用範本建立專案。
-- **本地資料夾同步** —— 專案與本地資料夾雙向自動同步：本地編輯器儲存自動推送、工作台修改自動拉回；同一檔案雙端都改過時雙方版本均保留（衝突副本 + 明確提示），絕不靜默覆蓋
-- **輕量協作用戶端** —— AyakaCollabLite（≤ 50MB、免安裝、零執行環境依賴），異地隊友無需完整啟動器即可憑邀請碼自動組網、自動建立協作帳號（憑證一鍵複製，瀏覽器貼上一次即登入）
 - **符號面板拓展** —— 內建符號面板拓展為 LaTeX-Workshop 全量符號集：10 個中文分類、760+ 符號（在 Overleaf 原生符號之上合併增量），支援按名稱 / 關鍵字 / Unicode 搜尋，服務啟動時自動生效，無需手動操作
-- **映像檔管理** —— 內建映像檔 tar.gz（`runtime/images`，多變體主映像檔 + 清單），部署時按所選變體自動載入，重複載入冪等
-- **備份還原** —— 資料卷即 vhd 檔案，頁面內一鍵快照 / 還原
-- **區域網路共享（團隊協作）** —— 服務台即時顯示「隊友存取位址」，同一區域網路的隊友用瀏覽器即可存取、註冊帳號並即時協同編輯；網路切換後位址自動重新整理，並自動排除 VPN / TUN 虛擬網卡（Mihomo / Clash 等），詳見「團隊協作」章節
-- **遠端協作** —— 基於 EasyTier 的異地組網：房主一鍵產生邀請碼開放本機 Overleaf 服務，異地隊友輸碼自動加入虛擬網路並轉發連接埠，自動開戶配對免註冊（完整啟動器零輸入登入，同一邀請碼重複加入沿用帳號），無需公網 IP 或連接埠映射，詳見「遠端協作」章節
-- **帳號資料隔離** —— 帳號庫、憑證與使用者資料全部隨啟動器目錄存放，整個目錄複製即成可攜版，多個副本互不串號
-- **Pro 功能對齊** —— 設定 → Ayakaleaf：Git-Bridge（git 操作 + MCP Server）、GitHub / GitLab / Gitea 雙向同步、Zotero / Mendeley 文獻引用、註冊策略（開放 / 網域白名單 / 關閉）、reCAPTCHA、洩露密碼檢查、品牌化、進階環境變數（SSO 等任意透傳）
-- **範本畫廊** 從首次啟動服務起自動啟用。服務就緒後會在背景匯入 5 個內建範本，略過已有的同名範本。
-- **多語言介面** —— 映像檔內建 18 種介面語言按需啟用（英語固定主連接埠，其餘語言依次 +1），工作台內與頁尾語言選擇器均可切換
-- **主題色** —— 天空藍、龍貓藍、當機藍、營火橘（Campfire 標誌色 #E2680C）四款內建主題色隨選隨切，淺色 / 深色模式均適配
+- **文件匯入（Pandoc）** —— 映像檔內建 Pandoc 3.x，在 Overleaf 容器內直接呼叫 pandoc 轉換（無需獨立沙箱容器），工作台直接匯入 Word / Markdown 文件；匯入失敗給出中文原因提示，超大文件自動攔截；「設定 → 文件與文獻」頁即時顯示 Pandoc 可用狀態與版本號（不可用時會提示更新執行環境映像檔）
+- **下載與預覽防護（外部瀏覽器）** —— 僅在外部瀏覽器生效（內嵌工作台自動略過）：編譯 PDF 預覽改寫為無副檔名、遮蔽 PDF MIME 的 `/ayaka-view/` 別名或以 blob 內嵌渲染，防止 IDM 等下載擴充功能按副檔名 / MIME 截獲預覽；ZIP 與附件下載優先經系統「另存新檔」（`showSaveFilePicker`）直接寫入磁碟（不支援時回退 blob 下載），Ctrl / Shift / Alt / ⌘ + 點擊保留給下載工具的手動通道；與單專案可攜 ZIP 匯出互不干擾
+
+### 🎨 範本、匯出與檔案同步
+
+- **範本畫廊** —— 收錄 97 個範本條目（高校論文 / 通用學位論文 / 教學考試 / 競賽報告 / 期刊投稿），其中 63 套內建原始碼與真實編譯首頁預覽，可離線預覽、下載 ZIP 或一鍵新建專案並自動設定編譯器；支援獨立畫廊視窗、工作台與瀏覽器頂欄「本地畫廊」入口及 `/ayaka-gallery/` 網頁畫廊；服務就緒後自動在背景匯入 5 個內建範本（略過同名項），無需手動開關或重試，詳見「範本畫廊」章節
+- **可攜專案匯出** —— 在瀏覽器或工作台的專案列表 / 編輯器下載單個專案時，預設整理為可攜 ZIP：補全可唯一確認的原始碼與圖片副檔名、為不便跨平台的圖片路徑產生短檔名副本（保留原檔），並附 `AYAKA-BUILD.txt` 編譯說明；可隨時改下原始 ZIP，詳見「可攜專案匯出」章節
+- **大檔案上傳** —— 服務端已設定 `MAX_UPLOAD_SIZE=10240`，nginx 與 Web 端上傳上限均為 10GB（覆蓋映像檔預設的 50MB 限制），可直接上傳大型專案 ZIP 與大體積附件
+- **本地資料夾同步** —— 專案與本地資料夾雙向自動同步：本地編輯器儲存自動推送、工作台修改自動拉回；同一檔案雙端都改過時雙方版本均保留（衝突副本 + 明確提示），絕不靜默覆蓋
+
+### 🤝 團隊協作與遠端組網
+
+- **區域網路共享（團隊協作）** —— 服務頁「網路與協作」卡片即時顯示預設存取位址（隊友存取位址），同一區域網路的隊友用瀏覽器即可存取、註冊帳號並即時協同編輯；網路切換後位址自動重新整理，並自動排除 VPN / TUN 虛擬網卡（Mihomo / Clash 等），詳見「團隊協作」章節
+- **遠端協作** —— 基於 EasyTier 的異地組網：「協作」頁將房主與隊友入口並排顯示，房主一鍵產生邀請碼開放本機 Overleaf 服務，異地隊友輸碼自動加入虛擬網路並轉發連接埠，自動開戶配對免註冊（完整啟動器零輸入登入，同一邀請碼重複加入沿用帳號），無需公網 IP 或連接埠映射，詳見「遠端協作」章節
+- **輕量協作用戶端** —— AyakaCollabLite（≤ 50MB、免安裝、零額外執行環境依賴）分標準版與 Rust 版，均支援選擇協作語言、配對後自動登入直達專案列表、密碼預設隱藏與日誌隱去完整邀請碼；標準版為圓角介面，異地隊友無需完整啟動器即可加入協作，詳見「輕量協作用戶端」章節
+
+### 🖥️ 服務部署與執行時管理
+
+- **服務台** —— 右側「開始部署」一鍵部署內嵌執行時，左側「啟動 Ayakaleaf」/「停止服務」一鍵啟停並即時顯示啟動進度（狀態輪詢期間首次點擊也立即生效）；服務棧為 MongoDB 8.0 + Redis 7 + Overleaf（啟用 Git-Bridge 時另含 git-bridge 容器），自動初始化 MongoDB 副本集並探測就緒；仍有工作台、畫廊或同步視窗開啟時關閉主視窗改為隱藏而非結束，磁碟維護等操作進行中阻止結束
+- **容器執行時** —— 基於 Windows WSL 3.0+ 內建容器能力（WSLC），**無需 Docker Desktop**，資料卷為獨立 vhd 檔案
+- **首次啟動環境引導** —— 環境自檢頁列出 WSL / wslc / .NET 三項執行環境狀態，缺失項提供一鍵修復指引；啟動或部署偵測到環境未就緒時自動跳轉該頁
+- **服務狀態頁** —— 容器執行狀態、資源占用、編譯工作、磁碟用量與最近日誌一頁可見，支援一鍵重新啟動服務與磁碟維護
+- **映像檔變體** —— Overleaf 主映像檔按 TeX Live 年度版本區分：2026（預設，約 3.5GB，精選巨集套件集）、2025 約 3.3GB / 2024 約 3.2GB / 2023 約 3.2GB / 2022 約 3.0GB（供依賴舊版巨集套件行為的文件使用），另附「高中版」精簡映像檔（約 1.7GB，涵蓋高中九科與技術選考排版）
+- **映像檔管理** —— 內建映像檔 tar.gz（`runtime/images`，多變體主映像檔 + 清單），部署時按所選變體自動載入並略過已安裝映像，重複載入冪等；頂部「映像」頁支援切換變體、查看目前映像、匯入 `.tar` / `.tar.gz` / `.tgz` 映像包、刪除映像，以及將「核對離線包」與「回收離線包」分開的兩步離線包管理
+- **映像檔版本管理** —— 映像檔頁顯示目前使用映像檔與版本；匯入新版本映像檔包後重新啟動服務，自動以新映像檔重建容器（資料卷跨版本保留）；自訂映像覆蓋位於「設定 → 資源與磁碟 → 進階」
+- **巨集管理** —— 服務頁「宏包管理」面板內搜尋 / 安裝 / 解除安裝 TeX Live 巨集套件（tlmgr 線上補裝，搜尋涵蓋未安裝的介質庫；安裝被遠端倉庫因 tlmgr 版本過舊拒絕時自動 `tlmgr update --self` 後重試，失敗顯示真實 stderr 原因）；精簡映像檔缺巨集套件時線上補裝即可
+
+### 👥 帳戶、安全與備份
+
+- **本機使用者系統** —— 註冊 / 登入 / 多使用者切換（SQLite + PBKDF2），每使用者獨立資料目錄，啟動登入門禁
 - **管理員與帳號聯動** —— 首個本機使用者自動開通伺服器端管理員；帳戶中心直達管理面板、一鍵重設 Ayakaleaf 密碼；刪除本機使用者時同步清理伺服器端帳號
+- **伺服器端帳號管理** —— 服務頁「帳號管理」列出伺服器端全部帳號：搜尋 / 停用 / 恢復 / 重設密碼 / 授予或撤銷管理員；協作帳號帶「協作」標記並顯示隊友顯示名稱
+- **帳號資料隔離** —— 帳號庫、憑證與使用者資料全部隨啟動器目錄存放，整個目錄複製即成可攜版，多個副本互不串號
+- **本地 https 憑證匯出** —— 本地服務啟用 https 存取並自動產生僅限 localhost 的本機專屬葉憑證（非 CA，不能為其他網站簽發憑證，並自動清理舊版根 CA）加入目前使用者受信任根；「設定 → 註冊與安全」（左側「Ayakaleaf 功能」群組）的「本機 HTTPS 憑證」卡片可一鍵匯出憑證安裝包（同一張憑證 + 安裝 / 解除安裝腳本 zip），供本機其他瀏覽器、工具或帳戶安裝
+- **備份還原** —— 資料卷即 vhd 檔案，頂部「備份」頁一鍵快照 / 還原
 - **全量備份** —— 全部資料卷 + 帳號憑證 + 本機使用者庫 + 啟動器設定一鍵打包為單一 zip，一鍵還原
-- **映像檔版本管理** —— 映像檔頁顯示目前使用映像檔與版本；匯入新版本映像檔包後重新啟動服務，自動以新映像檔重建容器（資料卷跨版本保留）
+
+### ⚙️ 進階設定、個人化與更新
+
+- **Pro 功能對齊（六頁設定）** —— 「設定」左側「Ayakaleaf 功能」群組拆為六個子頁：**文件與文獻**（Pandoc 文件匯入、Zotero / Mendeley 文獻引用，文獻服務並排顯示）、**AI 接入 (MCP)**（本機 MCP 服務與用戶端設定）、**Git 同步**（Git-Bridge 的 git 操作 + MCP Server、GitHub / GitLab / Gitea 雙向同步）、**註冊與安全**（註冊策略：開放 / 網域白名單 / 關閉、reCAPTCHA、洩露密碼檢查、本機 HTTPS 憑證匯出）、**品牌與語言**（站點名稱 / 導航標題 / 頁眉圖片、介面語言）、**資源與磁碟**（記憶體 / CPU 上限、磁碟維護、映像覆蓋與 SSO 等進階環境變數透傳）。Git 平台與 reCAPTCHA 等子選項按需展開，金鑰預設以密碼框隱藏、失焦儲存
+- **多語言介面** —— 映像檔內建 18 種介面語言按需啟用（英語固定主連接埠，其餘語言依次 +1；啟用項在「設定 → 品牌與語言」設定）。編輯器內（工作台 WebView2 與外部瀏覽器均支援）可透過「檔案 → 設定 → 拼寫和語言」面板末尾新增的「介面語言」（介面顯示「界面语言」）下拉項切換（跳轉到目標語言連接埠同路徑，工作台內同步持久化偏好）；專案列表等非編輯器頁面可用頁尾語言選擇器
+- **主題色** —— 天空藍、龍貓藍、當機藍、營火橘（Campfire 標誌色 #E2680C）四款內建主題色隨選隨切，淺色 / 深色模式均適配
+- **本地版精簡與穩定性** —— 移除遙測、影片聯動背景、自訂首頁與 MC 遊戲目錄切換等本地服務用不到的功能；無法載入的損壞系統字型自動略過並寫入偵錯日誌，避免字型選擇報錯彈窗打斷操作；回報頁與錯誤報告均指向本倉庫 `Ayaka-Leaf-PCL` 的 Issues（不再拉取上游 PCL issues）
 - **線上更新** —— 基於 GitHub Releases 的自動更新通道：啟動時按設定檢查新版本，下載後 SHA256 校驗並自動替換程式檔案，設定中可關閉；詳見「線上更新」章節
 
-## 磁碟維護
+## 💻 支援平台
 
-在「服務 → 查看服務狀態 → 磁碟用量」比較 Windows 上的 VHDX 檔案大小與 WSLC 檔案系統實際用量。差額包含中繼資料與對齊開銷，實際回收量以壓縮結果為準。離線套件另計。進入頁面或手動重新整理時才掃描目錄。
+| 作業系統 | 支援情況 | 環境需求 |
+|---|---|---|
+| Windows 10 21H2+ / Windows 11 (x64 / ARM64) | ✅ 完整支援 | [.NET 10 Desktop Runtime](https://get.dot.net/10)（架構與主程式一致）+ WSL 3.0+ |
+| Windows 10 1809 - 21H2 | ⚠️ 需手動升級 WSL 至 3.0+ | 同上 |
+| Windows 7 / 8 / 8.1 | ❌ 不支援 | / |
+| macOS / Linux | ❌ 不支援 | WPF、WebView2 與 WSLC 容器皆為 Windows 專屬 |
 
-- 清理前請儲存專案。「停止並清理」會中斷編譯和協作，之後需手動啟動。工作階段的所有容器停止後，預設清理 24 小時未修改的編譯目錄與資源快取，以及 30 分鐘前的舊版輸出。保留各專案與使用者的最新輸出、原始碼、歷程、資料庫、憑證與記錄。
-- 「設定 → 資源與磁碟 → 磁碟維護」可調整保留時間與提醒。停止後自動清理預設關閉，自動壓縮預設開啟。壓縮前會嘗試 TRIM，再以系統管理員權限呼叫 DiskPart。Overleaf 仍會自行清理快取。虛擬磁碟合計達到 20 GiB 或儲存磁碟剩餘不足 5 GiB 時提醒，設為 0 可關閉。
-- 遷移前請備份並關閉其他 WSLC 工具，停止全部容器後選擇另一個本機 NTFS 磁碟上的私人資料夾。啟動器會複製整個預設工作階段，核對 SHA256，更新目前使用者的 [WSLC 儲存路徑](https://learn.microsoft.com/en-us/windows/wsl/wsl-container-settings)，再核對映像、容器和磁碟區清單。確認專案與備份可用前請保留原件，新舊資料不會同步。
-- 「映像」頁可核對已載入的映像 ID，確認後將匹配的離線安裝包移至資源回收筒。開發版本可能共用同一個目錄。請備妥離線副本供重裝或修復使用。修復會略過已載入的內建標籤，更新同名映像請使用「匯入映像」。
+## 🚀 快速開始
 
-## 📐 編輯器聯動
+1. 從 [GitHub Releases](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases) 下載主程式 `AyakaLauncher_Release_x64.exe`（ARM64 裝置改用 `AyakaLauncher_Release_arm64.exe`，檔名中架構為小寫 `arm64`）；執行所需的容器映像檔從下文「主下載源（網盤）」**按需下載「通用映像」+ 一個年份的主映像**（主程式網盤備用下載見「備用下載：主程式」）
+2. 在 exe 同級新建 `runtime\images\` 目錄，把下載到的 `.tar.gz` 映像檔包、對應 `.sha256` 與 `images-manifest.json` **全部平鋪**放進去（不要保留 `通用镜像` / `TeXLive20XX` 子目錄巢狀）。最小下載量約 **4.0–4.5GB**（選 2026 時約 4.5GB），不再需要下載和解壓 12.4GB 整包
+3. 安裝 [.NET 10 Desktop Runtime](https://get.dot.net/10)（架構與主程式一致）
+4. 啟用 WSL：以系統管理員 PowerShell 執行 `wsl --install --no-distribution`，完成後執行 `wsl --update`
+5. 啟動 `AyakaLauncher_Release_<平台>.exe` → 註冊本機使用者並登入
+6. 在「服務」頁依序操作：
+   - 首次使用在右側「部署內嵌執行環境」卡片（介面顯示「部署内嵌运行时」）點擊「**開始部署**」（自動載入映像檔、初始化 MongoDB 複本集；若環境未就緒會自動跳轉「環境自檢」頁，一鍵修復後回來繼續部署。若下載的不是 2026 年度主映像，先在「映像」頁把執行環境映像變體切到對應年份再點部署）
+   - 點擊左側「**啟動 Ayakaleaf**」（即時顯示啟動進度，服務就緒自動探測）
+   - 狀態變為「執行中」（介面顯示「运行中」）後點擊「**打開工作台**」（內嵌 WebView2）或「**在瀏覽器中打開**」（系統預設瀏覽器免登，30 天保持登入）——兩者都會先驗證會話並在過期時自動重新登入一次，直達專案列表（預設連接埠 `8080`，啟用本地 https 時走 https，連接埠可設定）
 
-在工作台裡用滑鼠選取一段公式程式碼，右側 PDF 會自動跳到公式渲染位置並高亮，不必再點工具列的 Sync to PDF：
+> ⚠️ `runtime\` 是容器映像檔執行環境，必須與 exe 保持**同級、不可拆分或改名**。exe 本身不含映像檔，缺少 `runtime\images\` 時無法部署服務。
 
-- 支援 `$…$`、`$$…$$`、`\(…\)`、`\[…\]`，以及 `equation`、`align`、`gather`、`multline`、`split`、`cases`、`matrix` 等 `\begin{}` 環境
-- 只對公式選取生效；選取一般文字、複製貼上不受影響
-- 右側需已成功編譯出 PDF 才會觸發（未編譯時靜默略過，不彈錯誤提示）
-- 高亮框來自 SyncTeX 記錄的位置，經本機幾何消歧與墨跡掃描校正，多行環境、多欄排版下也能框住實際內容
+### 主下載源（網盤）
 
-## 🔄 線上更新
+執行環境映像檔透過**百度網盤**分享分發。**目前網盤已改為「通用基礎映像 + 按 TeX Live 年份拆分的主映像」散裝 `.tar.gz` 檔案（附同名 `.sha256`）**，不再按啟動器版本建立資料夾，也不再提供單一整包 `runtime.7z`（如分享頁檔案同步有延遲，以頁面實際內容為準）：
 
-自 2.1.0 起內建基於 GitHub Releases 的線上更新通道：
+分享連結：[Ayaka-Leaf-PCL（百度網盤，提取碼 `Lkmd`）](https://pan.baidu.com/s/1-vdI5bpj666vci9EbFvvHw?pwd=Lkmd)
 
-- **通道行為**：啟動時按「設定 → 啟動器更新」中選擇的更新方式檢查新版本（自動下載並安裝 / 自動下載並提示更新 / 僅提示有新版本 / 不自動檢查），下載完成後進行 SHA256 校驗，再自動替換程式檔案；也可在該頁點擊「檢查更新」手動觸發
-- **總開關**：取消勾選「啟用更新通道」後，啟動器完全不檢查、不下載更新
-- **下載加速**：優先經 ghfast.top / gh-proxy.com 加速下載，加速站點不可用時自動回退直連
-- **獨立版本線**：版本號為本專案獨立維護，與上游 PCL2-CE 的版本號無關
-- **存量版本**：2.0.0 及之前的版本未啟用更新通道，需手動下載一次新版 exe 替換，此後即可線上更新；已有帳號資料與設定不受升級影響
+**分享頁目錄結構**（位於分享根目錄 `Ayaka-Leaf-PCL/` 下的 `runtimes/` 中，目錄名在網盤上為簡體中文顯示）：
+
+```
+runtimes/
+├─ 通用镜像/                                # 所有年份共用，只需下載一次（合計約 730MB）
+│  ├─ git-bridge.tar.gz + .sha256          # 約 387MB，Git-Bridge / 三方同步基礎包
+│  ├─ mongo-8.0.tar.gz + .sha256           # 約 300MB，MongoDB 8.0
+│  ├─ redis-7.tar.gz + .sha256             # 約 42MB，Redis 7
+│  └─ images-manifest.json                 # 映像清單（離線包核對與打包校驗用）
+└─ 按年份分的镜像/                            # 按 TeX Live 年份任選，一年一個目錄
+   ├─ TeXLive2026/  → sharelatex-server-pro-tex2026.tar.gz + .sha256（約 3.5GB，預設推薦）
+   ├─ TeXLive2025/  → sharelatex-server-pro-tex2025.tar.gz + .sha256（約 3.3GB）
+   ├─ TeXLive2024/  → sharelatex-server-pro-tex2024.tar.gz + .sha256（約 3.2GB）
+   ├─ TeXLive2023/  → sharelatex-server-pro-tex2023.tar.gz + .sha256（約 3.2GB）
+   └─ TeXLive2022/  → sharelatex-server-pro-tex2022.tar.gz + .sha256（約 3.0GB）
+```
+
+（分享根目錄另有 `Launcher/` 目錄用於備用主程式，以及歷史遺留說明空目錄，均可按需略過。）
+
+**下載與擺放步驟（關鍵：平鋪到 `runtime\images\`）**：
+
+1. **下載通用映像**：進入 `runtimes/通用镜像/`（介面目錄名 `通用镜像`），下載裡面**全部 7 個檔案**（3 個基礎 `.tar.gz` + 3 個 `.sha256` + `images-manifest.json`）。
+2. **下載所選年份主映像**：進入 `runtimes/按年份分的镜像/TeXLive<年份>/` 下載該目錄內的 `.tar.gz` 與同名 `.sha256` 兩個檔案。最省心選 **`TeXLive2026`**（對應啟動器預設變體）；依賴舊版巨集套件行為可選 2025 / 2024 / 2023 / 2022，想保留多個年份也可多下幾個目錄。
+3. **合併平鋪**：在 exe 同級新建 `runtime\images\`，把上面下載的所有檔案**直接放進這一層目錄**（不要放進 `通用镜像` 或 `TeXLive20XX` 子資料夾）。以只下載 2026 為例，本地結構如下：
+   ```
+   AyakaLauncher_Release_x64.exe
+   runtime\
+   └─ images\
+      ├─ git-bridge.tar.gz            + git-bridge.sha256
+      ├─ mongo-8.0.tar.gz             + mongo-8.0.sha256
+      ├─ redis-7.tar.gz               + redis-7.sha256
+      ├─ images-manifest.json
+      └─ sharelatex-server-pro-tex2026.tar.gz + sharelatex-server-pro-tex2026.sha256
+   ```
+4. **與變體選擇對應**：啟動器部署時只載入目前選中的 Overleaf 變體包，多下的未選中年份會自動略過；部署前確認「映像」頁的變體年份與 `runtime\images\` 裡已有的 `sharelatex-server-pro-tex20XX.tar.gz` 一致（選 2026 時無需改動預設設定）。
+
+**注意事項**：
+
+- **網盤暫不含「高中版（精簡）」映像檔包**：網盤目前沒有 `sharelatex-server-pro-hs.tar.gz`。若選中「高中版（精簡）」而本地沒有該包，「開始部署」會報錯提示缺少變體映像包，改選已下載的年份變體即可；確需高中版時可用 `pwsh tools\runtime\build-images.ps1 -Variant hs` 自行建置後放進 `runtime\images\`。
+- **`.sha256` 與 `.tar.gz` 成對平鋪**：載入每個映像前會自動核對同名 `.sha256`（將 `.tar.gz` 副檔名替換為 `.sha256` 命名），校驗不一致會拒絕載入。
+- 執行環境映像已**不再與啟動器版本目錄綁定**：更新啟動器後一般沿用現有 `runtime\images\` 即可，除非需要新映像特性再補下對應包並重新啟動服務（資料卷保留）。
+
+### 備用下載：主程式（網盤）
+
+GitHub Releases 是主程式的**主渠道**；GitHub 下載不便時，可從**百度網盤**（與執行環境映像同一個分享，提取碼 `Lkmd`）取得主程式備用檔案 `AyakaLauncher_Release_x64.exe` / `AyakaLauncher_Release_arm64.exe`：
+
+[Ayaka-Leaf-PCL —— 百度網盤分享](https://pan.baidu.com/s/1-vdI5bpj666vci9EbFvvHw?pwd=Lkmd)
+> 📁 **存放位置**：主程式備用檔案放在分享根目錄 `Ayaka-Leaf-PCL/Launcher/` 下（已不再按啟動器版本分子資料夾）。**以該目錄實際檔案為準**——若 `Launcher/` 為空或尚未上傳目前版本，請直接使用 GitHub Releases 下載主程式，再按上方「主下載源（網盤）」從 `runtimes/` 取映像即可（主程式與網盤執行環境映像之間不再要求同版本目錄對應）。
+
+## ⚠️ 功能限制
+
+- **郵件不可用**：本機實例未設定 SMTP，確認郵件 / 密碼找回郵件無法傳送（註冊已自動略過電子郵件確認）；註冊策略選「網域白名單」時啟用郵件同樣無法送達，請知悉後再選用
+- **OAuth 回呼可達性**：GitHub / GitLab / Gitea / Zotero / Mendeley 授權回呼要求存取者能存取網站位址；區域網路模式使用本機 IP，公網不可達時授權可能失敗
+- **憑證安全**：AI 金鑰、OAuth Client Secret 等敏感設定儲存在本機加密設定來源中，容器重建指紋僅取 SHA256 雜湊，不寫日誌
 
 ## 🤝 團隊協作與遠端協作
 
@@ -87,14 +161,14 @@ AyakaLauncher 是 [Ayakaleaf](https://github.com/ayaka-notes/ayakaleaf-pro)（Ov
 
 ### 🏠 團隊協作（區域網路共享）
 
-同一區域網路的隊友用瀏覽器即可存取你的 Overleaf 服務、註冊帳號並即時協同編輯。
+同一區域網路的隊友用瀏覽器即可存取你的 Overleaf 服務、註冊帳號（取決於註冊策略）並即時協同編輯。
 
 **房主（你）**
 
 1. 在「服務」頁啟動服務
-2. 勾選「網路與協作 → 允許區域網路存取（團隊協作）」，頁面隨即顯示「隊友存取位址」（如 `http://192.168.1.100:8080`；啟用簡體中文介面時會一併顯示中文連接埠位址）
-3. 重新啟動服務使開關生效（該開關修改後需重新啟動服務）
-4. 把「隊友存取位址」發給同一區域網路的隊友
+2. 在「服務」頁右側「網路與協作」（介面顯示「网络与协作」）卡片勾選「允許區域網路存取」（介面顯示「允许局域网访问」），卡片隨即顯示預設存取位址（隊友存取位址，如 `http://192.168.1.100:8080`；啟用簡體中文介面時會一併顯示簡體中文連接埠位址）
+3. 重新啟動服務使開關生效（該開關修改後需重新啟動服務；隊友註冊權限請在「設定 → 註冊與安全」中設定，若希望隊友自助註冊請確認註冊策略為「開放」）
+4. 把顯示的存取位址發給同一區域網路的隊友
 
 **隊友**
 
@@ -110,27 +184,31 @@ AyakaLauncher 是 [Ayakaleaf](https://github.com/ayaka-notes/ayakaleaf-pro)（Ov
 
 ### 🌐 遠端協作（異地組網）
 
-異地隊友無需公網 IP 或連接埠映射，憑邀請碼即可加入你的 Overleaf 服務一起協作。虛擬網路基於 [EasyTier](https://github.com/EasyTier/EasyTier)（Apache-2.0）；首次使用時自動從官方發佈渠道下載協作元件，無需手動安裝。
+異地隊友無需公網 IP 或連接埠映射，憑邀請碼即可加入你的 Overleaf 服務一起協作。虛擬網路基於 [EasyTier](https://github.com/EasyTier/EasyTier)（Apache-2.0）；首次使用時自動從官方發佈渠道下載協作元件，無需手動安裝。「協作」頁將「我是房主」與「我是隊友」兩個入口並排顯示，進入連線後自動切換為對應的進度與轉發面板。
 
 **房主**
 
-1. 在「服務」頁啟動服務後進入「協作」頁，點擊「開啟協作」
+1. 在「服務」頁啟動服務後進入「協作」頁，在「我是房主」欄點擊「開啟協作」
 2. 點擊「複製邀請碼」，把產生的邀請碼（格式 `A/XXXX-XXXX-XXXX-XXXX`）發給隊友
-3. 等待隊友加入；頁面即時顯示已連線的公共中繼節點數，成員列表每 2 秒自動重新整理，逐個顯示各成員的連線方式（直連 / 中繼）與延遲
-4. 隊友加入後會自動建立協作帳號（在「帳號中心」帶「協作」標記、顯示隊友的顯示名稱），可像一般帳號一樣停用、重設密碼或刪除
+3. 等待隊友加入；頁面上方「網路成員」區即時顯示連線狀態，成員列表自動重新整理，逐個顯示各成員的連線方式（直連 / 中繼）與延遲
+4. 隊友加入後會自動建立協作帳號（在「帳戶中心」——由服務頁左側「帳戶」按鈕進入——帶「協作」標記、顯示隊友的顯示名稱），可像一般帳號一樣停用、重設密碼或刪除
 
 **隊友**
 
-1. 開啟本啟動器進入「協作」頁，貼上邀請碼（直接貼上包含邀請碼的整段文字也可以，會自動識別其中生效的邀請碼），可選填寫顯示名稱（預設本機使用者名稱，用於產生協作帳號），點擊「加入協作」
+1. 開啟本啟動器進入「協作」頁，在「我是隊友」欄貼上邀請碼（直接貼上包含邀請碼的整段文字也可以，會自動識別其中生效的邀請碼），可選填寫顯示名稱（預設本機使用者名稱，用於產生協作帳號），點擊「加入協作」
 2. 加入過程全自動：連線公共節點 → 尋找房主 → 按房主啟用的介面語言逐個建立本機連接埠轉發（本機沿用房主同連接埠號，被占用時自動改用空閒連接埠）
-3. 加入成功後頁面列出各語言的存取位址（如 `简体中文：http://localhost:8081`）；點擊「開啟工作台」進入房主的服務（可在房主已啟用的介面語言之間切換），也可以直接用瀏覽器開啟列出的位址
-4. 協作帳號自動配對：加入後啟動器自動建立協作帳號並完成登入（免註冊），「開啟工作台」即以登入狀態進入，可與房主即時協同編輯；同一邀請碼重複加入會重用同一帳號，不會重複開戶。配對失敗時轉發仍可用，頁面會給出中文原因並可一鍵重試
+3. 加入成功後頁面切換為轉發區並列出各語言的存取位址（如 `简体中文：http://localhost:8081`）；點擊「開啟工作台」進入房主的服務（可在房主已啟用的介面語言之間切換），也可以直接用瀏覽器開啟列出的位址
+4. 協作帳號自動配對：加入後啟動器自動建立協作帳號並完成登入（免註冊，嚴格校驗登入跳轉至專案列表並取得有效會話 Cookie 才算成功），「開啟工作台」即以登入狀態進入，可與房主即時協同編輯；同一邀請碼重複加入會重用同一帳號，不會重複開戶。配對失敗時轉發仍可用，頁面會給出中文原因並可點擊「重試配對」一鍵重試
+
+**共享已有專案**
+
+組網邀請碼用於連線房主服務，並不自動授予既有專案的存取權。隊友首次登入後如果只看到「Welcome to Ayakaleaf」，請將協作帳號的電子郵件（輕量端按「複製郵箱」按鈕，或完整啟動器在「帳戶中心」查看帶「協作」標記的帳號）複製給房主。房主開啟目標專案，點擊「分享」（Share），輸入該電子郵件並選擇編輯權限，傳送邀請。隊友重新整理專案列表，接受邀請後即可開啟專案。
 
 **雙方通用**
 
 - 協作會話切頁不中斷；「停止協作」隨時可斷開，啟動器退出時自動清理網路元件
 - 房主停止協作後，所有隊友立即失去存取
-- 若長時間停留在「正在連線公共節點…」，通常是網路受限打不通內建節點，可設定自訂中繼節點（見下）
+- 若長時間停留在連線公共節點的階段，通常是網路受限打不通內建節點，可設定自訂中繼節點（見下）
 
 **隱私與安全**
 
@@ -145,13 +223,96 @@ AyakaLauncher 是 [Ayakaleaf](https://github.com/ayaka-notes/ayakaleaf-pro)（Ov
 
 ### 🪶 輕量協作用戶端（AyakaCollabLite）
 
-只需加入他人協作、不需要本地服務棧的隊友，可改用輕量用戶端 AyakaCollabLite：
+只需加入他人協作、不需要本地服務棧的隊友，可改用輕量用戶端 AyakaCollabLite。輕量端**獨立編號**，版本號與主啟動器不同（目前標準版 `1.3.1`、Rust 版 `1.3.0`）。
 
-- 解壓縮後執行 `CollabLite.bat`，Rust 版執行 `collab-lite.exe`。兩版均提供 x64 與 ARM64 套件，無須安裝完整啟動器。
-- 貼上房主邀請碼，選填顯示名稱，按一下「加入協作」。連線後選擇介面語言，開啟協作頁面。配對成功後自動進入專案列表。需要手動登入時，可分別複製電子郵件與密碼。
-- 若配對失敗，可展開連線記錄查看詳細資訊，直接重試配對，無須重新組網。
-- 與完整啟動器的協作功能互相相容：房主用完整啟動器「開啟協作」，隊友任選完整啟動器「加入協作」或輕量用戶端加入，組網參數與協作帳號規則一致
-- 安裝包 `AyakaCollabLite_<版本>_<arch>.zip` 隨主程式 Release 一併分發，附 `.sha256` 校驗檔案
+**兩個版本怎麼選**
+
+| 版本 | 啟動方式 | 執行需求 | 介面與特點 | 安裝包名（附 `.sha256`） |
+|---|---|---|---|---|
+| 標準版（PowerShell） | 完整解壓縮後雙擊 `CollabLite.bat`（保持 `easytier\` 子目錄與 bat 同級，勿單獨拷出 bat） | Windows 內建 PowerShell 5.1 + WinForms，零額外執行環境 | 圓角卡片與按鈕、圓角語言下拉選單；密碼切換視窗或複製後自動再次隱藏 | `AyakaCollabLite_<版本>_x64.zip` / `_arm64.zip` |
+| Rust 版 | 完整解壓縮後雙擊 `collab-lite.exe`（保持 `easytier\` 子目錄與 exe 同級） | 原生可執行檔（egui 介面），無需 .NET 或 PowerShell | 體積小巧、啟動直接；已修復「重試配對」未重新進入配對流程的問題 | `AyakaCollabLite-Rust_<版本>_x64.zip` / `_arm64.zip` |
+
+兩版均提供 x64 和 arm64 套件，**務必完整解壓縮**後再執行，無須安裝完整啟動器。
+
+**使用流程**
+
+1. 貼上房主邀請碼，選填顯示名稱（留空預設 `guest`），點擊「加入協作」。程式自動組網、尋找房主並建立連接埠轉發，隨後自動建立協作帳號並配對登入。
+2. 連線成功後在下拉列表中選擇房主已啟用的介面語言，點擊「開啟協作頁面」——配對成功後瀏覽器即以登入狀態直達專案列表（開啟前會驗證會話有效性）。需要手動登入時，可分別複製電子郵件和密碼（密碼預設隱藏）。
+3. 若配對失敗，可展開「連線記錄」查看詳情，直接點擊「重試配對」，無須斷開或重新組網（Rust 版重試已修正為重新執行完整配對流程）。
+4. 會話過期時可斷開後重新加入，也可複製電子郵件與密碼在瀏覽器手動登入。
+
+**安全細節**
+
+- 密碼預設隱藏（標準版在切換視窗或複製密碼後也會自動恢復隱藏）。
+- 連線記錄不再顯示完整邀請碼，截圖或分享日誌時更不容易洩露網路金鑰。
+
+**與完整啟動器互用**
+
+與完整啟動器的協作功能互相相容：房主用完整啟動器「開啟協作」，隊友任選完整啟動器「加入協作」或任一輕量用戶端加入，組網參數與協作帳號規則一致（同一台機器重複加入同一邀請碼重用同一帳號，憑據經 DPAPI 加密儲存在本機 `collab-accounts` 目錄）。
+
+## 🎨 範本畫廊
+
+啟動器提供三種方式瀏覽範本，資料同源、自動維護：
+
+- **獨立畫廊視窗**：在「服務」頁右側點擊「LaTeX 模板画廊」條目，或在**工作台 / 外部瀏覽器專案列表頂欄點擊「本地畫廊」（介面顯示「本地画廊」）按鈕**（工作台內點擊直接彈出獨立視窗；外部瀏覽器中點擊在新分頁開啟網頁畫廊）。收錄 97 個範本條目，分為**高校論文、通用學位論文、教學考試、競賽報告、期刊投稿**五類，可按分類、學位層次（本科 / 碩士 / 博士 / 通用）、學科 / 出版社 / 版式與取得方式（本地可用 / 上游下載 / 查看來源）篩選和搜尋。其中 **63 套為本地可用範本**，內建專案原始碼 ZIP 與真實編譯首頁預覽：可下載 ZIP 保存到本機，或在服務執行時點擊「用此模板新建」一鍵建立專案（自動設定 pdfLaTeX / XeLaTeX 編譯器）並直接在工作台中開啟；非本地條目提供上游下載或來源連結。視窗內還可一鍵進入「工作台畫廊」（伺服器端範本庫頁）。若 WebView2 初始化失敗，視窗會自動提供「保存独立画廊（HTML）」，匯出單檔離線畫廊用瀏覽器開啟搜尋、預覽與下載。
+- **瀏覽器網頁畫廊（`/ayaka-gallery/`）**：服務自動在伺服器端託管唯讀靜態畫廊網站並注入頂欄入口，無需開啟啟動器即可在瀏覽器裡瀏覽、預覽和下載本地範本 ZIP；已登入站點時同樣可以直接「用此模板新建」並自動設定編譯器。服務啟動時以及每次從啟動器開啟瀏覽器 / 工作台前都會自動檢查並補齊畫廊網站與腳本（更新啟動器後即使容器未重新啟動，開啟一次入口也會自動補齊）。
+- **伺服器端內建範本自動匯入**：範本畫廊從首次啟動服務起自動啟用（無手動開關、強制更新或失敗重試入口）。服務就緒後會在背景匯入 5 個內建範本，已有的同名範本自動略過；登入站點後在工作台「模板库」（`/templates`）或 Overleaf 新建專案頁即可使用。
+
+## 📦 可攜專案匯出
+
+專案下載連結在服務端 HTML 中自動注入可攜匯出腳本，**工作台（WebView2）與外部瀏覽器均生效**。從**專案列表或編輯器下載單個專案**時，預設匯出整理後的 `專案名-portable.zip`（多專案批次打包、歷史版本、本地同步與 MCP 讀寫仍使用服務端原始位元組）：
+
+- **自動適配引用**：
+  - 為可唯一確認的 `\input` / `\includegraphics` 等靜態引用補全 `.tex` 或圖片副檔名（含子目錄相對路徑解析）；註解、`verbatim` / `lstlisting` 環境、巨集產生的動態路徑與自訂 `\graphicspath` 均保持原樣不猜測。
+  - 非 ASCII（如中文檔名）或長度超過 100 字元的圖片路徑，自動產生 `ayaka-img-1.png` 形式的短檔名副本供引用替換使用，**原圖片檔案一併保留**在包內，巨集或腳本引用原路徑仍可運作。同名多格式、重名歧義時不做猜測。
+- **附 `AYAKA-BUILD.txt`**：記錄主檔案候選（含 `\documentclass` 的檔案）、已調整的引用數、短檔名映射，以及未能靜態確認、已保留原寫法需結合編譯日誌人工核對的路徑清單（若包內已有同名檔案則不覆蓋）。
+- **隨時下載原始 ZIP**：匯出完成後右下角彈出提示卡片，16 秒內可點擊「下载原始 ZIP」取得伺服器端未改動的原包。若專案過大或無法靜態整理（如壓縮包超 256MB、原始碼過大或非 UTF-8 編碼等），會自動回退儲存原始 ZIP 並給出說明。原伺服器端專案始終保持不變。
+- **正確解壓編譯**：請**完整解壓到較短的目錄路徑並保留子目錄結構**，不要直接在壓縮包內雙擊 `.tex`；將編輯器工作目錄設為解壓根目錄，使用與專案一致的 TeX 引擎與巨集套件從根目錄編譯。
+- **升級後生效**：更新啟動器後，已開啟的專案頁面需重新整理；透過新版啟動器重新點擊「在浏览器中打开」或「打开工作台」進入即可載入新版匯出腳本。
+
+## 📐 編輯器聯動
+
+在工作台裡用滑鼠選取一段公式程式碼，右側 PDF 會自動跳到公式渲染位置並高亮，不必再點工具列的 Sync to PDF：
+
+- 支援 `$…$`、`$$…$$`、`\(…\)`、`\[…\]`，以及 `equation`、`align`、`gather`、`multline`、`split`、`cases`、`matrix` 等 `\begin{}` 環境
+- 只對公式選取生效；選取一般文字、複製貼上不受影響
+- 右側需已成功編譯出 PDF 才會觸發（未編譯時靜默略過，不彈錯誤提示）
+- 高亮框來自 SyncTeX 記錄的位置，經本機幾何消歧與墨跡掃描校正，多行環境、多欄排版下也能框住實際內容
+
+## 🤖 AI Agent 接入（MCP）
+
+把本機 Ayakaleaf 曝露給本機 AI 編碼助理。僅憑啟動器本機 MCP **一個連線**（設定中只含一個名為 `ayakaleaf` 的 MCP 伺服器，不含 Overleaf 個人存取權杖），agent 即可部署、啟停和檢查服務與日誌，並在專案內列出、讀取、局部修補或整檔寫入原始碼、上傳二進位附件和觸發編譯：
+
+1. 進入「設定 → AI 接入 (MCP)」（左側「Ayakaleaf 功能」群組）：在「本機 MCP 服務」卡片勾選「**啟用服務**」（預設連接埠 `8090`，僅監聽 `127.0.0.1` 回環位址，端點為 `http://127.0.0.1:8090/mcp`，Bearer 權杖驗證；點「複製位址」可複製端點 URL）
+2. 啟動服務後點擊「重新整理」，在「預設專案」下拉選單選擇**預設專案**（專案工具的 `project_id` 可省略，預設作用於該專案；也可選「每次指定專案」，要求每次呼叫明確傳入專案 ID）
+3. 在「用戶端設定」卡片的「用戶端」下拉選單選擇你的用戶端（`ChatGPT Codex` / `Claude Code` / `DevEco Code` / `ZCode` / `WorkBuddy` / `Antigravity` / `通用 JSON`），點擊「**複製設定**」，貼上或合併到對應位置（**複製後頁面會自動重新隱藏權杖明文**）
+4. 重新啟動用戶端（Claude Code 為在終端執行命令）。agent 連線後先呼叫一次 `overleaf_context`，即可取得服務狀態、預設專案、檔案樹概要與上手說明
+5. 典型編輯閉環：`overleaf_list_files → overleaf_read_file → overleaf_edit_file（局部修改，推薦）或 overleaf_write_file（整檔重寫 / 新建）→ overleaf_compile`；圖片 / PDF 等二進位檔案用 `overleaf_upload_file` 從本機絕對路徑上傳
+
+**各用戶端複製格式與放置位置**：
+
+| 用戶端選項 | 複製內容格式 | 放置 / 使用方式 |
+|---|---|---|
+| `Claude Code` | 一條 `claude mcp add --transport http ayakaleaf … --header "Authorization: Bearer …"` 命令 | 在終端直接執行該命令（不是 JSON 檔案） |
+| `ChatGPT Codex` | TOML 區段 `[mcp_servers.ayakaleaf]` | 附加到 `%USERPROFILE%\.codex\config.toml` |
+| `ZCode` | 含 `features.mcp: true` 與 `mcp.servers` 的 JSON | 合併到 `%USERPROFILE%\.zcode\cli\config.json`（或專案根目錄 `zcode.json`） |
+| `DevEco Code` | `{"mcp": {"ayakaleaf": …}}` | 合併到 `deveco.json` 的 `mcp` 節點 |
+| `WorkBuddy` | `{"mcpServers": {"ayakaleaf": …}}` | 合併到 `%USERPROFILE%\.workbuddy\mcp.json` 的 `mcpServers` |
+| `Antigravity` | `mcpServers` JSON | 合併到專案級 `.agent/mcp_config.json` |
+| `通用 JSON` | `mcpServers` JSON | 任何支援 `mcpServers` 的 HTTP MCP 用戶端（Cursor 等） |
+
+**工具與行為說明**：
+
+- **服務管理工具**：`ayakaleaf_status`（狀態）、`ayakaleaf_deploy`（部署）、`ayakaleaf_start`（啟動）、`ayakaleaf_stop`（停止）、`ayakaleaf_logs`（查看日誌）。
+- **專案與檔案工具**：`overleaf_context`、`overleaf_list_projects`、`overleaf_mcp_endpoint`、`overleaf_list_files`、`overleaf_read_file`，以及：
+  - `overleaf_edit_file`（**局部修改推薦工具**）：一次可提交多條尋找替換補丁，全部匹配才寫入（全或無），寫後自動讀回校驗；若檔案已被協作者改動導致補丁失配，會明確提示重新讀取且本次不寫入任何變更
+  - `overleaf_write_file`：整檔取代或新建，為「最後寫入者勝」語意；**拒絕覆蓋已存在的二進位檔案**，避免文字寫入損壞圖片
+  - `overleaf_upload_file`：從本機絕對路徑上傳二進位檔案（圖片 / PDF 等）；**同名檔案已存在會被拒絕**——如需替換圖片，請先在工作台刪除舊檔案後重新上傳，或上傳到新路徑；文字類檔案（`.tex` / `.bib` / `.md` 等）請用 `overleaf_write_file` 走編輯器同通道
+  - `overleaf_compile`：觸發編譯並回傳日誌尾部，可透過參數選擇同時回傳產生的 PDF 本機路徑
+- 檔案讀寫與編譯全部經本機 MCP 單一連線完成，**無需 Git-Bridge、無需個人存取權杖、無需本機複製或 git 操作**。寫入與編輯器儲存同通道，工作台與線上協作者數秒內即時可見。不提供刪除工具（刪除 / 重新命名請在工作台操作）。如需 git 操作請在「設定 → Git 同步」中啟用 Git-Bridge；如需評論、專案設定等 Overleaf 原生功能，可另行連線 Overleaf 自帶的 MCP
+- 存取權杖預設遮罩顯示（可點「顯示」查看），點「重新產生」可重設權杖——**重設後所有用戶端都需要重新複製設定**；MCP 服務隨啟動器執行，關閉啟動器即停止
+- 所有端點僅本機可達（回環位址），權杖明文只應貼到你自己的用戶端設定，請勿分享或提交到版本庫
+- ChatGPT 網頁端連接器要求公網 HTTPS，本機回環位址不適用（Codex CLI / IDE 可直接使用上方 TOML 設定）
 
 ## 📁 本地資料夾同步（雙向）
 
@@ -174,51 +335,25 @@ AyakaLauncher 是 [Ayakaleaf](https://github.com/ayaka-notes/ayakaleaf-pro)（Ov
 - 已存在二進位檔案（如圖片）的修改不支援推送（請在工作台內替換），新增二進位檔案可正常上傳
 - 編譯產物與臨時檔案（`.aux` / `.log` / `.synctex.gz` 等）自動排除，不會同步到工作台
 
-## 🤖 AI Agent 接入（MCP）
+## 🔄 線上更新
 
-把本機 Ayakaleaf 曝露給本機 AI 編碼助理（DevEco Code / Claude Code / ZCode / WorkBuddy / ChatGPT 桌面端等）。僅憑啟動器本機 MCP 一個連線，agent 即可直接管理服務，並在工作台內列出 / 讀取 / 寫入專案原始碼、觸發編譯：
+自 2.1.0 起內建基於 GitHub Releases 的線上更新通道：
 
-1. 設定 → **AI 接入 (MCP)**：勾選「啟用本機 MCP 服務」（預設連接埠 `8090`，僅監聽 `127.0.0.1`，Bearer 權杖驗證）
-2. 啟動服務後點「重新整理」，於專案下拉選單選擇**預設專案**（專案工具的 `project_id` 可省略，缺省作用於該專案）
-3. 依使用的用戶端點「複製 Claude Code / DevEco Code / ZCode / 通用 JSON」，把設定貼到對應用戶端（**僅含本機一個 MCP 伺服器**，不含 Overleaf 個人存取權杖）
-4. 重新啟動用戶端；agent 連線後先呼叫一次 `overleaf_context`，即可取得服務狀態、預設專案、檔案樹概要與上手說明
-5. 之後即可完成 `overleaf_list_files → overleaf_read_file → overleaf_write_file → overleaf_compile` 閉環；圖片 / PDF 等二進位檔案用 `overleaf_upload_file` 從本機路徑上傳
+- **通道行為**：啟動時按「設定 → 軟體更新」（「設定」左側「啟動器」群組）「更新方式」下拉選單中選擇的模式檢查新版本（自動下載並安裝 / 自動下載並提示更新 / 僅提示有新版本 / 不自動檢查），下載完成後進行 SHA256 校驗，再自動替換程式檔案；也可在該頁點擊「檢查更新」手動觸發（該頁卡片與下拉選項標籤為介面固定文案）
+- **總開關**：取消勾選「啟用更新通道」後，啟動器完全不檢查、不下載更新
+- **下載加速**：優先經 ghfast.top / gh-proxy.com 加速下載，加速站點不可用時自動回退直連
+- **獨立版本線**：版本號為本專案獨立維護，與上游 PCL2-CE 的版本號無關
+- **存量版本**：2.0.0 及之前的版本未啟用更新通道，需手動下載一次新版 exe 替換，此後即可線上更新；已有帳號資料與設定不受升級影響
 
-**說明**：
+## 💽 磁碟維護
 
-- 檔案讀寫與編譯全部經本機 MCP 單一連線完成，**無需 Git-Bridge、無需個人存取權杖、無需本機複製或 git 操作**；Git-Bridge 僅用於 git 操作或評論 / 專案設定等 Overleaf 原生增強能力
-- 寫入與編輯器儲存同通道，工作台與線上協作者數秒內即時可見；語意為整檔取代「最後寫入者勝」，不提供刪除工具（刪除 / 重新命名請在工作台操作）
-- MCP 服務隨啟動器執行，關閉啟動器即停止；本機 MCP 權杖可在設定頁重設
-- ZCode：將複製的 JSON 合併到 `%USERPROFILE%\.zcode\cli\config.json`（或專案根目錄 `zcode.json`），並確保 `features.mcp` 為 `true`
-- 所有端點僅本機可達（回環位址），權杖只寫入你自己的用戶端設定，請勿提交至版本庫
-- ChatGPT 網頁端連接器要求公網 HTTPS，本機位址不適用；桌面端可在開發者模式新增本機 HTTP 連接器
+在「服務 → 服務狀態 → 磁碟占用」（服務頁右側點擊「服務狀態」卡片進入）比較 Windows 上的 VHDX 檔案大小與 WSLC 檔案系統實際用量。差額包含中繼資料與對齊開銷，實際回收量以壓縮結果為準。離線套件另計。進入頁面或手動重新整理時才掃描目錄。
 
-## 💻 支援平台
-
-| 作業系統 | 支援情況 | 環境需求 |
-|---|---|---|
-| Windows 10 21H2+ / Windows 11 (x64 / ARM64) | ✅ 完整支援 | [.NET 10 Desktop Runtime](https://get.dot.net/10)（架構與主程式一致）+ WSL 3.0+ |
-| Windows 10 1809 - 21H2 | ⚠️ 需手動升級 WSL 至 3.0+ | 同上 |
-| Windows 7 / 8 / 8.1 | ❌ 不支援 | / |
-| macOS / Linux | ❌ 不支援 | WPF、WebView2 與 WSLC 容器皆為 Windows 專屬 |
-
-## 🚀 快速開始
-
-1. 從 [Releases](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases) 下載主程式 `AyakaLauncher_Release_x64.exe`（ARM64 裝置改用 `AyakaLauncher_Release_ARM64.exe`）；執行環境包 `runtime.7z` 從下文「主下載源（網盤）」取得；主程式另有備用下載，詳見下文「備用下載：主程式」
-2. 將 exe 與執行環境包放在同一目錄，解壓縮得到 `runtime\images\`（約 12.4GB，含多變體主映像檔，詳見下節）
-3. 安裝 [.NET 10 Desktop Runtime](https://get.dot.net/10)（架構與主程式一致）
-4. 啟用 WSL：以系統管理員 PowerShell 執行 `wsl --install --no-distribution`，完成後執行 `wsl --update`
-5. 啟動 `AyakaLauncher_Release_<平台>.exe` → 註冊本機使用者並登入
-6. 服務台頁面依序點擊：**開始部署** → **啟動服務** → **開啟工作台**（服務位址 `http://localhost:8080`，連接埠可設定）
-
-> ⚠️ `runtime\` 是容器映像檔執行環境，必須與 exe 保持**同級、不可拆分或改名**。exe 本身不含映像檔，缺少 `runtime\images\` 時無法部署服務。
-
-## ⚠️ 功能限制
-
-- **郵件不可用**：本機實例未設定 SMTP，確認郵件 / 密碼找回郵件無法傳送（註冊已自動略過電子郵件確認）；註冊策略選「網域白名單」時啟用郵件同樣無法送達，請知悉後再選用
-- **沙箱編譯**：WSL 容器環境無法執行同級（sibling）容器，TeX Live 全量沙箱編譯不可用，設定頁中置灰顯示；編譯仍在 Ayakaleaf 容器內進行，不受影響。**Pandoc 文件匯入**已隨新版執行環境映像檔恢復（映像檔內建 Pandoc 3.x，Word / Markdown 匯入可用），設定頁顯示實際檢測結果
-- **OAuth 回呼可達性**：GitHub / GitLab / Gitea / Zotero / Mendeley 授權回呼要求存取者能存取網站位址；區域網路模式使用本機 IP，公網不可達時授權可能失敗
-- **憑證安全**：AI 金鑰、OAuth Client Secret 等敏感設定儲存在本機加密設定來源中，容器重建指紋僅取 SHA256 雜湊，不寫日誌
+- 清理前請儲存專案。「停止並清理」會中斷編譯和協作，之後需手動啟動。工作階段的所有容器停止後，預設清理 24 小時未修改的編譯目錄與資源快取，以及 30 分鐘前的舊版輸出。保留各專案與使用者的最新輸出、原始碼、歷程、資料庫、憑證與記錄。
+- 「設定 → 資源與磁碟 → 磁碟維護」（「設定」左側「Ayakaleaf 功能」群組下的「資源與磁碟」頁）可調整保留時間與提醒。停止後自動清理預設關閉，自動壓縮預設開啟。壓縮前會嘗試 TRIM，再以系統管理員權限呼叫 DiskPart。Overleaf 仍會自行清理快取。虛擬磁碟合計達到 20 GiB 或儲存磁碟剩餘不足 5 GiB 時提醒，設為 0 可關閉。
+- **壓縮虛擬磁碟**會先嘗試 TRIM，再釋放 WSLC 工作階段並呼叫 Windows DiskPart，需要系統管理員授權；取消授權後，已釋放的卷內空間仍可重用。
+- 遷移前請備份並關閉其他 WSLC 工具，停止全部容器後選擇另一個本機 NTFS 磁碟上的私人資料夾。啟動器會複製整個預設工作階段（含其他已停止的容器），核對 SHA256 與映像、容器、卷清單，並更新目前使用者的 [WSLC 儲存路徑](https://learn.microsoft.com/en-us/windows/wsl/wsl-container-settings)。確認專案與備份可用前請保留原件，新舊資料不會同步。
+- **離線映像套件（核對與回收分開）**：在頂部「映像 → 離線映像包」點擊「核對離線包」只核對本機離線套件與已載入映像的完整 ID，**不會移動或刪除任何檔案**；匹配後才會列出檔案清單並顯示「回收離線包…」按鈕。點擊回收會彈出確認框，列出套件數量、總大小、檔案所在目錄與全部檔名，確認「移入回收站」後才執行（清空回收站後才釋放空間）。開發目錄的 `runtime` 可能透過聯結共用，彈窗會提醒目錄可能被多個啟動器共用，回收會影響所有共用副本。已載入的映像與執行中的服務不受影響；若之後映像遺失，「服務」頁會自動重新顯示「內嵌執行時映像缺失」卡片，補回離線套件後點「重新部署」即可從 `runtime\images` 補齊缺失映像（略過已載入的內建標籤，保留專案資料卷）。更新同名標籤請用同頁「匯入映像」（支援 `.tar` / `.tar.gz` / `.tgz`），再重新啟動服務重建容器。
 
 ## 📦 內嵌執行環境（runtime）
 
@@ -250,17 +385,17 @@ runtime\
 | 完整版（TeX Live 2024） | `sharelatex-server-pro-tex2024.tar.gz` | 約 3.2GB | 與完整版等價，TeX Live 固定為 2024；文件依賴舊版巨集套件行為時選用 |
 | 完整版（TeX Live 2023） | `sharelatex-server-pro-tex2023.tar.gz` | 約 3.2GB | 與完整版等價，TeX Live 固定為 2023；同上 |
 | 完整版（TeX Live 2022） | `sharelatex-server-pro-tex2022.tar.gz` | 約 3.0GB | 與完整版等價，TeX Live 固定為 2022；同上 |
-| 高中版（精簡） | `sharelatex-server-pro-hs.tar.gz` | 約 1.7GB | 面向高中九科（語數英 / 物化生 / 政史地）與技術選考（資訊技術 / 通用技術）排版裁剪；缺巨集套件時經「巨集套件面板」線上補裝 |
+| 高中版（精簡） | `sharelatex-server-pro-hs.tar.gz` | 約 1.7GB | 面向高中九科（語數英 / 物化生 / 政史地）與技術選考（資訊技術 / 通用技術）排版裁剪；缺巨集套件時經服務頁「宏包管理」面板線上補裝 |
 
-全部包合計約 12.4GB，**不入 git 倉庫**（`.gitignore` 已排除），正式分發走下文「主下載源（網盤）」中的 `runtime.7z`（Release 不再附帶執行環境包）。需要自行重建映像檔時，倉庫提供四種 TeX Live 層 Dockerfile：`tools/runtime/texlive-packages/Dockerfile`（精選集合，完整版預設）、`tools/runtime/texlive-full/Dockerfile`（scheme-full 全量）、`tools/runtime/texlive-hs/Dockerfile`（高中版精簡）、`tools/runtime/texlive-year/Dockerfile`（TeX Live 年度變體，`--build-arg TEXLIVE_YEAR` 指定年份），經 `tools/runtime/build-images.ps1` / `build-images.py` 一鍵建置（串聯 Pandoc 層 → TeX Live 層 → `wslc save` → SHA256 清單）。取得方式任選其一：
+上述全部包合計約 12.4GB，**不入 git 倉庫**（`.gitignore` 已排除），Release 與網盤也都不再提供包含全部變體的單一整包。**網盤分發範圍**：5 個年度主映像在「按年份分的镜像」按年份提供，3 個基礎包與清單在「通用镜像」提供；**「高中版（精簡）」`hs` 包網盤暫未提供**，需自行建置或改選年度變體（詳見「快速開始 → 主下載源（網盤）」）。需要自行重建映像檔時，倉庫提供四種 TeX Live 層 Dockerfile：`tools/runtime/texlive-packages/Dockerfile`（精選集合，完整版預設）、`tools/runtime/texlive-full/Dockerfile`（scheme-full 全量）、`tools/runtime/texlive-hs/Dockerfile`（高中版精簡）、`tools/runtime/texlive-year/Dockerfile`（TeX Live 年度變體，`--build-arg TEXLIVE_YEAR` 指定年份），經 `tools/runtime/build-images.ps1` / `build-images.py` 一鍵建置（串聯 Pandoc 層 → TeX Live 層 → `wslc save` → SHA256 清單）。取得方式任選其一：
 
 | 方式 | 適用映像檔 | 說明 |
 |---|---|---|
-| 網盤主下載源 `runtime.7z` | 全部 | 從下文「主下載源（網盤）」任選一個分享連結下載，解壓到 exe 同級即為 `runtime\images\` |
+| 網盤主下載源（按年份拆分） | 通用基礎包 + 5 個年度主映像 | 從「快速開始」下的「主下載源（網盤）」下載 `通用镜像` 全部檔案與所需年份目錄內的 `.tar.gz` / `.sha256`，全部平鋪進 exe 同級的 `runtime\images\` |
 | `wslc` 自助匯出 | mongo / redis | 標準映像檔：`wslc pull mongo:8.0` 後 `wslc save -o runtime\images\mongo-8.0.tar.gz mongo:8.0`（redis 同理） |
-| 本倉庫建置腳本 | sharelatex 多變體 / git-bridge 定製映像檔 | `pwsh tools\runtime\build-images.ps1`（預設精選集合；`-Variant hs` 精簡高中；`-Variant 2025` / `-Variant 2024` / `-Variant 2023` / `-Variant 2022` 年度變體；`-Variant full` scheme-full） |
+| 本倉庫建置腳本 | sharelatex 多變體 / git-bridge / 高中版定製映像檔 | `pwsh tools\runtime\build-images.ps1`（預設精選集合；`-Variant hs` 精簡高中；`-Variant 2025` / `2024` / `2023` / `2022` 年度變體；`-Variant full` scheme-full） |
 
-**放置位置**：解壓後的 `runtime.7z` 或整合包內，均放在 exe 同級；原始碼開發放在**倉庫根目錄** `runtime\images\`（建置後自動掛到輸出目錄，見下節）。
+**放置位置**：從網盤下載後按要求**平鋪好**的 `runtime\`（或本地打包整合包裡的 `runtime\`），放在 exe 同級；原始碼開發放在**倉庫根目錄** `runtime\images\`（建置後自動 junction 掛到輸出目錄，見下節）。啟動器部署只掃描 `runtime\images\` 頂層的 `*.tar*` 檔案。
 
 ## 🛠️ 本機開發
 
@@ -279,7 +414,7 @@ runtime\
 git clone https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL.git
 cd Ayaka-Leaf-PCL
 
-# 2. 擺放 runtime：把上節取得的 4 個映像檔包放到倉庫根目錄
+# 2. 擺放 runtime：把上節取得的 4 個基礎映像檔包放到倉庫根目錄
 #    runtime\images\sharelatex-server-pro-tex2026.tar.gz
 #    runtime\images\git-bridge.tar.gz
 #    runtime\images\mongo-8.0.tar.gz
@@ -290,100 +425,96 @@ cd Ayaka-Leaf-PCL
 dotnet run --project "Plain Craft Launcher 2"
 ```
 
-也可以用 Visual Studio / Rider / VS Code 開啟方案直接 F5。
+> 💡 **從網盤準備開發用 `runtime`**：上面程式碼區塊要求的 4 個映像包直接從網盤下載即可，不用打整包——3 個基礎包（`git-bridge` / `mongo-8.0` / `redis-7`，連 `.sha256` 一起）在 `runtimes/通用镜像/`，`sharelatex-server-pro-tex2026.tar.gz`（連 `.sha256`）與 `images-manifest.json` 分別在 `runtimes/按年份分的镜像/TeXLive2026/` 與 `通用镜像/`，下載後放入**倉庫根目錄 `runtime\images\`** 平鋪即可。可選其它年份包同樣從對應 `TeXLive<年份>` 目錄下載平鋪（高中版 `hs` 包網盤未提供，需自行建置）。
 
-**runtime junction 機制**：倉庫根目錄的 `runtime\` 是映像檔包的真實存放處；每次建置後，csproj 中的 `LinkAyakaleafRuntime` Target 會把輸出目錄 `bin\<設定>\net10.0-windows\runtime` 以目錄聯結（junction）指向它，`dotnet publish` 輸出目錄由 `LinkAyakaleafRuntimeOnPublish` 同樣處理——避免每次建置複製約 12.4GB，應用程式執行時從 exe 旁的 `runtime\images` 讀取。對倉庫根目錄 `runtime\` 的修改在下次執行時即時生效。
+也可以用 Visual Studio / Rider / VS Code 開啟方案（`Plain Craft Launcher 2.slnx`）直接 F5。
 
-**首次執行流程**：註冊本機使用者並登入 → 服務台點擊 **開始部署**（自動載入映像檔、初始化 MongoDB 副本集）→ **啟動服務** → **開啟工作台**。可用 `wslc images` 確認 4 個映像檔、`wslc list` 確認 3 個容器（mongo / redis / overleaf；啟用 Git-Bridge 時另見 git-bridge 容器）均已就緒。
+**runtime junction 機制**：倉庫根目錄的 `runtime\` 是映像檔包的真實存放處；每次建置後，csproj 中的 `LinkAyakaleafRuntime` Target 會把輸出目錄 `bin\<設定>\net10.0-windows\runtime` 以目錄聯結（junction）指向它，`dotnet publish` 輸出目錄由 `LinkAyakaleafRuntimeOnPublish` 同樣處理——避免每次建置複製約 12.4GB，應用程式執行時從 exe 旁的 `runtime\images` 讀取。對倉庫根目錄 `runtime\` 的修改在下次執行時即時生效。注意：在「映像」頁回收共用目錄的離線包，會影響所有指向同一 `runtime\` 的副本。
+
+**首次執行流程**：註冊本機使用者並登入 → 「服務」頁右側「部署內嵌執行環境」卡片點擊「**開始部署**」（自動載入映像檔、初始化 MongoDB 複本集）→ 左側點擊「**啟動 Ayakaleaf**」→ 就緒後點擊「**打開工作台**」或「**在瀏覽器中打開**」。可用 `wslc images` 確認映像檔、`wslc list` 確認容器（mongo / redis / overleaf；啟用 Git-Bridge 時另見 git-bridge 容器）均已就緒。
 
 ## 📦 發佈與分發（Release）
 
-主程式統一從 [GitHub Releases](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases) 下載，執行環境包 `runtime.7z` 從下方「主下載源（網盤）」取得；**Release 僅附帶主程式與輕量用戶端，不再附帶執行環境包**。附件如下：
+主程式統一從 [GitHub Releases](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases) 下載，執行環境映像從「快速開始」下的「主下載源（網盤）」按「通用映像 + 年份主映像」分別取得；**Release 僅附帶主程式與輕量協作用戶端，不再附帶執行環境包**。附件如下（輕量端獨立編號，版本號與主程式不同）：
 
 | 附件 | 說明 |
 |---|---|
-| `AyakaLauncher_Release_x64.exe` | x64 主程式，Framework-dependent 單一檔案，需 [.NET 10 Desktop Runtime](https://get.dot.net/10) |
-| `AyakaLauncher_Release_ARM64.exe` | ARM64 主程式，Framework-dependent 單一檔案，需求同上 |
-| `AyakaCollabLite_<版本>_x64.zip`（+ `.sha256`） | 輕量協作用戶端（≤ 50MB），異地隊友免完整啟動器加入協作，解壓即用 |
+| `AyakaLauncher_Release_x64.exe`（+ `.sha256`） | x64 主程式，Framework-dependent 單一檔案，需 [.NET 10 Desktop Runtime](https://get.dot.net/10) |
+| `AyakaLauncher_Release_arm64.exe`（+ `.sha256`） | ARM64 主程式（檔名中為小寫 `arm64`），需求同上 |
+| `AyakaCollabLite_<版本>_x64.zip` / `AyakaCollabLite_<版本>_arm64.zip`（+ `.sha256`） | 標準版輕量協作用戶端（≤ 50MB），完整解壓縮後執行 `CollabLite.bat` |
+| `AyakaCollabLite-Rust_<版本>_x64.zip` / `AyakaCollabLite-Rust_<版本>_arm64.zip`（+ `.sha256`） | Rust 版輕量協作用戶端（≤ 50MB），完整解壓縮後執行 `collab-lite.exe` |
 
-> 📌 **執行環境說明**：`runtime.7z` 內含按 TeX Live 年度版本區分的 Overleaf 主映像檔（2026 約 3.5GB / 2025 約 3.3GB / 2024 約 3.2GB）與「高中版」精簡映像檔（約 1.7GB），均內建 Pandoc 3.x 與中文支援；年度版本開箱即用，高中版缺巨集套件時經「巨集套件面板」線上補裝。
+> ℹ️ **發佈管道差異**：推送 `v*` 標籤觸發的 CI（`.github/workflows/release.yml`）自動上傳主程式（x64 / arm64）與 **Rust 版**輕量端（x64 / arm64）；**標準版**輕量端由 `python release.py --upload ... --with-collab-lite` 一併上傳，或由維護者手動補充到同一 Release。下載時以 Release 頁實際列出的檔案為準。
 
-### 主下載源（網盤）
+> ⚠️ **歷史 Release 注意**：輕量端獨立編號（1.3.x）自 **v2.2.9** 起啟用；**v2.2.8 及更早**的 Release 未附帶標準版輕量端，僅附主程式與隨主程式版本號命名的 Rust 輕量端（如 `AyakaCollabLite-Rust_2.2.8_x64.zip`）。此外，**v2.2.7** 的 tag 後來被重指到與 v2.2.8 相同的提交，其 Release 頁上的主程式 exe 也已被替換為與 v2.2.8 SHA256 完全相同的 2.2.8 建置（輕量端 zip 則仍為 v2.2.7 舊包），請勿從 v2.2.7 頁面下載使用，請選用 v2.2.9 或更高版本。
 
-執行環境包 `runtime.7z` 透過網盤分享分發，以下**全部為主下載源**，任選其一即可；後續會陸續補充其他網盤的分享連結。
-
-| 網盤 | 分享連結 |
-|---|---|
-| 阿里雲盤 | [Ayaka-Leaf-PCL](https://www.alipan.com/s/Yr6ycbUyxym) |
-| 百度網盤 | [Ayaka-Leaf-PCL](https://pan.baidu.com/s/1-vdI5bpj666vci9EbFvvHw?pwd=Lkmd)（提取碼 `Lkmd`） |
-
-> 📁 **按版本分資料夾**：網盤分享頁按啟動器版本建立資料夾，請先進入對應版本目錄（目前 `v2.1.2`）再下載 `runtime.7z`。主程式的備用網盤分享同樣按版本分資料夾，兩者必須取自**同一版本目錄**，切勿跨版本混用。
-
-若暫時沒在網盤裡找到，那多半是網路有點慢還沒傳完，或者作者有點懶還沒上傳——稍後再來看看。以支援 7z 的解壓工具把 `runtime.7z` 解壓到 exe 同級目錄，得到 `runtime\images\`；接著依下方「部署步驟」繼續。
-
-### 備用下載：主程式（網盤）
-
-GitHub Releases 仍為主程式的**主要下載管道**；下載不便時，可從以下備用分享取得 `AyakaLauncher_Release_x64.exe` / `AyakaLauncher_Release_ARM64.exe`（以分享頁實際檔案為準）：
-
-- [阿里雲盤 Ayaka-Leaf-PCL](https://www.alipan.com/s/Yr6ycbUyxym)
-- [百度網盤 Ayaka-Leaf-PCL](https://pan.baidu.com/s/1-vdI5bpj666vci9EbFvvHw?pwd=Lkmd)（提取碼 `Lkmd`）
-
-> 📁 分享頁**按啟動器版本分資料夾**存放，請先進入對應版本目錄（目前 `v2.1.2`）再取 exe，並與上文「主下載源（網盤）」的 `runtime.7z` 維持同一版本。
-
-> ℹ️ 以上與「主下載源（網盤）」為**同一批分享**：執行環境包與主程式同目錄分發（按啟動器版本分資料夾），從同一版本目錄取齊 exe 與 `runtime.7z` 即可，切勿跨版本混用。
+> 📌 **執行環境說明**：網盤執行環境在 `runtimes/` 下分為「通用镜像」（`git-bridge` / `mongo-8.0` / `redis-7` 與清單）和「按年份分的镜像」（`TeXLive2022`–`TeXLive2026` 五個年份子目錄），均為 `.tar.gz` 散裝包附 `.sha256`，按需下載後平鋪進 `runtime\images\`。年度主映像均內建 Pandoc 3.x 與中文支援；**網盤暫未提供高中版精簡包**（高中版映像需自行建置，其缺巨集套件可經服務頁「宏包管理」面板線上補裝）。
 
 ### 部署步驟
 
-1. 將 `AyakaLauncher_Release_<平台>.exe` 與執行環境包 `runtime.7z` 放在同一目錄
-2. 在該目錄解壓執行環境包，得到 `runtime\images\`（含 `sharelatex-server-pro-tex2026` / `-hs` / `-tex2025` / `-tex2024` / `-tex2023` / `-tex2022` 多變體主映像檔及 `git-bridge`、`mongo-8.0`、`redis-7` 映像檔包）
-3. 執行 exe，按「快速開始」完成首次部署
+1. 從 [GitHub Releases](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases) 下載 `AyakaLauncher_Release_<平台>.exe`（`<平台>` 為 `x64` 或 `arm64`），放到一個乾淨目錄
+2. 按「快速開始 → 主下載源（網盤）」下載 `通用镜像` 全部 7 個檔案與所選年份目錄的 `.tar.gz` + `.sha256`，在 exe 同級建 `runtime\images\` 並**全部平鋪**放入（至少包含 `git-bridge.tar.gz`、`mongo-8.0.tar.gz`、`redis-7.tar.gz` 與所選年份 `sharelatex-server-pro-tex20XX.tar.gz` 四個映像檔包）
+3. 若下載的不是 2026 年份，先在啟動器「映像」頁把變體切到對應年份；執行 exe，按「快速開始」完成首次部署
 
 ### 執行環境包的分發方式
 
-執行環境映像檔不進入倉庫，乾淨的 CI 建置機器無法憑空產生執行環境包。因此**執行環境包統一由網盤主下載源 `runtime.7z` 分發，Release 不再附帶**。本機執行 `pwsh release.ps1` / `python release.py` 仍會在 `release\` 下產生 `runtime.zip`，供本機整合包與離線分發使用，但不會上傳到 Release。
+執行環境映像檔不進入倉庫，乾淨的 CI 建置機器無法憑空產生執行環境包。因此 **Release 不附帶執行環境，對外統一由網盤「通用镜像 + 按年份拆分的主映像」散裝分發**（不再使用網盤整包 `runtime.7z`）。本機執行 `pwsh release.ps1` / `python release.py` 仍會在 `release\` 下產生 `runtime.zip`（加 `-WithBundle` 時產生整合包），供本機整合與離線分發使用，但不會上傳到 Release。
 
 ### 為何 runtime 不進入程式碼倉庫
 
-單一映像檔包最大約 3.5GB（sharelatex-server-pro 完整版），遠超 GitHub 一般倉庫 100MB 的單檔上限，因此執行環境映像檔不進入 git，改由網盤主下載源 `runtime.7z` 分發（Release 不再附帶執行環境包）。倉庫內的 `runtime\` 目錄僅供本機開發使用，已在 `.gitignore` 中忽略。
+單一主映像包約 3.0–3.6GB（sharelatex-server-pro 完整版），遠超 GitHub 一般倉庫 100MB 的單檔上限，因此執行環境映像不打入 git，也不隨 Release 附件分發，改由網盤按通用基礎包與 TeX Live 年份拆分提供。倉庫內的 `runtime\` 目錄僅供本機開發使用，已在 `.gitignore` 中忽略。
 
 ### 本機打包
 
-打包腳本有 PowerShell 與 Python 兩個等價實作（`release.ps1` / `release.py`），任選其一：
+本地打包腳本有 PowerShell 與 Python 兩個等價實作（`release.ps1` / `release.py`），任選其一：
 
 ```powershell
-# PowerShell 版：x64 與 ARM64 分別建置
+# PowerShell 版：x64 與 arm64 分別建置（-Platform 省略時預設 auto 自動探測本機架構）
 pwsh -ExecutionPolicy Bypass -File release.ps1 -Configuration Release -Platform x64
-pwsh -ExecutionPolicy Bypass -File release.ps1 -Configuration Release -Platform ARM64
+pwsh -ExecutionPolicy Bypass -File release.ps1 -Configuration Release -Platform arm64
 ```
 
 ```bash
-# Python 版（需要 Python 3.9+，僅標準庫）：x64 與 ARM64
+# Python 版（需要 Python 3.9+，僅標準庫）：x64 與 arm64
 python release.py --configuration Release --platform x64
-python release.py --configuration Release --platform ARM64
+python release.py --configuration Release --platform arm64
 ```
 
 ```powershell
 # 可選：同時產出整合包（Python 版把 -WithBundle 換成 --with-bundle）
 pwsh -ExecutionPolicy Bypass -File release.ps1 -Configuration Release -Platform x64 -WithBundle
-pwsh -ExecutionPolicy Bypass -File release.ps1 -Configuration Release -Platform ARM64 -WithBundle
+pwsh -ExecutionPolicy Bypass -File release.ps1 -Configuration Release -Platform arm64 -WithBundle
+
+# 可選：用 -Images 精選 Overleaf 變體（Python 版用 --images），減小包體
+# 合法值：2026 / hs / 2025 / 2024 / 2023 / 2022 逗號組合，或 all（預設）
+# 注意：4 個基礎映像（含 2026 完整版）無論白名單為何都必須預先齊備
+pwsh -ExecutionPolicy Bypass -File release.ps1 -Platform x64 -Images 2026,hs
+
+# 可選：隨發佈一併建置輕量協作用戶端（兩個版本各有獨立開關）
+# Python 版分別對應 --with-collab-lite 與 --with-rust-collab-lite（首次建置需連網下載 EasyTier 並校驗雜湊）
+pwsh -ExecutionPolicy Bypass -File release.ps1 -Platform x64 -WithCollabLite -WithRustCollabLite
 ```
 
-```powershell
-# 可選：隨發布一併建置輕量協作用戶端（Python 版用 --with-collab-lite）
-pwsh -ExecutionPolicy Bypass -File release.ps1 -Configuration Release -Platform x64 -WithCollabLite
-```
+> `runtime.zip` 與平台無關，ARM64 重跑僅重新打包覆蓋、內容不變；Release 與網盤均不再分發這份 `runtime.zip`（網盤直接分發拆分的 `.tar.gz` 映像包），它僅供本機整合包與離線分發使用。
 
-> `runtime.zip` 與平台無關，ARM64 重跑僅重新打包覆蓋、內容不變；Release 不再附帶執行環境包，對外統一由網盤 `runtime.7z` 分發。
-
-打包前腳本會先檢查專案根目錄是否存在 `runtime\` 資料夾：若不存在，直接提示先從網盤下載 `runtime.7z`、解壓縮到專案根目錄後再執行腳本；若存在，則繼續校驗 `runtime\images\` 下的 `sharelatex-server-pro-tex2026.tar.gz`、`git-bridge.tar.gz`、`mongo-8.0.tar.gz`、`redis-7.tar.gz` 四個必備映像檔是否齊備，缺少則報錯並提示補齊（可從網盤 `runtime.7z` 解壓還原）。隨後校驗映像檔清單 `images-manifest.json`（存在時）：清單宣告的每個映像檔包（含高中版 / 年度變體）必須存在，且各自的 `.sha256` 伴生檔案與清單一致，防止產出殘缺或被竄改的執行環境包。
+打包前腳本依序執行以下校驗：
+1. 專案根必須存在 `runtime\` 目錄：不存在則腳本報錯結束，提示先準備執行環境映像再放入
+2. `runtime\images\` 下四個必備映像——`sharelatex-server-pro-tex2026.tar.gz`、`git-bridge.tar.gz`、`mongo-8.0.tar.gz`、`redis-7.tar.gz`——必須全部存在（即使使用 `-Images` 精選其他變體，這四個也不會豁免）。按目前網盤結構，前 3 個基礎包來自 `通用镜像`，2026 主映像來自 `按年份分的镜像/TeXLive2026`，本地打包前**至少**要把這兩個目錄的檔案下載並平鋪到專案根 `runtime\images\`；`-Images` 另選的年份變體也須先把對應 `TeXLive<年份>` 目錄的包下載平鋪（高中版 `hs` 包網盤未提供，選 `hs` 前須先用建置腳本自行產生 `sharelatex-server-pro-hs.tar.gz`）
 
 | 產物 | 產生條件 | 說明 |
 |---|---|---|
-| `release\AyakaLauncher_<設定>_<平台>.exe` | 預設 | 主程式（x64 / ARM64 分別建置），命名與 Release 附件一致（不含版本號） |
-| `release\runtime.zip` | 預設 | 內嵌執行環境映像檔包（含多變體主映像檔），約 12.4GB，僅供本機整合包使用，不再隨 Release 分發 |
-| `release\AyakaLauncher_<版本>_<設定>_<平台>.zip` | 加 `-WithBundle` | exe + runtime 整合包（含多變體主映像檔），約 12.4GB，適合離線分發 |
-| `release\AyakaCollabLite_<版本>_x64.zip`（+ `.sha256`） | 預設校驗 / `-WithCollabLite` 時先建置 | 輕量協作用戶端安裝包（≤ 50MB）；已存在則校驗雜湊納入產物清單，缺少時警告提示建置 |
-| `dist\AyakaLauncher.exe` | `dist\` 存在時自動同步 | 本機日常執行目錄（runtime 以 junction 掛載）隨發布重新整理；啟動器正在執行時僅警告跳過 |
+| `release\AyakaLauncher_<設定>_<平台>.exe` | 預設 | 本地建置的主程式（`<平台>` 為 `x64` / `arm64`）；`--upload` 或 CI 上傳時會以 `AyakaLauncher_Release_<平台>.exe` 命名 |
+| `release\runtime.zip` | 預設 | 內嵌執行環境映像檔包（受 `-Images` 白名單影響），全量約 12.4GB，僅供本機整合包使用，不再隨 Release 分發 |
+| `release\AyakaLauncher_<版本>_<設定>_<平台>.zip` | 加 `-WithBundle` / `--with-bundle` | exe + runtime 整合包（受 `-Images` 白名單影響），全量約 12.4GB，適合離線分發 |
+| `release\AyakaCollabLite_<版本>_<平台>.zip`（+ `.sha256`） | 預設校驗已有產物 / `-WithCollabLite`（`--with-collab-lite`）時先建置 | 標準版輕量協作用戶端安裝包（≤ 50MB） |
+| `release\AyakaCollabLite-Rust_<版本>_<平台>.zip`（+ `.sha256`） | 預設校驗已有產物 / `-WithRustCollabLite`（`--with-rust-collab-lite`）時先建置 | Rust 版輕量協作用戶端安裝包（≤ 50MB） |
+| `dist\AyakaLauncher.exe` | `dist\` 存在時自動同步 | 本機日常執行目錄（runtime 以 junction 掛載）隨發佈重新整理；啟動器正在執行時僅警告跳過 |
+
+**上傳 GitHub Release（Python 版）**：`release.py` 額外支援 `--upload` 模式（需已登入的 [GitHub CLI `gh`](https://cli.github.com/)，未偵測到 `gh` 時改為印出完整手動上傳清單），按 `--platform`（支援逗號分隔如 `x64,arm64`）逐平台建置主程式並附上 SHA256 檔案及已有 / 指定建置的輕量端包（`--upload` 不上傳 `runtime.zip` 或整合包）：
+
+```powershell
+python release.py --upload --platform x64,arm64 --tag v2.2.9 --notes-file .github/release-notes/v2.2.9.md --with-collab-lite --with-rust-collab-lite
+```
 
 打包僅用各語言標準庫（PowerShell 的 `System.IO.Compression` / Python 的 `zipfile`），無第三方依賴。本機日常執行無需打包——`dist\` 與建置輸出目錄的 runtime 均已透過 junction 掛好。
 
