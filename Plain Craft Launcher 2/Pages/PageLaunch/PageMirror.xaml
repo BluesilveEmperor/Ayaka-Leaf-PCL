@@ -6,6 +6,35 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d" x:Class="PCL.PageMirror"
     PanScroll="{Binding ElementName=PanBack}">
+    <local:MyPageRight.Resources>
+        <DataTemplate x:Key="PackageRow">
+            <DockPanel Margin="0,3">
+                <TextBlock DockPanel.Dock="Right" Text="{Binding Size}" Margin="14,0,0,0"
+                           FontSize="12" Opacity="0.8" VerticalAlignment="Center" />
+                <svg:SvgIcon Icon="lucide/file-archive" IconBrush="{DynamicResource ColorBrush3}"
+                             Width="15" Height="15" Margin="0,0,8,0" />
+                <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+            </DockPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="RecycleConfirmation">
+            <StackPanel>
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding TotalSize}" FontSize="15" FontWeight="Bold" />
+                    <TextBlock Text="{Binding Heading}" FontSize="15" FontWeight="Bold" />
+                </DockPanel>
+                <Border Background="{DynamicResource ColorBrushHalfWhite}" BorderBrush="{DynamicResource ColorBrush6}"
+                        BorderThickness="1" CornerRadius="5" Padding="12,6" Margin="0,10">
+                    <ItemsControl ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource PackageRow}" />
+                </Border>
+                <TextBlock Text="文件所在目录" FontWeight="Bold" />
+                <TextBlock Text="{Binding Folder}" TextWrapping="Wrap" Margin="0,3,0,10" FontSize="12" Opacity="0.8" />
+                <TextBlock Text="此目录可能由多个启动器共用。如果尚未备份，请取消。"
+                           Foreground="{DynamicResource ColorBrushRedDark}" TextWrapping="Wrap" />
+                <TextBlock Margin="0,6,0,0" Opacity="0.8" TextWrapping="Wrap"
+                           Text="已加载的镜像和项目会保留。清空回收站后才会释放空间，重新部署时可能需要重新下载离线包。" />
+            </StackPanel>
+        </DataTemplate>
+    </local:MyPageRight.Resources>
     <local:MyScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="PanBack">
         <StackPanel x:Name="PanMain" Margin="25,25,25,10">
             <local:MyCard Margin="0,0,0,15">
@@ -47,31 +76,43 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <svg:SvgIcon Icon="lucide/package" IconBrush="{DynamicResource ColorBrush3}"
                                  Width="23" Height="23" Margin="0,0,15,0" />
                     <StackPanel Grid.Column="1" Margin="0,0,16,0">
                         <TextBlock Text="离线镜像包" FontSize="14" FontWeight="Bold" />
                         <TextBlock Margin="0,4,0,0" FontSize="12" Opacity="0.75" TextWrapping="Wrap"
-                                   Text="核对后可将匹配的离线包移入回收站，不影响已加载的镜像。"
+                                   Text="核对本地离线包与已加载镜像的 ID。核对不会移动或删除文件。"
                                    ToolTip="建议保留离线包，以便修复、重装或迁移。" />
-                        <TextBlock x:Name="LabRecycle" TextWrapping="Wrap" Margin="0,6,0,0" FontSize="12"
-                                   Foreground="{DynamicResource ColorBrush2}" Visibility="Collapsed" />
                     </StackPanel>
-                    <local:MyButton Grid.Column="2" x:Name="BtnRecycle" Text="核对离线包" Width="116" Height="32"
-                                    VerticalAlignment="Center" Click="BtnRecycle_Click" />
-                    <Border Grid.Row="1" Grid.ColumnSpan="3" Height="1" Margin="0,14"
+                    <local:MyButton Grid.Column="2" x:Name="BtnCheckPackages" Text="核对离线包" Width="116" Height="32"
+                                    VerticalAlignment="Center" Click="BtnCheckPackages_Click" />
+                    <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2">
+                        <TextBlock x:Name="LabRecycle" TextWrapping="Wrap" Margin="0,8,0,0" FontSize="12"
+                                   Foreground="{DynamicResource ColorBrush2}" Visibility="Collapsed" />
+                        <StackPanel x:Name="PanMatches" Visibility="Collapsed" Margin="0,8,0,0">
+                            <ItemsControl x:Name="PackageList" ItemTemplate="{StaticResource PackageRow}" />
+                            <DockPanel Margin="0,10,0,0">
+                                <local:MyButton DockPanel.Dock="Right" x:Name="BtnRecycle" Text="回收离线包…"
+                                                Width="116" Height="30" Click="BtnRecycle_Click" />
+                                <TextBlock Text="建议保留离线包，用于修复、重装或迁移。" VerticalAlignment="Center"
+                                           Opacity="0.75" Margin="0,0,12,0" TextWrapping="Wrap" FontSize="12" />
+                            </DockPanel>
+                        </StackPanel>
+                    </StackPanel>
+                    <Border Grid.Row="2" Grid.ColumnSpan="3" Height="1" Margin="0,14"
                             Background="{DynamicResource ColorBrush1}" Opacity="0.12" />
-                    <svg:SvgIcon Grid.Row="2" Icon="lucide/file-input" IconBrush="{DynamicResource ColorBrush3}"
+                    <svg:SvgIcon Grid.Row="3" Icon="lucide/file-input" IconBrush="{DynamicResource ColorBrush3}"
                                  Width="23" Height="23" Margin="0,0,15,0" />
-                    <StackPanel Grid.Row="2" Grid.Column="1" Margin="0,0,16,0">
+                    <StackPanel Grid.Row="3" Grid.Column="1" Margin="0,0,16,0">
                         <TextBlock Text="导入镜像" FontSize="14" FontWeight="Bold" />
                         <TextBlock Margin="0,4,0,0" FontSize="12" Opacity="0.75" TextWrapping="Wrap"
                                    Text="支持 .tar、.tar.gz 和 .tgz 文件。导入大文件可能需要几分钟。" />
                         <TextBlock x:Name="LabImportProgress" Margin="0,6,0,0" FontSize="12"
                                    Foreground="{DynamicResource ColorBrush2}" TextWrapping="Wrap" Visibility="Collapsed" />
                     </StackPanel>
-                    <local:MyButton Grid.Row="2" Grid.Column="2" x:Name="BtnImport" Width="116" Height="32"
+                    <local:MyButton Grid.Row="3" Grid.Column="2" x:Name="BtnImport" Width="116" Height="32"
                                     VerticalAlignment="Center" Text="选择并导入" ColorType="Highlight" Click="BtnImport_Click" />
                 </Grid>
             </local:MyCard>

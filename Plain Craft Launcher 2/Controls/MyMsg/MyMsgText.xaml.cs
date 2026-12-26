@@ -23,6 +23,8 @@ public partial class MyMsgText
             myConverter = converter;
             LabTitle.Text = converter.Title;
             LabCaption.Text = converter.Text;
+            if (converter.Content is FrameworkElement body)
+                PanCaption.Content = body;
             ConfigurePrimaryButton(converter.Button1, converter.IsWarn);
             ConfigureSecondaryButton(Btn2, converter.Button2);
             ConfigureSecondaryButton(Btn3, converter.Button3);

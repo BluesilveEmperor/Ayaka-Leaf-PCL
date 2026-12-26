@@ -14,6 +14,7 @@ namespace PCL;
 public partial class PageMirror
 {
     private int _busy;
+    private IReadOnlyList<RuntimeImagePackages.InstalledPackage> _checkedPackages = [];
     private readonly List<MyRadioBox> _variantRadios = new();
     private readonly Dictionary<MyRadioBox, string> _variantIds = new();
 
@@ -81,6 +82,7 @@ public partial class PageMirror
 
     private async void RefreshImages()
     {
+        if (_checkedPackages.Count > 0) ClearPackageMatches();
         if (!Config.Ayakaleaf.Deployed)
         {
             PanImages.Children.Clear();
@@ -213,10 +215,19 @@ public partial class PageMirror
         LabImageHint.Visibility = Visibility.Visible;
     }
 
-    private async void BtnRecycle_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    private void ClearPackageMatches()
+    {
+        _checkedPackages = [];
+        PanMatches.Visibility = Visibility.Collapsed;
+        PackageList.ItemsSource = null;
+        LabRecycle.Visibility = Visibility.Collapsed;
+    }
+
+    private async void BtnCheckPackages_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
         if (!TryLock()) return;
-        BtnRecycle.IsEnabled = false;
+        BtnCheckPackages.IsEnabled = false;
+        ClearPackageMatches();
         LabRecycle.Text = "正在核对离线包…";
         LabRecycle.Visibility = Visibility.Visible;
         try
@@ -228,13 +239,54 @@ public partial class PageMirror
                 LabRecycle.Text = "未发现与已加载镜像完全匹配的内置离线包。";
                 return;
             }
+            _checkedPackages = packs;
             var size = DiskMaintenanceService.FormatSize(packs.Sum(p => p.Bytes));
-            var list = string.Join("\n", packs.Select(p => Path.GetFileName(p.Path)));
             LabRecycle.Text = $"已匹配 {packs.Count} 个离线包，共 {size}。";
-            if (ModMain.MyMsgBox($"将下列 {size} 的离线包移入回收站，实际目录可能由多个启动器共享。\n\n" +
-                    $"{Path.GetDirectoryName(packs[0].Path)}\n{list}\n\n" +
-                    "未备份时请取消。清空回收站后才能腾出空间，重新部署缺失镜像需再次下载。已加载的镜像和项目不变。",
-                    "回收离线镜像包", "移入回收站", "取消", isWarn: true) != 1) return;
+            PackageList.ItemsSource = packs.Select(p => new
+            {
+                Name = Path.GetFileName(p.Path),
+                Size = DiskMaintenanceService.FormatSize(p.Bytes)
+            }).ToArray();
+            PanMatches.Visibility = Visibility.Visible;
+        }
+        catch (Exception ex) { LabRecycle.Text = "核对失败。" + ex.Message; }
+        finally
+        {
+            BtnCheckPackages.IsEnabled = true;
+            Unlock();
+        }
+    }
+
+    private async void BtnRecycle_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        var packs = _checkedPackages;
+        if (packs.Count == 0 || !TryLock()) return;
+        BtnRecycle.IsEnabled = BtnCheckPackages.IsEnabled = false;
+        try
+        {
+            var folder = Path.GetDirectoryName(packs[0].Path);
+            var size = DiskMaintenanceService.FormatSize(packs.Sum(p => p.Bytes));
+            var body = new ContentPresenter
+            {
+                Width = 510,
+                ContentTemplate = (DataTemplate)FindResource("RecycleConfirmation"),
+                Content = new
+                {
+                    Heading = $"{packs.Count} 个离线镜像包",
+                    TotalSize = size,
+                    Folder = folder,
+                    Rows = PackageList.ItemsSource
+                }
+            };
+            var summary = $"将 {packs.Count} 个离线包（{size}）移入回收站？目录 {folder} 可能由多个启动器共用。未备份时请取消。\n"
+                          + string.Join("\n", packs.Select(p => Path.GetFileName(p.Path)));
+            if (ModMain.MyMsgBox(summary, "回收离线镜像包", "移入回收站", "取消", isWarn: true, body: body) != 1)
+                return;
+
+            // 仅显式确认后才进入回收流程。即使部分回收失败，旧的核对结果也不再适用。
+            ClearPackageMatches();
+            LabRecycle.Text = "正在移入回收站…";
+            LabRecycle.Visibility = Visibility.Visible;
             await RuntimeImagePackages.RecycleAsync(packs);
             LabRecycle.Text = "镜像包已移入回收站。";
         }
@@ -242,7 +294,7 @@ public partial class PageMirror
         catch (Exception ex) { LabRecycle.Text = "操作未完成。" + ex.Message; }
         finally
         {
-            BtnRecycle.IsEnabled = true;
+            BtnRecycle.IsEnabled = BtnCheckPackages.IsEnabled = true;
             RefreshVariantHint();
             Unlock();
         }

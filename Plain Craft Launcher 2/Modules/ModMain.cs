@@ -257,9 +257,11 @@ public static class ModMain
     /// <param name="button2Action">点击第二个按钮将执行该方法，不关闭弹窗。</param>
     /// <param name="button3Action">点击第三个按钮将执行该方法，不关闭弹窗。</param>
     /// <param name="isWarn">是否为警告弹窗，若为 True，弹窗配色和背景会变为红色。</param>
+    /// <param name="body">可选的自定义正文，caption 仍用于日志和主窗口未就绪时的文本提示。</param>
     public static int MyMsgBox(string caption, string? title = null, string? button1 = null, string? button2 = "",
         string? button3 = "", bool isWarn = false, bool highLight = true, bool forceWait = false,
-        Action button1Action = null, Action button2Action = null, Action button3Action = null)
+        Action button1Action = null, Action button2Action = null, Action button3Action = null,
+        FrameworkElement? body = null)
     {
         title ??= GetDefaultDialogTitle();
         button1 ??= GetDefaultConfirmText();
@@ -272,6 +274,7 @@ public static class ModMain
             IsWarn = isWarn, Title = title, HighLight = highLight, ForceWait = true, Button1Action = button1Action,
             Button2Action = button2Action, Button3Action = button3Action
         };
+        if (body != null) converter.Content = body;
         WaitingMyMsgBox.Add(converter);
         if (ModBase.RunInUi())
             // 若为 UI 线程，立即执行弹窗刻， 避免快速（连点器）点击时多次弹窗
