@@ -161,7 +161,8 @@ public partial class FontSelector
                     }
                     catch (Exception ex)
                     {
-                        LogWrapper.Error(ex, $"发现了一个无法加载的异常的字体：{font.Source}");
+                        // 系统字体列表可能包含已缺失的文件。跳过该字体，不打断当前页面。
+                        LogWrapper.Debug(ex, "FontSelector", $"已跳过无法加载的字体：{font.Source}");
                     }
 
                 availableFonts.Sort((l, r) => string.Compare(l.Name, r.Name, StringComparison.Ordinal));
