@@ -147,10 +147,11 @@ Five community relay nodes are connected automatically by default; custom nodes 
 
 Peers who only need to join someone else's collaboration — not the local service stack — can use the lightweight client AyakaCollabLite instead:
 
-- **≤ 50MB, install-free, zero runtime dependencies**: unzip and go, double-click `CollabLite.bat` to start (a PowerShell 5.1 WinForms GUI; runs on the environment bundled with Windows 10/11)
-- Focused on remote collaboration: paste the host's invite code (display name optional) → automatic virtual networking (EasyTier v2.6.4 bundled, the same version as the main program to guarantee protocol compatibility) → local port forwards per interface language enabled by the host → the collab account is created automatically and its email and password are shown in the window (each with a "Copy" button — paste them once each on the browser sign-in page and the browser stays signed in) → open the forwarded address in a browser and co-edit
+- Extract the archive and run `CollabLite.bat` or, for the Rust edition, `collab-lite.exe`. Both editions support x64 and ARM64 and work without the full launcher.
+- Paste the host’s invite code, optionally enter a display name, and join. Select an interface language and open the collaboration page. After pairing, the browser opens the project list. You can still copy the email and password to sign in manually.
+- If pairing fails, expand the connection log for details and retry pairing over the existing connection.
 - Fully interoperable with the full launcher's collaboration feature: the host runs "Start Collaboration" in the full launcher, and peers join with either the full launcher's "Join Collaboration" or the lightweight client — networking parameters and collab-account rules are identical
-- The package `AyakaCollabLite_<version>_x64.zip` is distributed alongside the main program's Release, with a `.sha256` checksum file
+- The package `AyakaCollabLite_<version>_<arch>.zip` is distributed alongside the main program's Release, with a `.sha256` checksum file
 
 ## 📁 Local Folder Sync (Two-way)
 

@@ -94,7 +94,7 @@
                 </local:MyCard>
             </Grid>
             <local:MyHint Margin="0,0,0,15" Theme="Blue"
-                          Text="队友也可以使用协作轻量端。从发布页下载适合系统的 AyakaCollabLite（x64 或 arm64），解压后运行 CollabLite.bat，粘贴邀请码加入，再点击「打开协作页面」。无需安装完整启动器或运行时。" />
+                          Text="队友可从发布页下载 AyakaCollabLite（x64 或 ARM64）。解压后运行 CollabLite.bat，Rust 版运行 collab-lite.exe。粘贴邀请码加入，选择语言后点击「打开协作页面」。" />
         </StackPanel>
     </local:MyScrollViewer>
 </local:MyPageRight>
