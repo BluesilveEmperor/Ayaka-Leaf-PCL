@@ -11,6 +11,8 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::fs;
 use std::net::TcpListener;
+use std::io::{Read, Write};
+use std::time::Instant;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
@@ -143,6 +145,8 @@ struct BackendThread {
     need_register: bool,
 
     http: Http,
+    grant: Option<BrowserGrant>,
+    paired: bool,
 }
 
 impl BackendThread {
@@ -181,6 +185,8 @@ impl BackendThread {
             password: String::new(),
             need_register: false,
             http: Http::new(),
+            grant: None,
+            paired: false,
         }
     }
 
@@ -203,6 +209,9 @@ impl BackendThread {
                 Err(TryRecvError::Disconnected) => break,
             }
             thread::sleep(Duration::from_millis(100));
+            if let Some(grant) = &self.grant {
+                if grant.serve() { self.grant = None; }
+            }
             loop_ticks += 1;
             if loop_ticks % 5 == 0 {
                 self.step();
@@ -247,9 +256,11 @@ impl BackendThread {
 
     fn handle(&mut self, cmd: Cmd) {
         match cmd {
-            Cmd::Join { code, name } => self.join(code, name),
+            Cmd::Join { code, name } if matches!(self.phase, Phase::Idle | Phase::Error) => self.join(code, name),
+            Cmd::Join { .. } => {},
+            Cmd::Open(port) => self.open_browser(port),
             Cmd::Disconnect => self.reset_to_idle(),
-            Cmd::RetryPair => self.retry_pair(),
+            Cmd::RetryPair { name } => self.retry_pair(name),
         }
     }
 
@@ -282,7 +293,7 @@ impl BackendThread {
         };
 
         self.invite = digits.clone();
-        self.log(format!("邀请码校验通过：{}", format_invite(&digits)));
+        self.log("邀请码校验通过");
 
         let work_dir = std::env::temp_dir().join("ayaka-collab-lite");
         if let Err(e) = fs::create_dir_all(&work_dir) {
@@ -330,17 +341,44 @@ impl BackendThread {
         self.set_status("正在启动虚拟网络…", Kind::Normal);
         self.update(|m| {
             m.network.clear();
-            m.address.clear();
             m.languages.clear();
             m.open_port = None;
         });
         self.log(format!("已启动网络组件（RPC 127.0.0.1:{}）", self.rpc_port));
     }
 
-    fn retry_pair(&mut self) {
+    fn open_browser(&mut self, port: u16) {
+        if self.phase != Phase::Ready || !self.languages.iter().any(|(_, p)| *p == port) {
+            return;
+        }
+        self.grant = None;
+        let mut url = format!("http://127.0.0.1:{port}/project");
+        if self.paired {
+            if let Some(sid) = self.http.cookies.get("overleaf.sid") {
+                match BrowserGrant::new(port, sid) {
+                    Ok(grant) => {
+                        url = grant.url();
+                        self.grant = Some(grant);
+                    }
+                    Err(_) => self.log("本机登录跳转不可用，请在浏览器中登录。"),
+                }
+            }
+        }
+        if Command::new("cmd").args(["/D", "/C", "start", "", &url])
+            .creation_flags(CREATE_NO_WINDOW).spawn().is_err()
+        {
+            self.grant = None;
+            self.set_status("无法打开默认浏览器，请检查系统设置。", Kind::Error);
+        }
+    }
+
+    fn retry_pair(&mut self, name: String) {
         if self.phase != Phase::Ready {
             return;
         }
+        self.reset_pair_state();
+        self.display_name = name;
+        self.set_phase(Phase::Pair);
         self.pair_stage = PairStage::Prepare;
         self.pair_wait_ticks = 0;
         self.csrf_attempts = 0;
@@ -591,19 +629,9 @@ impl BackendThread {
             "已加入协作，正在自动创建协作账号…",
             Kind::Success,
         );
-        let languages_text = if self.languages.len() > 1 {
-            let parts: Vec<String> = self
-                .languages
-                .iter()
-                .map(|(name, port)| format!("{}：http://localhost:{}", name, port))
-                .collect();
-            format!("可用语言入口 — {}", parts.join("　|　"))
-        } else {
-            "语言入口与上方地址相同（English）。".to_string()
-        };
         self.update(|m| {
-            m.address = format!("http://localhost:{}", main_port);
-            m.languages = languages_text;
+            m.network.clear();
+            m.languages = self.languages.clone();
             m.open_port = Some(main_port);
         });
         self.log("端口转发与语言探测完成，开始自动配对协作账号");
@@ -751,7 +779,10 @@ impl BackendThread {
                     );
                     return;
                 }
-                if r.code == 200 && response_sets_sid(&r.set_cookies) {
+                if r.code == 200 && response_sets_sid(&r.set_cookies)
+                    && serde_json::from_str::<Value>(&r.body).ok()
+                        .is_some_and(|body| body["redir"] == "/project")
+                {
                     self.complete_pair();
                     return;
                 }
@@ -772,6 +803,7 @@ impl BackendThread {
     }
 
     fn complete_pair(&mut self) {
+        self.paired = true;
         self.set_phase(Phase::Ready);
         self.pair_stage = PairStage::None;
         self.pair_wait_ticks = 0;
@@ -780,10 +812,10 @@ impl BackendThread {
         self.update(|m| {
             m.email = email;
             m.password = password;
-            m.pair_info = "协作账号已就绪。首次使用请点击「打开协作页面」，在登录页分别粘贴下方邮箱与密码（各粘贴一次），此后浏览器会保持登录。".to_string();
+            m.pair_info = "打开协作页面即可进入项目列表。需要手动登录时可复制下方账号。".to_string();
             m.pair_kind = Kind::Normal;
             m.retry_visible = false;
-            m.status = "已加入协作，协作账号已自动配对。点击「打开协作页面」即可在浏览器中编辑房主的文档。".to_string();
+            m.status = "已连接房主，协作账号已就绪。".to_string();
             m.status_kind = Kind::Success;
         });
         self.log(format!("协作账号配对完成：{}", self.email));
@@ -803,7 +835,7 @@ impl BackendThread {
                 m.password = password;
             }
             m.retry_visible = true;
-            m.status = "已加入协作，但协作账号配对未完成。可点击「重试配对」；若下方已展示账号，也可打开页面手动登录。".to_string();
+            m.status = "已连接房主，可重试配对或在浏览器中登录。".to_string();
             m.status_kind = Kind::Error;
         });
         self.log(format!("协作账号配对失败：{}", reason));
@@ -839,10 +871,16 @@ impl BackendThread {
         self.forwards.clear();
         self.languages.clear();
         self.host_miss = 0;
-        self.update(|m| m.open_port = None);
+        self.update(|m| {
+            m.open_port = None;
+            m.languages.clear();
+            m.network.clear();
+        });
     }
 
     fn reset_pair_state(&mut self) {
+        self.grant = None;
+        self.paired = false;
         self.pair_stage = PairStage::None;
         self.pair_wait_ticks = 0;
         self.csrf_attempts = 0;
@@ -865,10 +903,9 @@ impl BackendThread {
         self.reset_pair_state();
         self.set_phase(Phase::Idle);
         self.update(|m| {
-            m.status = "未加入协作。请粘贴房主分享的邀请码后点击「加入协作」。".to_string();
+            m.status = "等待加入协作".to_string();
             m.status_kind = Kind::Normal;
             m.network.clear();
-            m.address.clear();
             m.languages.clear();
             m.open_port = None;
         });
@@ -1048,6 +1085,68 @@ struct HttpResponse {
     error: Option<String>,
 }
 
+// 只为当前已配对的语言端口签发一次跳转。会话只进响应头，不进 URL、日志或命令行。
+struct BrowserGrant {
+    listener: TcpListener,
+    host: String,
+    path: String,
+    sid: String,
+    target: u16,
+    expires: Instant,
+}
+
+impl BrowserGrant {
+    fn new(target: u16, sid: &str) -> std::io::Result<Self> {
+        if sid.is_empty() || !sid.bytes().all(|c| c.is_ascii_graphic() && !b";,\"\\".contains(&c)) {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        let listener = TcpListener::bind(("127.0.0.1", 0))?;
+        listener.set_nonblocking(true)?;
+        Ok(Self {
+            host: listener.local_addr()?.to_string(),
+            listener,
+            path: format!("/open/{}", random_hex(32)),
+            sid: sid.to_owned(),
+            target,
+            expires: Instant::now() + Duration::from_secs(30),
+        })
+    }
+
+    fn url(&self) -> String {
+        format!("http://{}{}", self.host, self.path)
+    }
+
+    fn serve(&self) -> bool {
+        if Instant::now() >= self.expires { return true; }
+        let Ok((mut socket, _)) = self.listener.accept() else { return false };
+        let timeout = Some(Duration::from_millis(600));
+        if socket.set_nonblocking(false).is_err() || socket.set_read_timeout(timeout).is_err()
+            || socket.set_write_timeout(timeout).is_err() { return false; }
+        let mut buf = [0u8; 8192];
+        let mut len = 0;
+        let start = Instant::now();
+        while len < buf.len() && start.elapsed() < Duration::from_secs(1) {
+            let Ok(n) = socket.read(&mut buf[len..]) else { return false };
+            if n == 0 { return false; }
+            len += n;
+            let Ok(text) = std::str::from_utf8(&buf[..len]) else { return false };
+            let Some((head, _)) = text.split_once("\r\n\r\n") else { continue };
+            let mut lines = head.lines();
+            if lines.next() != Some(format!("GET {} HTTP/1.1", self.path).as_str())
+                || !lines.any(|line| line.eq_ignore_ascii_case(&format!("Host: {}", self.host)))
+                || Instant::now() >= self.expires { return false; }
+            let response = format!(
+                "HTTP/1.1 302 Found\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n\
+                 Set-Cookie: overleaf.sid={}; HttpOnly; Path=/; SameSite=Lax\r\n\
+                 Location: http://127.0.0.1:{}/project\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                self.sid, self.target);
+            let _ = socket.write_all(response.as_bytes());
+            return true;
+        }
+        false
+    }
+}
+
 struct Http {
     cookies: HashMap<String, String>,
 }
@@ -1096,7 +1195,7 @@ impl Http {
         form: Option<&[(&str, &str)]>,
         timeout: Duration,
     ) -> HttpResponse {
-        let agent = ureq::AgentBuilder::new().timeout(timeout).build();
+        let agent = ureq::AgentBuilder::new().redirects(0).timeout(timeout).build();
         let mut request = agent.request(method, url);
         let cookies = self.cookie_header();
         if !cookies.is_empty() {
@@ -1104,7 +1203,7 @@ impl Http {
         }
 
         let result = match form {
-            Some(fields) => request.send_form(fields),
+            Some(fields) => request.set("Accept", "application/json").send_form(fields),
             None => request.call(),
         };
 
@@ -1187,19 +1286,6 @@ fn find_invite(text: &str) -> Option<String> {
         return None;
     }
     Some(digits)
-}
-
-fn format_invite(digits: &str) -> String {
-    if digits.len() != 16 {
-        return digits.to_string();
-    }
-    format!(
-        "A/{}-{}-{}-{}",
-        &digits[0..4],
-        &digits[4..8],
-        &digits[8..12],
-        &digits[12..16]
-    )
 }
 
 fn sanitize_name(input: &str) -> String {
@@ -1331,14 +1417,22 @@ fn language_display(code: &str) -> String {
         "en" | "en-us" | "en-gb" => "English",
         "zh-cn" => "简体中文",
         "zh-tw" => "繁體中文",
-        "ja-jp" => "日本語",
-        "fr-fr" => "Français",
-        "de-de" => "Deutsch",
-        "ru-ru" => "Русский",
-        "es-es" => "Español",
-        "pt-br" => "Português",
-        "ko-kr" => "한국어",
-        "it-it" => "Italiano",
+        "cs" => "Čeština",
+        "da" => "Dansk",
+        "fi" => "Suomi",
+        "nl" => "Nederlands",
+        "no" => "Norsk",
+        "pl" => "Polski",
+        "sv" => "Svenska",
+        "tr" => "Türkçe",
+        "ja" | "ja-jp" => "日本語",
+        "fr" | "fr-fr" => "Français",
+        "de" | "de-de" => "Deutsch",
+        "ru" | "ru-ru" => "Русский",
+        "es" | "es-es" => "Español",
+        "pt" | "pt-br" => "Português",
+        "ko" | "ko-kr" => "한국어",
+        "it" | "it-it" => "Italiano",
         _ => return code.to_string(),
     }
     .to_string()
@@ -1401,4 +1495,52 @@ fn free_port() -> u16 {
         .and_then(|listener| listener.local_addr())
         .map(|addr| addr.port())
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn worker() -> BackendThread {
+        let (_, rx) = mpsc::channel();
+        BackendThread::new(PathBuf::new(), Arc::new(Mutex::new(Model::default())), rx)
+    }
+
+    #[test]
+    fn browser_grant_is_local_and_only_serves_the_selected_port() {
+        use std::net::TcpStream;
+        assert!(BrowserGrant::new(8002, "bad\r\nvalue").is_err());
+        let grant = BrowserGrant::new(8002, "mock-session").unwrap();
+        assert!(!grant.url().contains("mock-session"));
+        for path in ["/wrong", grant.path.as_str()] {
+            let mut socket = TcpStream::connect(&grant.host).unwrap();
+            write!(socket, "GET {path} HTTP/1.1\r\nHost: {}\r\n\r\n", grant.host).unwrap();
+            let valid = path == grant.path;
+            assert_eq!(grant.serve(), valid);
+            let mut response = String::new();
+            socket.read_to_string(&mut response).unwrap();
+            assert_eq!(response.contains("overleaf.sid=mock-session; HttpOnly"), valid);
+            assert_eq!(response.contains("http://127.0.0.1:8002/project"), valid);
+        }
+    }
+
+    #[test]
+    fn retry_resumes_pairing_without_losing_forwards() {
+        let mut w = worker();
+        w.forwards.push((61000, 8080));
+        w.languages.push(("English".into(), 61000));
+        w.enter_pair();
+        w.pair_failed("test");
+        w.handle(Cmd::RetryPair { name: "Jane".into() });
+        assert_eq!(w.phase, Phase::Pair);
+        assert!(matches!(w.pair_stage, PairStage::Prepare));
+        assert_eq!(w.display_name, "Jane");
+        assert_eq!(w.shared.lock().unwrap().open_port, Some(61000));
+        assert!(!w.shared.lock().unwrap().retry_visible);
+        w.handle(Cmd::Join { code: "".into(), name: "".into() });
+        assert_eq!(w.phase, Phase::Pair);
+        w.fail("test");
+        let m = w.shared.lock().unwrap();
+        assert!(m.open_port.is_none() && m.languages.is_empty() && m.password.is_empty());
+    }
 }

@@ -27,8 +27,7 @@ pub struct Model {
     pub status: String,
     pub status_kind: Kind,
     pub network: String,
-    pub address: String,
-    pub languages: String,
+    pub languages: Vec<(String, u16)>,
     pub pair_info: String,
     pub pair_kind: Kind,
     pub email: String,
@@ -42,11 +41,10 @@ impl Default for Model {
     fn default() -> Self {
         Self {
             phase: Phase::Idle,
-            status: "未加入协作。请粘贴房主分享的邀请码后点击「加入协作」。".to_string(),
+            status: "等待加入协作".to_string(),
             status_kind: Kind::Normal,
             network: String::new(),
-            address: String::new(),
-            languages: String::new(),
+            languages: Vec::new(),
             pair_info: String::new(),
             pair_kind: Kind::Normal,
             email: String::new(),
@@ -63,6 +61,7 @@ pub type Shared = Arc<Mutex<Model>>;
 /// 界面 → 后台命令。
 pub enum Cmd {
     Join { code: String, name: String },
+    Open(u16),
     Disconnect,
-    RetryPair,
+    RetryPair { name: String },
 }

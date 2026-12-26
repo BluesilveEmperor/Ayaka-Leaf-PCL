@@ -15,8 +15,9 @@ $root = $PSScriptRoot
 $repoRoot = Split-Path -Parent (Split-Path -Parent $root)
 if (-not $OutDir) { $OutDir = Join-Path $repoRoot 'release' }
 if (-not $Version) {
-    $metadataPath = Join-Path $repoRoot 'Plain Craft Launcher 2\metadata.json'
-    $Version = (Get-Content $metadataPath -Raw | ConvertFrom-Json).version.base
+    $manifest = Get-Content (Join-Path $root 'Cargo.toml') -Raw
+    if ($manifest -notmatch '(?m)^version\s*=\s*"([^"]+)"') { throw '无法读取轻量端版本号' }
+    $Version = $Matches[1]
 }
 
 # ---- EasyTier 版本与哈希（与主程序 EasyTierPackage.cs 完全一致） ----
@@ -135,8 +136,7 @@ if ($needDownload) {
 }
 
 # ---- 3. 组装并压缩 ----
-$stageRoot = Join-Path ([System.IO.Path]::GetTempPath()) "ayaka-collab-lite-rs-$Platform"
-if (Test-Path -LiteralPath $stageRoot) { Remove-Item -LiteralPath $stageRoot -Recurse -Force }
+$stageRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("ayaka-collab-lite-rs-$Platform-" + [Guid]::NewGuid().ToString('N'))
 $stage = Join-Path $stageRoot 'AyakaCollabLite-Rust'
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
 Copy-Item -LiteralPath $exePath -Destination (Join-Path $stage 'collab-lite.exe')
@@ -154,6 +154,8 @@ if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force 
 Add-Type -AssemblyName System.IO.Compression.FileSystem | Out-Null
 [System.IO.Compression.ZipFile]::CreateFromDirectory(
     $stageRoot, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+
+Remove-Item -LiteralPath $stageRoot -Recurse -Force
 
 $hash = Get-Sha256 $zipPath
 $sidecar = "$zipPath.sha256"
