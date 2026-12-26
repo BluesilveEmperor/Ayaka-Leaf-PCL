@@ -7,5 +7,5 @@ if not exist "%SCRIPT%" (
     pause
     exit /b 1
 )
-start "" powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -File "%SCRIPT%"
+start "" powershell.exe -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -STA -File "%SCRIPT%"
 endlocal
