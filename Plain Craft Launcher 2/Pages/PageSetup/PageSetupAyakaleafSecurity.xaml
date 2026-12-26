@@ -1,85 +1,80 @@
 <local:AyakaleafSettingsPage
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:svg="clr-namespace:PCL.Core.UI.Controls.SvgIcon;assembly=PCL.Core"
     xmlns:local="clr-namespace:PCL" xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d" x:Class="PCL.PageSetupAyakaleafSecurity">
     <local:MyScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="PanBack">
-        <StackPanel x:Name="PanMain" Margin="25,10">
-            <local:MyHint Text="{DynamicResource Setup.Ayakaleaf.RestartHint}" Theme="Yellow" Margin="0,15" />
-
-            <!-- 注册与安全 -->
-            <local:MyCard Margin="0,0,0,15" Title="{DynamicResource Setup.Ayakaleaf.Registration.Title}">
-                <StackPanel Margin="25,40,25,15">
-                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Registration.Mode}" Margin="0,0,0,6" />
-                    <Grid Margin="0,0,0,10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <local:MyRadioBox x:Name="RadioRegOpen" Tag="AyakaleafRegistrationMode/0" Height="22"
-                                          Text="{DynamicResource Setup.Ayakaleaf.Registration.Mode.Open}"
-                                          Check="RadioBoxChange" Margin="0,0,25,0" />
-                        <local:MyRadioBox Grid.Column="1" x:Name="RadioRegDomainList" Tag="AyakaleafRegistrationMode/1" Height="22"
-                                          Text="{DynamicResource Setup.Ayakaleaf.Registration.Mode.DomainList}"
-                                          Check="RadioBoxChange" Margin="0,0,25,0" />
-                        <local:MyRadioBox Grid.Column="2" x:Name="RadioRegClosed" Tag="AyakaleafRegistrationMode/2" Height="22"
-                                          Text="{DynamicResource Setup.Ayakaleaf.Registration.Mode.Closed}"
-                                          Check="RadioBoxChange" />
-                    </Grid>
-                    <Grid Margin="0,0,0,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="130" />
-                            <ColumnDefinition Width="1*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Registration.Domains}" />
-                        <local:MyTextBox Grid.Column="1" x:Name="TextRegistrationDomains" Tag="AyakaleafRegistrationDomains"
-                                         AcceptsReturn="True" TextWrapping="Wrap" Height="60"
-                                         VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
-                                         LostFocus="TextLostFocus" />
-                    </Grid>
-                    <local:MyHint Text="{DynamicResource Setup.Ayakaleaf.Registration.DomainListWarning}" Theme="Yellow"
-                                  Margin="0,0,0,12" />
-                    <local:MyCheckBox x:Name="CheckRecaptcha" Tag="AyakaleafEnableRecaptcha" Height="22"
-                                      Text="{DynamicResource Setup.Ayakaleaf.Registration.Recaptcha}"
-                                      Change="CheckBoxChange" Margin="0,0,0,8" />
-                    <Grid Margin="0,0,0,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="130" />
-                            <ColumnDefinition Width="1*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Registration.SiteKey}" />
-                        <local:MyTextBox Grid.Column="1" x:Name="TextRecaptchaSiteKey" Tag="AyakaleafRecaptchaSiteKey"
-                                         LostFocus="TextLostFocus" />
-                    </Grid>
-                    <Grid Margin="0,0,0,14">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="130" />
-                            <ColumnDefinition Width="1*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource Setup.Ayakaleaf.Registration.SecretKey}" />
-                        <local:MyTextBox Grid.Column="1" x:Name="TextRecaptchaSecretKey" Tag="AyakaleafRecaptchaSecretKey"
-                                         LostFocus="TextLostFocus" />
-                    </Grid>
-                    <local:MyCheckBox x:Name="CheckHibp" Tag="AyakaleafEnableHibp" Height="22"
-                                      Text="{DynamicResource Setup.Ayakaleaf.Registration.Hibp}"
-                                      Change="CheckBoxChange" />
+        <StackPanel x:Name="PanMain" Margin="20,18,20,6">
+            <local:MyCard Margin="0,0,0,12">
+                <StackPanel Margin="16,14">
+                    <DockPanel MinHeight="22">
+                        <svg:SvgIcon Icon="lucide/user-plus" Width="18" Height="18" Margin="0,0,9,0" IconBrush="{DynamicResource ColorBrush3}" />
+                        <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Registration.Mode}" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    </DockPanel>
+                    <WrapPanel Margin="0,10,0,0">
+                        <local:MyRadioBox x:Name="RadioRegOpen" Tag="AyakaleafRegistrationMode/0" Height="24" Margin="0,0,24,0"
+                                          Text="{DynamicResource Setup.Ayakaleaf.Registration.Mode.Open}" Check="RadioBoxChange" />
+                        <local:MyRadioBox x:Name="RadioRegDomainList" Tag="AyakaleafRegistrationMode/1" Height="24" Margin="0,0,24,0"
+                                          Text="{DynamicResource Setup.Ayakaleaf.Registration.Mode.DomainList}" Check="RadioBoxChange" />
+                        <local:MyRadioBox x:Name="RadioRegClosed" Tag="AyakaleafRegistrationMode/2" Height="24"
+                                          Text="{DynamicResource Setup.Ayakaleaf.Registration.Mode.Closed}" Check="RadioBoxChange" />
+                    </WrapPanel>
+                    <StackPanel Margin="0,10,0,0" Visibility="{Binding Checked, ElementName=RadioRegDomainList, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Registration.Domains}" Margin="0,0,0,6" />
+                        <local:MyTextBox x:Name="TextRegistrationDomains" Tag="AyakaleafRegistrationDomains" Height="64"
+                                         AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                         VerticalContentAlignment="Top" LostFocus="TextLostFocus" />
+                        <local:MyHint Text="{DynamicResource Setup.Ayakaleaf.Registration.DomainListWarning}" Theme="Yellow" Margin="0,8,0,0" />
+                    </StackPanel>
                 </StackPanel>
             </local:MyCard>
-
-            <!-- 本地 https 证书（仅限 localhost 的非 CA 叶证书） -->
-            <local:MyCard Margin="0,0,0,15" Title="{DynamicResource Setup.Ayakaleaf.CaCert.Title}">
-                <StackPanel Margin="25,40,25,15">
-                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.CaCert.Description}" Opacity="0.6"
-                               TextWrapping="Wrap" Margin="0,0,0,10" />
-                    <local:MyButton x:Name="BtnExportCaCert" MinWidth="150" HorizontalAlignment="Left"
-                                    Text="{DynamicResource Setup.Ayakaleaf.CaCert.Export}"
-                                    Click="BtnExportCaCert_OnClick" />
-                    <TextBlock x:Name="LabCaCertExport" Margin="0,8,0,0" FontSize="12" Opacity="0.7"
-                               TextWrapping="Wrap" Visibility="Collapsed" />
+            <local:MyCard Margin="0,0,0,12">
+                <StackPanel Margin="16,14">
+                    <DockPanel MinHeight="22">
+                        <svg:SvgIcon Icon="lucide/shield-check" Width="18" Height="18" Margin="0,0,9,0" IconBrush="{DynamicResource ColorBrush3}" />
+                        <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Registration.Title}" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    </DockPanel>
+                    <local:MyCheckBox Margin="0,10,0,0" x:Name="CheckHibp" Tag="AyakaleafEnableHibp" Height="22"
+                                      Text="{DynamicResource Setup.Ayakaleaf.Registration.Hibp}" Change="CheckBoxChange" />
+                    <local:MyCheckBox Margin="0,8,0,0" x:Name="CheckRecaptcha" Tag="AyakaleafEnableRecaptcha" Height="22"
+                                      Text="{DynamicResource Setup.Ayakaleaf.Registration.Recaptcha}" Change="CheckBoxChange" />
+                    <Grid Visibility="{Binding Checked, ElementName=CheckRecaptcha, Converter={StaticResource BooleanToVisibilityConverter}}" Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Registration.SiteKey}" Margin="0,0,0,5" Opacity="0.85" TextWrapping="Wrap" />
+                            <local:MyTextBox x:Name="TextRecaptchaSiteKey" Tag="AyakaleafRecaptchaSiteKey" Height="30"
+                                AutomationProperties.Name="{DynamicResource Setup.Ayakaleaf.Registration.SiteKey}" LostFocus="TextLostFocus" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="{DynamicResource Setup.Ayakaleaf.Registration.SecretKey}" Margin="0,0,0,5" Opacity="0.85" TextWrapping="Wrap" />
+                            <PasswordBox x:Name="TextRecaptchaSecretKey" Tag="AyakaleafRecaptchaSecretKey" Height="30"
+                                AutomationProperties.Name="{DynamicResource Setup.Ayakaleaf.Registration.SecretKey}" LostFocus="SecretLostFocus" />
+                        </StackPanel>
+                    </Grid>
                 </StackPanel>
             </local:MyCard>
+            <local:MyCard Margin="0,0,0,12">
+                <StackPanel Margin="16,14">
+                    <DockPanel MinHeight="22">
+                        <local:MyButton DockPanel.Dock="Right" x:Name="BtnExportCaCert" MinWidth="144" Height="30" TextPadding="10,0"
+                                        Text="{DynamicResource Setup.Ayakaleaf.CaCert.Export}" Click="BtnExportCaCert_OnClick" />
+                        <svg:SvgIcon Icon="lucide/circle-check" Width="18" Height="18" Margin="0,0,9,0" IconBrush="{DynamicResource ColorBrush3}" />
+                        <TextBlock Text="{DynamicResource Setup.Ayakaleaf.CaCert.Title}" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    </DockPanel>
+                    <TextBlock Text="{DynamicResource Setup.Ayakaleaf.CaCert.Description}" Margin="0,7,0,0" FontSize="12" Opacity="0.74" TextWrapping="Wrap" />
+                    <TextBlock x:Name="LabCaCertExport" Margin="0,8,0,0" FontSize="12" Opacity="0.75" TextWrapping="Wrap" Visibility="Collapsed" />
+                </StackPanel>
+            </local:MyCard>
+            <DockPanel Margin="1,0,0,12">
+                <svg:SvgIcon Icon="lucide/refresh-cw" IconBrush="{DynamicResource ColorBrush3}" Width="14" Height="14" Margin="0,0,7,0" />
+                <TextBlock Text="{DynamicResource Setup.Ayakaleaf.RestartHint}" Margin="0" FontSize="12" Opacity="0.74" TextWrapping="Wrap" />
+            </DockPanel>
         </StackPanel>
     </local:MyScrollViewer>
 </local:AyakaleafSettingsPage>

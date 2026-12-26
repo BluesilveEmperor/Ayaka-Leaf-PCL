@@ -29,7 +29,7 @@ public partial class PageSetupAyakaleafSecurity
         TextRegistrationDomains.Text = cfg.RegistrationDomains;
         CheckRecaptcha.SetChecked(cfg.EnableRecaptcha, false);
         TextRecaptchaSiteKey.Text = cfg.RecaptchaSiteKey;
-        TextRecaptchaSecretKey.Text = cfg.RecaptchaSecretKey;
+        TextRecaptchaSecretKey.Password = cfg.RecaptchaSecretKey;
         CheckHibp.SetChecked(cfg.EnableHibp, false);
     }
 

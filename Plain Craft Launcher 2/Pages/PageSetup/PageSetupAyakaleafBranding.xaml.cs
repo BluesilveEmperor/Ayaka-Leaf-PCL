@@ -39,8 +39,9 @@ public partial class PageSetupAyakaleafBranding
         {
             var box = new MyCheckBox
             {
-                Text = $"{lang.Name}（{lang.NativeName}）",
-                Height = 22,
+                Text = lang.NativeName,
+                ToolTip = $"{lang.Name} · {lang.Code}",
+                Height = 28,
                 Tag = lang.Code,
             };
             if (lang.Code == "en")

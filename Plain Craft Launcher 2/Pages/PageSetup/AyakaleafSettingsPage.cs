@@ -32,6 +32,12 @@ public abstract class AyakaleafSettingsPage : MyPageRight
             HintService.Hint(Lang.Text("Setup.Ayakaleaf.RestartHint"), log: false);
     }
 
+    protected void SecretLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (ModAnimation.AniControlEnabled == 0 && sender is System.Windows.Controls.PasswordBox { Tag: string key } box)
+            ConfigService.TrySetValue(key, box.Password);
+    }
+
     protected void TextLostFocus(object sender, RoutedEventArgs e)
     {
         if (ModAnimation.AniControlEnabled != 0)

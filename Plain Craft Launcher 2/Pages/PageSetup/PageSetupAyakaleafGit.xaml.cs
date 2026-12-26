@@ -19,14 +19,14 @@ public partial class PageSetupAyakaleafGit
         CheckGithub.SetChecked(cfg.EnableGithubSync, false);
         TextGithubUrl.Text = cfg.GithubSyncUrl;
         TextGithubClientId.Text = cfg.GithubClientId;
-        TextGithubClientSecret.Text = cfg.GithubClientSecret;
+        TextGithubClientSecret.Password = cfg.GithubClientSecret;
         CheckGitlab.SetChecked(cfg.EnableGitlabSync, false);
         TextGitlabUrl.Text = cfg.GitlabSyncUrl;
         TextGitlabClientId.Text = cfg.GitlabClientId;
-        TextGitlabClientSecret.Text = cfg.GitlabClientSecret;
+        TextGitlabClientSecret.Password = cfg.GitlabClientSecret;
         CheckGitea.SetChecked(cfg.EnableGiteaSync, false);
         TextGiteaUrl.Text = cfg.GiteaSyncUrl;
         TextGiteaClientId.Text = cfg.GiteaClientId;
-        TextGiteaClientSecret.Text = cfg.GiteaClientSecret;
+        TextGiteaClientSecret.Password = cfg.GiteaClientSecret;
     }
 }

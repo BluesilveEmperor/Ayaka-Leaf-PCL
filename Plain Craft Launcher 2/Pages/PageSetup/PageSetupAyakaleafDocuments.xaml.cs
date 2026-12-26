@@ -20,10 +20,10 @@ public partial class PageSetupAyakaleafDocuments
         // 文献引用
         CheckZotero.SetChecked(cfg.EnableZotero, false);
         TextZoteroClientId.Text = cfg.ZoteroClientId;
-        TextZoteroClientSecret.Text = cfg.ZoteroClientSecret;
+        TextZoteroClientSecret.Password = cfg.ZoteroClientSecret;
         CheckMendeley.SetChecked(cfg.EnableMendeley, false);
         TextMendeleyClientId.Text = cfg.MendeleyClientId;
-        TextMendeleyClientSecret.Text = cfg.MendeleyClientSecret;
+        TextMendeleyClientSecret.Password = cfg.MendeleyClientSecret;
     }
 
     /// <summary>
