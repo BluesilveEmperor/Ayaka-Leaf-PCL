@@ -52,7 +52,7 @@ public static class AyakaleafBrowserLoginService
 
     /// <summary>
     /// 在系统默认浏览器中打开 Ayakaleaf 站点并自动登录。
-    /// 复用共享会话缓存取 <c>overleaf.sid</c>（不新增 /login 调用，无 429 风险），
+    /// 验证共享会话可访问项目列表，失效时重新登录一次，
     /// 签发一次性令牌后经本机跳板注入 Cookie。
     /// </summary>
     /// <param name="ct">取消令牌（仅作用于会话获取阶段）。</param>
@@ -60,9 +60,33 @@ public static class AyakaleafBrowserLoginService
     /// <exception cref="InvalidOperationException">服务未运行或浏览器无法打开。</exception>
     public static async Task OpenInBrowserAsync(CancellationToken ct = default)
     {
-        // 1) 会话：命中共享缓存直接复用；失效或无缓存时内部自动重登
-        var sid = await OverleafProjectContentService.LoginSessionAsync(ct).ConfigureAwait(false);
+        await EnsureBrowserFeaturesAsync().ConfigureAwait(false);
+        // 2) 跳板监听（幂等；端口被占时自动向后探测）
+        EnsureStarted();
 
+        // 启动器刚重启而服务仍在运行时 TlsAvailable 尚未探测：补一次 https 探活，
+        // 决定跳板 302 的目标（https 优先，防网络层下载嗅探；不可达回落 http）
+        if (!AyakaleafService.TlsAvailable)
+            await AyakaleafService.RefreshTlsAvailabilityAsync().ConfigureAwait(false);
+
+        var sid = await OverleafProjectContentService.GetNavigationSessionAsync(ct).ConfigureAwait(false);
+        var token = IssueToken(sid);
+        // 不把会话写入地址栏或日志。
+        var url = $"http://localhost:{_port}/browser-login?token={token}";
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Tokens.TryRemove(token, out _);
+            throw new InvalidOperationException("无法打开系统默认浏览器，请检查默认浏览器设置。", ex);
+        }
+        LogWrapper.Info($"[Ayakaleaf] 已在系统浏览器中打开站点（跳板端口 {_port}）");
+    }
+
+    public static async Task EnsureBrowserFeaturesAsync()
+    {
         // 更新启动器时容器可能一直在运行。补齐浏览器画廊后再签发短时登录令牌。
         try
         {
@@ -73,29 +97,6 @@ public static class AyakaleafBrowserLoginService
         {
             LogWrapper.Warn(ex, "[Ayakaleaf] 更新浏览器画廊失败，继续打开站点");
         }
-
-        // 2) 跳板监听（幂等；端口被占时自动向后探测）
-        EnsureStarted();
-
-        // 3) 一次性令牌（60 秒内单次有效）
-        var token = IssueToken(sid);
-
-        // 启动器刚重启而服务仍在运行时 TlsAvailable 尚未探测：补一次 https 探活，
-        // 决定跳板 302 的目标（https 优先，防网络层下载嗅探；不可达回落 http）
-        if (!AyakaleafService.TlsAvailable)
-            await AyakaleafService.RefreshTlsAvailabilityAsync().ConfigureAwait(false);
-
-        // 4) 打开系统默认浏览器完成 Cookie 注入 + 跳转
-        var url = $"http://localhost:{_port}/browser-login?token={token}";
-        try
-        {
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            throw new InvalidOperationException("无法打开系统默认浏览器，请手动访问：" + url, ex);
-        }
-        LogWrapper.Info($"[Ayakaleaf] 已在系统浏览器中打开站点（跳板端口 {_port}）");
     }
 
     /// <summary>确保跳板监听已启动（幂等）。默认端口被占用时依次向后探测最多 10 个端口。</summary>
@@ -159,7 +160,7 @@ public static class AyakaleafBrowserLoginService
         try
         {
             var path = context.Request.Url?.AbsolutePath.TrimEnd('/') ?? string.Empty;
-            if (path != "/browser-login")
+            if (path != "/browser-login" || context.Request.HttpMethod != "GET")
             {
                 _WriteText(context, 404, "Not Found");
                 return;
@@ -186,9 +187,11 @@ public static class AyakaleafBrowserLoginService
 
             // 通过：注入 30 天持久会话 Cookie（host-only，对 localhost 全端口生效）并跳转站点；
             // 跳转目标按界面语言取浏览器入口（https 优先，防 IDM 等工具 WFP 驱动网络层嗅探）
+            context.Response.AddHeader("Cache-Control", "no-store");
+            context.Response.AddHeader("Referrer-Policy", "no-referrer");
             context.Response.AddHeader("Set-Cookie",
                 $"{SessionCookieName}={pending.Sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age={(long)CookieMaxAge.TotalSeconds}");
-            context.Response.Redirect(AyakaleafService.BrowserUrlForLanguage(Config.Ayakaleaf.InterfaceLanguage));
+            context.Response.Redirect(AyakaleafService.BrowserUrlForLanguage(Config.Ayakaleaf.InterfaceLanguage) + "/project");
             context.Response.Close();
         }
         catch (Exception ex)
@@ -225,7 +228,7 @@ public static class AyakaleafBrowserLoginService
     private static bool _IsLocalRequest(HttpListenerRequest request)
     {
         var remote = request.RemoteEndPoint?.Address;
-        if (remote is null) return true;
+        if (remote is null) return false;
         return IPAddress.IsLoopback(remote) || remote.Equals(IPAddress.IPv6Loopback);
     }
 

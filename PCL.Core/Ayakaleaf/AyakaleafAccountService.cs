@@ -333,8 +333,13 @@ public static partial class AyakaleafAccountService
             // 登录态 overleaf.sid；登录失败返回 JSON 错误（401 invalid-password / 429 限流等），
             // 且失败响应同样会轮转匿名会话 Cookie —— 仅凭「响应包含 Set-Cookie: overleaf.sid」
             // 判定成功会把匿名会话当作登录态注入浏览器（表现为落地登录页），必须以 302 为准
-            if (code != 302 || !_ResponseSetsSessionCookie(response) || string.IsNullOrEmpty(sid))
+            if (code == 401)
                 throw _CredentialInvalid(account.Email, code);
+            if (code != 302 || response.Headers.Location is not { } target ||
+                new Uri(new Uri(AyakaleafService.BaseUrl), target).AbsolutePath.TrimEnd('/') != "/project" ||
+                !_ResponseSetsSessionCookie(response) || string.IsNullOrEmpty(sid))
+                throw new AyakaleafAccountException(AyakaleafAccountErrorKind.ServiceNotReady,
+                    code == 429 ? "登录请求过于频繁，请稍后重试。" : $"登录未能进入项目列表（HTTP {code}），请检查服务与账号状态。");
 
             return sid;
         }

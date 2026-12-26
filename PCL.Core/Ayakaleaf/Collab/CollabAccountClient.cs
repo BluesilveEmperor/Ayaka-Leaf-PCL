@@ -150,7 +150,8 @@ public sealed class CollabAccountClient : IDisposable
             var sid = _ReadCookie("overleaf.sid");
 
             // 成功判定只认本次响应：必须下发新的 overleaf.sid 且容器中能取到非空值
-            if (!_ResponseSetsSessionCookie(response) || string.IsNullOrEmpty(sid))
+            if (code != 302 || response.Headers.Location?.OriginalString != "/project" ||
+                !_ResponseSetsSessionCookie(response) || string.IsNullOrEmpty(sid))
                 throw _CredentialInvalid(account.Email, code, await _ReadBodyAsync(response, ct).ConfigureAwait(false));
 
             return sid;

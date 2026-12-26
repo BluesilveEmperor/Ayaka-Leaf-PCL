@@ -216,8 +216,9 @@ public partial class PageServiceLeft
                 var userName = LocalUserSession.Instance.Current?.UserName ?? string.Empty;
                 var account = AyakaleafAccountService.GetOrCreateAccountAsync(userName)
                     .GetAwaiter().GetResult();
+                AyakaleafBrowserLoginService.EnsureBrowserFeaturesAsync().GetAwaiter().GetResult();
                 // 复用共享会话缓存：同步/MCP/工作台共用同一 overleaf.sid，避免重复登录触发 /login 限流
-                var sid = OverleafProjectContentService.LoginSessionAsync().GetAwaiter().GetResult();
+                var sid = OverleafProjectContentService.GetNavigationSessionAsync().GetAwaiter().GetResult();
                 ModBase.RunInUi(() => new WorkbenchWindow(account, sid).Show());
             }
             catch (AyakaleafAccountException ex)
@@ -256,7 +257,7 @@ public partial class PageServiceLeft
 
     /// <summary>
     /// 在系统默认浏览器中打开 Ayakaleaf 站点并自动登录：
-    /// 复用工作台同款的自动开户与共享会话（不新增 /login 调用），
+    /// 复用工作台同款的自动开户与共享会话（只在会话失效时重登），
     /// 经本机一次性令牌跳板把 overleaf.sid 注入浏览器（30 天持久 Cookie），
     /// 免输入账号密码直达项目列表。会话过期后再点一次即无感恢复。
     /// </summary>

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
@@ -452,6 +453,38 @@ public static partial class OverleafProjectContentService
         {
             throw new InvalidOperationException("登录 Overleaf 账号失败：" + ex.Message);
         }
+    }
+
+    // 浏览器跳转和工作台导航不会像 API 请求一样在收到登录重定向后自动重试。
+    private static readonly SemaphoreSlim NavigationGate = new(1, 1);
+    public static async Task<string> GetNavigationSessionAsync(CancellationToken ct = default)
+    {
+        await NavigationGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                var sid = await LoginSessionAsync(ct).ConfigureAwait(false);
+                using var request = new HttpRequestMessage(HttpMethod.Get, AyakaleafService.BaseUrl + "/project");
+                request.Headers.TryAddWithoutValidation("Cookie", "overleaf.sid=" + sid);
+                request.Headers.TryAddWithoutValidation("Accept", "text/html");
+                using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
+                    .ConfigureAwait(false);
+                if (response.StatusCode == HttpStatusCode.OK) return sid;
+                var target = response.Headers.Location;
+                var loginRedirect = (int)response.StatusCode is >= 300 and < 400 && target != null &&
+                    new Uri(request.RequestUri!, target).AbsolutePath.TrimEnd('/') == "/login";
+                if (!loginRedirect && (int)response.StatusCode is not (401 or 403))
+                    throw new InvalidOperationException($"无法打开项目页（HTTP {(int)response.StatusCode}），请检查服务状态。");
+
+                lock (SessionGate)
+                {
+                    if (_cachedSid == sid) InvalidateSession();
+                }
+            }
+            throw new InvalidOperationException("登录后仍无法访问项目页，请检查账号状态。");
+        }
+        finally { NavigationGate.Release(); }
     }
 
     /// <summary>使缓存会话失效（收到 401/403/登录跳转后调用，下一次取会话会重新登录）。</summary>
