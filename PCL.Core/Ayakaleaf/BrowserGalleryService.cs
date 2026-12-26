@@ -39,8 +39,13 @@ internal static class BrowserGalleryService
             try
             {
                 var check = await WslcInterop.RunAsync(
-                    $"exec {Container} sh -c \"test -s {Root}/index.html && test -s {Site} && grep -Fq 'gallery-nav.js?v={Version}' /etc/nginx/conf.d/ayaka-lang.conf\"", 10000);
+                    $"exec {Container} sh -c \"test -s {Root}/index.html && test -s {Site} && test -s /overleaf/services/web/public/ayaka-portable-zip.js && test -s /overleaf/services/web/public/ayaka-jszip.js && grep -Fq 'gallery-nav.js?v={Version}' /etc/nginx/conf.d/ayaka-lang.conf\"", 10000);
                 if (check.IsSuccess && !starting) return;
+                if (!starting && !await AyakaleafService.EnsureBrowserScriptAssetsAsync())
+                {
+                    progress("浏览器导出脚本更新失败，仍可下载原始 ZIP。");
+                    return;
+                }
                 installed = check.IsSuccess || await InstallAsync();
             }
             catch (Exception ex)

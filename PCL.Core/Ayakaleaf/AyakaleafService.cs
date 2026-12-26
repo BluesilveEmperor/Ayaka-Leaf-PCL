@@ -990,6 +990,7 @@ public static class AyakaleafService
             "sub_filter '</head>' '<script nonce=\"$ayaka_csp_nonce\">" + js + "</script>" +
             "<script nonce=\"$ayaka_csp_nonce\">window.AYAKA_LANGUAGES=" + BuildBrowserLanguagesJson() + ";</script>" +
             "<script nonce=\"$ayaka_csp_nonce\" src=\"" + BrowserInterfaceLanguageUri + "?v=" + scriptVersion + "\" defer></script>" +
+            "<script nonce=\"$ayaka_csp_nonce\" src=\"" + PortableZipUri + "?v=" + scriptVersion + "\" defer></script>" +
             "<script nonce=\"$ayaka_csp_nonce\" src=\"" + BrowserDownloadShieldUri + "?v=" + scriptVersion + "\" defer></script>" +
             (galleryReady ? BrowserGalleryService.ScriptTag : "") + "</head>';\n" +
             "sub_filter 'Overleaf Community Edition' '" + brand + "';\n" +
@@ -1092,6 +1093,11 @@ public static class AyakaleafService
     private const string BrowserInterfaceLanguageContainerPath = "/overleaf/services/web/public/ayaka-interface-language.js";
 
     /// <summary>浏览器下载防护脚本资源名（PCL.Core 嵌入资源，拒绝 IDM 等下载扩展接管下载）。</summary>
+    private const string BrowserPortableResource = "PCL.Core.Ayakaleaf.Assets.portable-zip.js";
+    private const string BrowserZipLibrary = "PCL.Core.Ayakaleaf.Assets.jszip.min.js";
+    private const string BrowserZipLicense = "PCL.Core.Ayakaleaf.Assets.jszip.LICENSE.txt";
+    private const string PortableZipUri = "/ayaka-portable-zip.js";
+    private const string ZipLibraryUri = "/ayaka-jszip.js";
     private const string BrowserDownloadShieldResourceName = "PCL.Core.Ayakaleaf.Assets.download-shield-browser.js";
 
     /// <summary>浏览器下载防护脚本的服务路径（位于 web 静态目录内，nginx root 直接命中）。</summary>
@@ -1117,7 +1123,7 @@ public static class AyakaleafService
     ///    拒绝 IDM 等扩展接管浏览器内下载）。
     /// 同时写入 server 级 nginx 配置：脚本 location（10 分钟缓存头）与
     /// /ayaka-pdf 预览别名 rewrite（见方法内注释）。
-    private static async Task<bool> EnsureBrowserScriptAssetsAsync()
+    internal static async Task<bool> EnsureBrowserScriptAssetsAsync()
     {
         // server 级 include 指向的目录默认不存在，先创建（已存在时幂等）
         var mkdir = await WslcInterop.RunAsync($"exec {OverleafContainer} mkdir -p {NginxVhostExtrasDir}", 30000);
@@ -1150,6 +1156,8 @@ public static class AyakaleafService
             "}\n" +
             $"location = {BrowserInterfaceLanguageUri} {{\n    expires 10m;\n    charset utf-8;\n}}\n" +
             $"location = {BrowserDownloadShieldUri} {{\n    expires 10m;\n    charset utf-8;\n}}\n" +
+            $"location = {PortableZipUri} {{\n    expires 10m;\n    charset utf-8;\n}}\n" +
+            $"location = {ZipLibraryUri} {{\n    expires 10m;\n    charset utf-8;\n}}\n" +
             // TLS 可达性探针（供 http→https 自守卫跳转脚本跨源探测）：
             // web 应用给所有响应加 Cross-Origin-Resource-Policy: same-origin，
             // 跨端口（http 8080 → https 8082）的 no-cors fetch/图片/脚本会被
@@ -1172,7 +1180,19 @@ public static class AyakaleafService
             BrowserInterfaceLanguageResourceName, BrowserInterfaceLanguageContainerPath, "浏览器界面语言脚本");
         var shieldOk = await TryWriteBrowserScriptAsync(
             BrowserDownloadShieldResourceName, BrowserDownloadShieldContainerPath, "浏览器下载防护脚本");
-        return langOk && shieldOk;
+        const string root = "/overleaf/services/web/public";
+        var zipOk = await TryWriteBrowserScriptAsync(BrowserPortableResource, root + PortableZipUri, "便携项目导出");
+        var library = ReadEmbeddedTextResource(BrowserZipLibrary);
+        var license = ReadEmbeddedTextResource(BrowserZipLicense);
+        if (string.IsNullOrWhiteSpace(library) || string.IsNullOrWhiteSpace(license)) return false;
+        // 隔离 UMD 的全局导出，仅在下载时加载。先写入临时文件再更名，避免升级期间读到半份脚本。
+        var bundled = "/*\n" + license + "\n*/\n(function(){var module={exports:{}},exports=module.exports;\n" +
+                      library + "\nwindow.AyakaJSZip=module.exports;})();";
+        var tmp = root + ZipLibraryUri + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var copy = await WslcInterop.RunStreamingAsync(
+            $"exec -i {OverleafContainer} sh -c \"base64 -d > {tmp} && chmod 644 {tmp} && mv {tmp} {root}{ZipLibraryUri}\"",
+            null, null, 30000, standardInput: Convert.ToBase64String(Encoding.UTF8.GetBytes(bundled)));
+        return langOk && shieldOk && zipOk && copy.IsSuccess;
     }
 
     /// <summary>
@@ -1483,7 +1503,7 @@ public static class AyakaleafService
         try
         {
             var sb = new StringBuilder();
-            foreach (var name in new[] { BrowserInterfaceLanguageResourceName, BrowserDownloadShieldResourceName })
+            foreach (var name in new[] { BrowserInterfaceLanguageResourceName, BrowserDownloadShieldResourceName, BrowserPortableResource, BrowserZipLibrary })
             {
                 var script = ReadEmbeddedTextResource(name);
                 if (!string.IsNullOrEmpty(script)) sb.Append(script);
