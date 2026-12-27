@@ -59,6 +59,13 @@ test('原始 ZIP、便携 ZIP 和批量 ZIP 保留项目选择', async () => {
   assert.equal(await file.text(), 'PK\x03\x04')
 })
 
+test('只读用户的 PDF 和 ZIP 下载被拒绝时保留权限错误', async () => {
+  for (const path of [pdf, zip, '/project/download/zip?project_ids=' + project]) {
+    const { download } = browser(() => new Response(null, { status: 403 }))
+    await assert.rejects(download(path), { status: 403 })
+  }
+})
+
 test('空响应、登录页和错误内容不能当作项目文件保存', async () => {
   for (const path of [pdf + query, zip]) {
     await assert.rejects(browser(() => new Response(null, { status: 204 })).download(path))

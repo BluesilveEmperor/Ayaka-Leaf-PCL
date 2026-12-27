@@ -167,6 +167,7 @@
       const res = shield?.fetchAttachment
         ? await shield.fetchAttachment(u)
         : await fetch(u, { credentials: 'same-origin' })
+      if (res.status === 403) throw Object.assign(Error('没有项目导出权限'), { status: 403 })
       if (res.status !== 200 || res.redirected || /text\/html/i.test(res.headers.get('Content-Type'))) throw Error('下载失败')
       const cd = res.headers.get('Content-Disposition') || ''
       const encoded = /filename\*=utf-8''([^;]+)/i.exec(cd)
@@ -187,7 +188,9 @@
       show('已导出便携 ZIP。请完整解压后从根目录编译' + (result.main ? ' ' + result.main : '') +
         (result.warnings.size ? '，部分路径请查看 AYAKA-BUILD.txt。' : '。'), raw.href, 16000)
     } catch (err) {
-      if (blob) {
+      if (err.status === 403) {
+        show('导出 ZIP 需要项目编辑权限。', null, 10000)
+      } else if (blob) {
         save(blob, name)
         show('无法整理此项目，已保留原始 ZIP。请完整解压后编译。', null, 10000)
       } else show('项目未能导出，请确认登录状态或使用原始下载。', raw.href, 18000)

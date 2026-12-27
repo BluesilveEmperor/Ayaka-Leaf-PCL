@@ -104,6 +104,7 @@
   async function fetchAttachment(u) {
     var alias = exportUrl(u)
     var res = await window.fetch(alias || u.href, { credentials: 'same-origin' })
+    if (alias && res.status === 403) throw Object.assign(Error('没有项目导出权限'), { status: 403 })
     if (!res.ok || !res.body) throw Error('下载失败（HTTP ' + res.status + '）')
     if (!alias) return res
     if (res.status !== 200 || res.redirected || /text\/html/i.test(res.headers.get('Content-Type'))) {
@@ -236,7 +237,9 @@
           var notice = document.createElement('div')
           notice.setAttribute('role', 'alert')
           notice.style.cssText = 'position:fixed;bottom:24px;right:24px;z-index:2147483647;padding:14px;background:#fff4ef;color:#762800;border:1px solid #f3ba96;border-radius:8px'
-          notice.textContent = /\.pdf$/i.test(u.pathname)
+          notice.textContent = err.status === 403
+            ? '下载 PDF 或导出 ZIP 需要所选项目的编辑权限。'
+            : /\.pdf$/i.test(u.pathname)
             ? 'PDF 下载失败，请确认仍已登录并重新编译后再试。'
             : 'ZIP 下载失败，请检查协作连接和登录状态后重试。'
           document.body.appendChild(notice)

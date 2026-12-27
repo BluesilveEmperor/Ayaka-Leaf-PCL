@@ -1826,6 +1826,15 @@ public static class AyakaleafService
             " -c \"mkdir -p /var/log/nginx; exec /sbin/my_init\"",
             progress);
         if (created) Config.Ayakaleaf.ContainerProfile = profile;
+        progress("检查项目下载和导出权限…");
+        const string exportPatch = "/tmp/ayaka-export-permissions.cjs";
+        if (!await TryWriteBrowserScriptAsync(
+                "PCL.Core.Ayakaleaf.Assets.export-permissions.cjs", exportPatch, "项目导出权限补丁"))
+            throw new IOException("无法部署项目导出权限补丁。");
+        var exportResult = await WslcInterop.RunAsync($"exec {OverleafContainer} node {exportPatch}", 60000, ct);
+        if (!exportResult.IsSuccess)
+            throw new IOException("无法启用项目导出权限限制：" + exportResult.ErrorText.Trim());
+
         await EnsureNginxPatchesAsync(progress);
         await EnsureSymbolPalettePatchAsync(progress);
 
