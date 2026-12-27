@@ -5,7 +5,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
-using System.Security.Cryptography;
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -73,13 +73,16 @@ public sealed record CollabPortForward(int LocalPort, int RemotePort);
 public sealed record CollabGuestLanguage(string Code, string Name, int LocalPort);
 
 /// <summary>协作网络中的成员。</summary>
-public sealed record CollabMemberInfo(string Hostname, string IPv4, bool IsDirect, double? LatencyMs, string Tunnel);
+public sealed record CollabMemberInfo(string Hostname, string IPv4, bool IsDirect, double? LatencyMs, string Tunnel)
+{
+    public string? GuestEmail { get; init; }
+}
 
 /// <summary>
 /// 远程协作会话（单实例）：房主开放本机 Overleaf 服务、队友经虚拟网络接入。
 /// 发现协议（零信令服务）：
 /// 房主 hostname 编码本机端口结构 <c>ayaka-host-&lt;主端口&gt;-&lt;语言数&gt;</c>，
-/// 队友 hostname 为 <c>ayaka-guest-&lt;8 位十六进制&gt;</c>，
+/// 队友 hostname 携带协作邮箱的本地部分，旧版仅有随机标识，
 /// 队友扫描 peer 列表找到房主并解码端口表，逐端口建立本地转发（本地沿用同端口号，冲突时自动改用空闲端口）。
 /// </summary>
 public sealed partial class CollabSession : IDisposable
@@ -87,8 +90,14 @@ public sealed partial class CollabSession : IDisposable
     /// <summary>房主 hostname 前缀（后接 主端口-语言数）。</summary>
     public const string HostPrefix = "ayaka-host-";
 
-    /// <summary>队友 hostname 前缀（后接 8 位随机十六进制）。</summary>
-    public const string GuestPrefix = "ayaka-guest-";
+    // EasyTier 最多保留 32 个字符。长名称先传实例标识，再由房主查询完整邮箱。
+    private static string GuestHostname(string email)
+    {
+        var local = email.Split('@')[0];
+        if (!Regex.IsMatch(email, @"\A[a-z0-9._-]{1,32}\.[0-9a-f]{4}@collab\.ayaka\.local\z"))
+            return "ayaka-guest-" + Guid.NewGuid().ToString("N")[..8];
+        return local.Length <= 28 ? "ag1-" + local : $"ag2-{local[^4..]}-{local[..23]}";
+    }
 
     private const int HostFindTimeoutSeconds = 30;
     private const int NodeConnectTimeoutSeconds = 10;
@@ -272,7 +281,8 @@ public sealed partial class CollabSession : IDisposable
             RaiseChanged();
             var instance = EasyTierInstance.Start(new EasyTierConfig
             {
-                Hostname = $"{GuestPrefix}{RandomHex(8)}",
+                Hostname = GuestHostname(CollabGuestAccountStore.TryLoadCredential(code)?.Email
+                    ?? CollabGuestAccountStore.BuildCollabEmail(displayName)),
                 NetworkName = CollabCode.ToNetworkName(code),
                 NetworkSecret = CollabCode.ToNetworkSecret(code),
                 TcpWhitelist = ["0"],
@@ -556,6 +566,8 @@ public sealed partial class CollabSession : IDisposable
 
     private async Task MonitorLoopAsync(CancellationToken ct)
     {
+        var resolved = new ConcurrentDictionary<string, string>();
+        var nextLookup = new Dictionary<string, DateTime>();
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
         try
         {
@@ -578,10 +590,28 @@ public sealed partial class CollabSession : IDisposable
                 int nodes = await instance.CountConnectedNodesAsync(ct).ConfigureAwait(false);
                 var peers = await instance.GetPeersAsync(ct).ConfigureAwait(false);
                 ConnectedNodes = nodes;
-                Members = peers
+                var members = peers
                     .Where(p => p.IsMember && !p.IsLocal)
                     .Select(p => new CollabMemberInfo(p.Hostname, p.IPv4, p.IsDirect, p.LatencyMs, p.Tunnel))
                     .ToList();
+                if (Role == CollabRole.Host)
+                {
+                    for (int i = 0; i < members.Count; i++)
+                    {
+                        var host = members[i].Hostname;
+                        if (Regex.IsMatch(host, @"\Aag1-[a-z0-9._-]{1,23}\.[0-9a-f]{4}\z"))
+                            resolved[host] = host[4..] + "@" + CollabGuestAccountStore.CollabEmailDomain;
+                        else if (Regex.IsMatch(host, @"\Aag2-[0-9a-f]{4}-[a-z0-9._-]{23}\z")
+                            && !resolved.ContainsKey(host) && DateTime.UtcNow >= nextLookup.GetValueOrDefault(host))
+                        {
+                            nextLookup[host] = DateTime.UtcNow.AddSeconds(10);
+                            _ = ResolveGuestAsync(host, resolved, ct);
+                        }
+                        members[i] = members[i] with { GuestEmail = resolved.GetValueOrDefault(host) };
+                    }
+                }
+                ct.ThrowIfCancellationRequested();
+                Members = members;
                 RaiseChanged();
             }
         }
@@ -649,10 +679,21 @@ public sealed partial class CollabSession : IDisposable
         }
     }
 
-    private static string RandomHex(int digits)
+    private static async Task ResolveGuestAsync(string host, ConcurrentDictionary<string, string> resolved, CancellationToken ct)
     {
-        byte[] bytes = RandomNumberGenerator.GetBytes((digits + 1) / 2);
-        return Convert.ToHexString(bytes).ToLowerInvariant()[..digits];
+        try
+        {
+            var suffix = "." + host[4..8] + "@" + CollabGuestAccountStore.CollabEmailDomain;
+            var accounts = await AyakaleafAccountService.ListServerAccountsAsync(suffix, ct).ConfigureAwait(false);
+            var matches = accounts.Select(a => a.Email)
+                .Where(email => email.StartsWith(host[9..], StringComparison.Ordinal)
+                    && email.EndsWith(suffix, StringComparison.Ordinal))
+                .Distinct().ToArray();
+            if (matches.Length == 1)
+                resolved[host] = matches[0];
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { LogWrapper.Warn(ex, "Collab", "查询协作邮箱失败"); }
     }
 
     private void SetStatus(string text) => StatusText = text;

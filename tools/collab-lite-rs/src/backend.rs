@@ -26,7 +26,6 @@ use std::os::windows::process::CommandExt;
 
 const ALPHABET: &str = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 const HOST_PREFIX: &str = "ayaka-host-";
-const GUEST_PREFIX: &str = "ayaka-guest-";
 const COLLAB_DOMAIN: &str = "collab.ayaka.local";
 const PASSWORD_CHARS: &str = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
 const BUILT_IN_NODES: [&str; 5] = [
@@ -293,6 +292,7 @@ impl BackendThread {
         };
 
         self.invite = digits.clone();
+        self.prepare_account();
         self.log("邀请码校验通过");
 
         let work_dir = std::env::temp_dir().join("ayaka-collab-lite");
@@ -374,6 +374,11 @@ impl BackendThread {
 
     fn retry_pair(&mut self, name: String) {
         if self.phase != Phase::Ready {
+            return;
+        }
+        // 修改开户名后重新发布成员信息，避免房主复制到旧邮箱。
+        if self.need_register && sanitize_name(&name) != sanitize_name(&self.display_name) {
+            self.join(self.invite.clone(), name);
             return;
         }
         self.reset_pair_state();
@@ -639,29 +644,35 @@ impl BackendThread {
 
     // ---------- 配对子状态机 ----------
 
+    fn prepare_account(&mut self) {
+        if let Some((email, password)) = read_credential(&self.base_dir, &self.invite) {
+            self.email = email;
+            self.password = password;
+            self.need_register = false;
+            self.log(format!(
+                "发现本邀请码的既有协作凭据，直接登录不开户：{}",
+                self.email
+            ));
+        } else {
+            let name = sanitize_name(&self.display_name);
+            let (guest_id, generated) = get_or_create_guest_id(&self.base_dir);
+            if generated {
+                self.log(format!(
+                    "已生成协作实例标识（guest-id），本实例协作账号后缀固定为 .{}",
+                    guest_id
+                ));
+            }
+            self.email = format!("{}.{}@{}", name, guest_id, COLLAB_DOMAIN);
+            self.password = generate_password();
+            self.need_register = true;
+        }
+    }
+
     fn pair_step(&mut self) {
         match self.pair_stage {
             PairStage::Prepare => {
-                if let Some((email, password)) = read_credential(&self.base_dir, &self.invite) {
-                    self.email = email;
-                    self.password = password;
-                    self.need_register = false;
-                    self.log(format!(
-                        "发现本邀请码的既有协作凭据，直接登录不开户：{}",
-                        self.email
-                    ));
-                } else {
-                    let name = sanitize_name(&self.display_name);
-                    let (guest_id, generated) = get_or_create_guest_id(&self.base_dir);
-                    if generated {
-                        self.log(format!(
-                            "已生成协作实例标识（guest-id），本实例协作账号后缀固定为 .{}",
-                            guest_id
-                        ));
-                    }
-                    self.email = format!("{}.{}@{}", name, guest_id, COLLAB_DOMAIN);
-                    self.password = generate_password();
-                    self.need_register = true;
+                if self.email.is_empty() {
+                    self.prepare_account();
                 }
                 self.csrf_attempts = 0;
                 self.pair_stage = PairStage::Csrf;
@@ -812,10 +823,10 @@ impl BackendThread {
         self.update(|m| {
             m.email = email;
             m.password = password;
-            m.pair_info = "打开协作页面即可进入项目列表。需要手动登录时可复制下方账号。".to_string();
+            m.pair_info = "房主可在协作成员列表复制你的邮箱，在项目「分享」中邀请你。收到邀请后刷新项目列表并接受。".to_string();
             m.pair_kind = Kind::Normal;
             m.retry_visible = false;
-            m.status = "已连接房主，协作账号已就绪。".to_string();
+            m.status = "协作账号已就绪，房主可在成员列表中复制你的邮箱。".to_string();
             m.status_kind = Kind::Success;
         });
         self.log(format!("协作账号配对完成：{}", self.email));
@@ -922,7 +933,7 @@ impl BackendThread {
     // ---------- EasyTier ----------
 
     fn guest_toml(&self) -> String {
-        let hostname = format!("{}{}", GUEST_PREFIX, random_hex(8));
+        let hostname = guest_hostname(&self.email);
         let network_name = format!("ayaka-collab-{}", &self.invite[0..8]);
         let network_secret = &self.invite[8..];
 
@@ -1288,6 +1299,19 @@ fn find_invite(text: &str) -> Option<String> {
     Some(digits)
 }
 
+// EasyTier 的主机名上限为 32 字节，只发布本地生成的协作邮箱。
+fn guest_hostname(email: &str) -> String {
+    let local = email.strip_suffix("@collab.ayaka.local").unwrap_or_default();
+    if !Regex::new(r"^[a-z0-9._-]{1,32}\.[0-9a-f]{4}$").unwrap().is_match(local) {
+        return format!("ayaka-guest-{}", random_hex(8));
+    }
+    if local.len() <= 28 {
+        format!("ag1-{local}")
+    } else {
+        format!("ag2-{}-{}", &local[local.len() - 4..], &local[..23])
+    }
+}
+
 fn sanitize_name(input: &str) -> String {
     let lower = input.trim().to_lowercase();
     let mut out = String::new();
@@ -1504,6 +1528,15 @@ mod tests {
     fn worker() -> BackendThread {
         let (_, rx) = mpsc::channel();
         BackendThread::new(PathBuf::new(), Arc::new(Mutex::new(Model::default())), rx)
+    }
+
+    #[test]
+    fn guest_hostname_fits_easytier_and_excludes_unrelated_addresses() {
+        assert_eq!(guest_hostname("jane.d_oe.123a@collab.ayaka.local"), "ag1-jane.d_oe.123a");
+        assert_eq!(guest_hostname("abcdefghijklmnopqrstuvw.123a@collab.ayaka.local").len(), 32);
+        assert_eq!(guest_hostname("abcdefghijklmnopqrstuvwxyz.123a@collab.ayaka.local"),
+                   "ag2-123a-abcdefghijklmnopqrstuvw");
+        assert!(guest_hostname("jane.123a@example.com").starts_with("ayaka-guest-"));
     }
 
     #[test]

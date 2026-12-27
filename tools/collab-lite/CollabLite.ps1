@@ -10,7 +10,7 @@
 #   - 邀请码：16 位 base31 + 位置加权模 31 校验（字母表去除 0/1/I/O/L）
 #   - 网络：network_name = ayaka-collab-<前 8 位>，network_secret = <后 8 位>
 #   - 发现协议：房主 hostname 编码端口结构 ayaka-host-<主端口>-<语言数>，
-#     队友 hostname 为 ayaka-guest-<8 位十六进制>
+#     队友 hostname 携带协作账号标识，与完整端、Rust 端一致
 #   - 转发：本地沿用房主同端口号，被占用时改用空闲端口
 #   - 内置 EasyTier v2.6.4 官方二进制（与主程序同版本，协议兼容）
 #
@@ -516,7 +516,20 @@ function Find-InviteCode {
 
 # 生成队友侧 EasyTier 配置（与主程序 EasyTierConfig.ToToml 队友参数一致）
 function New-GuestToml {
-    $hostname = '{0}{1}' -f $script:GuestPrefix, (Get-RandomHex 8)
+    $cred = Read-CollabCredential
+    $script:GuestAddress = if ($cred) { $cred.Email } else {
+        (ConvertTo-SanitizedName $script:TxtName.Text) + '.' + (Get-OrCreateGuestId) + '@' + $script:CollabDomain
+    }
+    # EasyTier 主机名最多 32 字节。长邮箱由房主根据实例标识和名称前缀查询。
+    if ($script:GuestAddress -cmatch '^([a-z0-9._-]{1,32})\.([0-9a-f]{4})@collab\.ayaka\.local$') {
+        $namePart = $Matches[1]
+        $instanceId = $Matches[2]
+        $hostname = if ($namePart.Length -le 23) { "ag1-$namePart.$instanceId" } else {
+            "ag2-$instanceId-" + $namePart.Substring(0, 23)
+        }
+    } else {
+        $hostname = $script:GuestPrefix + (Get-RandomHex 8)
+    }
     $networkName = 'ayaka-collab-' + $script:InviteDigits.Substring(0, 8)
     $networkSecret = $script:InviteDigits.Substring(8)
 
@@ -848,7 +861,7 @@ function Update-StateMachine {
                         Write-Log ('发现本邀请码的既有协作凭据，直接登录不开户：' + $script:CollabEmail)
                     } else {
                         # 无凭据：清洗显示名 + 实例标识组成协作邮箱，随机密码开户（显示名留空回退 guest）
-                        $script:CollabEmail = (ConvertTo-SanitizedName $script:TxtName.Text) + '.' + (Get-OrCreateGuestId) + '@' + $script:CollabDomain
+                        $script:CollabEmail = $script:GuestAddress
                         $script:CollabPassword = New-CollabPassword
                         $script:NeedRegister = $true
                     }
@@ -1424,7 +1437,14 @@ $cardPair.Controls.Add($wrapRetry)
 $script:BtnRetryPair = New-UiButton '重试配对' 448 162 152 32 $true
 $script:BtnRetryPair.Add_Click({
     if ($script:State -ne 'Ready') { return }
-    $script:TxtName.Text = $wrapRetry.Tag.TextBox.Text
+    $newName = $wrapRetry.Tag.TextBox.Text
+    if ($script:NeedRegister -and (ConvertTo-SanitizedName $newName) -ne (ConvertTo-SanitizedName $script:TxtName.Text)) {
+        $script:TxtName.Text = $newName
+        Reset-ToIdle
+        OnJoinClick
+        return
+    }
+    $script:TxtName.Text = $newName
     Reset-PairState
     $script:State = 'Pair'
     $script:PairStage = 'Prepare'

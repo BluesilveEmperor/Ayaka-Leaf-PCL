@@ -117,14 +117,38 @@ public partial class PageCollab
                 {
                     string link = member.IsDirect ? "直连" : "中继";
                     string latency = member.LatencyMs is double ms ? $"{ms:0}ms" : "—";
-                    PanMembers.Children.Add(new TextBlock
+                    var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
+                    if (member.GuestEmail is string email)
                     {
-                        Text = $"{member.Hostname}（{member.IPv4}）· {link} · {latency}",
+                        var copy = new Button
+                        {
+                            Content = "复制邮箱",
+                            Padding = new Thickness(8, 3, 8, 3),
+                            Margin = new Thickness(6, 0, 0, 0),
+                            VerticalAlignment = VerticalAlignment.Center,
+                            ToolTip = "复制队友提供的协作邮箱，用于分享项目",
+                        };
+                        copy.Click += (_, _) =>
+                        {
+                            try
+                            {
+                                Clipboard.SetDataObject(email, true);
+                                HintService.Hint("已复制协作邮箱，可在项目「分享」中邀请该队友", HintType.Success);
+                            }
+                            catch (Exception ex) { HintService.Hint("复制失败：" + ex.Message, HintType.Error); }
+                        };
+                        DockPanel.SetDock(copy, Dock.Right);
+                        row.Children.Add(copy);
+                    }
+                    row.Children.Add(new TextBlock
+                    {
+                        Text = $"{member.GuestEmail ?? member.Hostname}（{member.IPv4}）· {link} · {latency}",
                         FontSize = 12.5,
                         Opacity = 0.8,
                         Margin = new Thickness(0, 2, 0, 2),
                         TextWrapping = TextWrapping.Wrap,
                     });
+                    PanMembers.Children.Add(row);
                 }
             }
         }
