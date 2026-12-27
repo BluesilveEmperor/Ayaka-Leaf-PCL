@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="224" viewBox="0 0 1080 224" role="img" aria-labelledby="title">
+  <title id="title">AyakaLauncher · LaTeX for Windows</title>
+  <defs>
+    <linearGradient id="sky" x2="1" y2=".3">
+      <stop stop-color="#091934"/>
+      <stop offset=".56" stop-color="#103675"/>
+      <stop offset="1" stop-color="#0964bf"/>
+    </linearGradient>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M0 28V0H28" fill="none" stroke="#9edbff" opacity=".21"/>
+    </pattern>
+    <linearGradient id="fade">
+      <stop offset=".4" stop-color="white" stop-opacity="0"/>
+      <stop offset=".7" stop-color="white"/>
+    </linearGradient>
+    <mask id="right" maskUnits="userSpaceOnUse" x="0" y="0" width="1080" height="224"><rect width="1080" height="224" fill="url(#fade)"/></mask>
+    <clipPath id="bounds"><rect width="1080" height="224" rx="18"/></clipPath>
+  </defs>
+  <g clip-path="url(#bounds)">
+    <rect width="1080" height="224" fill="url(#sky)"/>
+    <rect width="1080" height="224" fill="url(#grid)" mask="url(#right)"/>
+    <g fill="none" stroke="#8cdcff" mask="url(#right)">
+      <circle cx="805" cy="112" r="180" opacity=".25"/>
+      <circle cx="805" cy="112" r="213" stroke-dasharray="3 7" opacity=".5"/>
+      <path d="M398 181C552 181 544 43 694 43S853 181 1000 181Q1056 181 1104 149" opacity=".6"/>
+      <path d="M344 44C511 44 506 181 656 181S815 43 962 43Q1046 43 1112 114" stroke-width="2"/>
+      <circle cx="656" cy="181" r="5" fill="#0b3973" stroke-width="2"/>
+      <circle cx="1000" cy="181" r="4" fill="#b6f2ff"/>
+    </g>
+    <g font-family="Segoe UI, Helvetica, Arial, sans-serif">
+      <text x="54" y="121" fill="#fff" font-size="68" font-weight="700" letter-spacing="-2">AyakaLauncher</text>
+      <path d="M58 161H96" stroke="#67e1ff" stroke-width="3"/>
+      <text x="111" y="168" fill="#c4e6ff" font-size="22" letter-spacing="2">LaTeX for Windows</text>
+    </g>
+    <g transform="translate(770 26) rotate(8 71 90)">
+      <rect width="142" height="180" rx="8" fill="#082451" opacity=".35" y="6"/>
+      <rect width="142" height="180" rx="8" fill="#f3faff"/>
+      <path d="M19 24H85" stroke="#25579b" stroke-width="6"/>
+      <path d="M19 40H123M19 49H123M19 58H94M19 126H123M19 135H123M19 144H123M19 153H87" stroke="#b1cce6" stroke-width="3"/>
+      <g font-family="Cambria, Georgia, serif" fill="#102d63">
+        <text x="17" y="103" font-size="30" font-style="italic">e</text>
+        <text x="32" y="89" font-size="19" font-style="italic">iπ</text>
+        <text x="55" y="103" font-size="26">+ 1 = 0</text>
+      </g>
+    </g>
+    <g transform="translate(584 94)">
+      <rect width="176" height="52" y="4" rx="10" fill="#03142b" opacity=".35"/>
+      <rect width="176" height="52" rx="10" fill="#0a1e40" stroke="#5296d9"/>
+      <text x="88" y="32" text-anchor="middle" font-family="Consolas, monospace" font-size="16" fill="#f4f9ff">e^{i<tspan fill="#78edff">\pi</tspan>} + 1 = 0</text>
+    </g>
+  </g>
+</svg>
