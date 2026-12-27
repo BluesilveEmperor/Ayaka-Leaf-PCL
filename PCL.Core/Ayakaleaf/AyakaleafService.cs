@@ -1122,7 +1122,7 @@ public static class AyakaleafService
     /// 2. 下载防护脚本（预览 iframe 别名改写 + showSaveFilePicker 直写磁盘，
     ///    拒绝 IDM 等扩展接管浏览器内下载）。
     /// 同时写入 server 级 nginx 配置：脚本 location（10 分钟缓存头）与
-    /// /ayaka-pdf 预览别名 rewrite（见方法内注释）。
+    /// /ayaka-view/ 预览和 /ayaka-export/ 下载别名。
     internal static async Task<bool> EnsureBrowserScriptAssetsAsync()
     {
         // server 级 include 指向的目录默认不存在，先创建（已存在时幂等）
@@ -1144,6 +1144,34 @@ public static class AyakaleafService
         // location 代理到 clsi-nginx 还原真实路径，同时屏蔽响应的 PDF MIME，
         // 双通道规避捕获；代理参数与站点 clsi regex location 保持一致。
         var vhostConf =
+            // /download/project/ 由 web 校验项目权限并按当前会话取编译结果。
+            // 仅代理这几条 GET 下载路由，保留查询串。协作端常用 HTTP，文件名
+            // 改由脚本读取，避免下载工具在 fetch 完成前接管附件响应。
+            """
+            location ^~ /ayaka-export/ {
+                limit_except GET { deny all; }
+                rewrite "^/ayaka-export/source/([0-9a-f]{24})$" /project/$1/download/zip break;
+                rewrite ^/ayaka-export/sources$ /project/download/zip break;
+                rewrite "^/ayaka-export/pdf/([0-9a-f]{24})/([0-9a-f-]+)/(cached/)?output$" /download/project/$1/build/$2/output/$3output.pdf break;
+                return 404;
+                proxy_pass http://127.0.0.1:4000;
+                proxy_http_version 1.1;
+                proxy_set_header Host $http_host;
+                proxy_set_header X-Forwarded-Host $http_host;
+                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header Accept-Encoding "";
+                proxy_read_timeout 10m;
+                proxy_send_timeout 10m;
+                proxy_buffering off;
+                proxy_hide_header Content-Disposition;
+                proxy_hide_header Content-Type;
+                add_header X-Ayaka-Disposition $upstream_http_content_disposition;
+                add_header Content-Type text/plain;
+                add_header X-Content-Type-Options nosniff always;
+                add_header Cache-Control "private, no-store" always;
+            }
+
+            """ +
             "location ^~ /ayaka-view/ {\n" +
             "    rewrite ^/ayaka-view(/.*)$ $1.pdf break;\n" +
             "    proxy_pass http://127.0.0.1:8080;\n" +

@@ -163,15 +163,21 @@
     let blob, name = 'project-' + id.slice(-8) + '.zip'
     try {
       show('正在检查项目路径并整理便携 ZIP…')
-      const res = await fetch(u, { credentials: 'same-origin' })
-      if (!res.ok || res.redirected || /text\/html/i.test(res.headers.get('Content-Type'))) throw Error('下载失败')
+      const shield = window.__ayakaDownloadShield
+      const res = shield?.fetchAttachment
+        ? await shield.fetchAttachment(u)
+        : await fetch(u, { credentials: 'same-origin' })
+      if (res.status !== 200 || res.redirected || /text\/html/i.test(res.headers.get('Content-Type'))) throw Error('下载失败')
       const cd = res.headers.get('Content-Disposition') || ''
       const encoded = /filename\*=utf-8''([^;]+)/i.exec(cd)
       const plain = /filename="([^"]+)"/i.exec(cd)
       if (encoded) name = decodeURIComponent(encoded[1])
       else if (plain) name = plain[1]
       if (+res.headers.get('Content-Length') > maxArchive) throw Error('文件过大')
-      blob = await res.blob()
+      // WebView2 和防护脚本未加载时直接读取原始响应。只允许 ZIP 进入原包回退。
+      const archive = await res.blob()
+      if (archive.size < 22 || await archive.slice(0, 2).text() !== 'PK') throw Error('无效的 ZIP 响应')
+      blob = archive
       if (blob.size > maxArchive) throw Error('文件过大')
       const JSZip = await loadZip()
       const zip = await JSZip.loadAsync(blob)

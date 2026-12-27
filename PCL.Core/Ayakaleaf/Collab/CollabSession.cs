@@ -183,6 +183,10 @@ public sealed partial class CollabSession : IDisposable
             if (!await AyakaleafService.IsContainerRunningAsync(AyakaleafService.OverleafContainer).ConfigureAwait(false))
                 throw new CollabException("Ayakaleaf 服务未运行，请先在「服务」页启动服务");
 
+            // 升级后直接开启协作时，正在运行的容器也要加载新版浏览器下载脚本。
+            await AyakaleafBrowserLoginService.EnsureBrowserFeaturesAsync().ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+
             var languages = AyakaleafService.GetEnabledLanguages();
             int mainPort = Config.Ayakaleaf.Port;
             int portCount = languages.Count;

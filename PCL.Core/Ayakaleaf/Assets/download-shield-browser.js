@@ -19,19 +19,14 @@
  *      响应字节一致）；pdfViewer=native 时前端 <iframe src="...output.pdf">
  *      ——改写为脚本内 fetch 别名地址 → blob: URL 内嵌渲染（无 .pdf 网络
  *      请求、无导航/下载项，扩展无从感知），fetch 失败回落原始地址保底渲染。
- *   2. 点击 / 跳转 / 弹窗打开下载地址（.zip / ?download=true）—— 改写为
+ *   2. 点击 / 跳转 / 弹窗打开下载地址（源码 ZIP、编译 PDF 等）—— 改写为
  *      fetch + showSaveFilePicker 直写磁盘（File System Access API，
  *      完全不经过浏览器下载管理器，扩展无从感知）；不支持的浏览器回落
  *      blob 下载（扩展对 blob: URL 同样难以接管）。
  *   3. 修饰键（Ctrl/Shift/Alt/⌘）+ 点击不拦截，保留手动走下载工具的通道。
  *
- * 拦截范围（仅限同主机名的 http(s) 地址）：
- *   预览（别名 / blob 内嵌渲染）：路径以 /output/output.pdf 结尾且无
- *   download=true（编译预览，pdfjs/native 两种查看器共用），或路径含
- *   /download/ 且以 .pdf 结尾且无 download=true（旧版预览地址兼容）；
- *   附件（直写下载）：查询串含 download=true、路径含 /download/、或路径
- *   以 .zip 结尾，且不属于预览。
- * fetch 失败时回退为普通导航（绕过本脚本的拦截），保证下载功能不因本脚本失效。
+ * /project/.../build/.../output/output.pdf 是编译预览。
+ * /download/project/... 和源码 ZIP 必须由 web 按当前会话校验项目权限。
  *
  * WebView2 工作台跳过：内嵌环境没有浏览器扩展，无需防护。
  */
@@ -41,9 +36,8 @@
 
   // WebView2 工作台环境：无浏览器扩展，无需防护
   if (window.chrome && window.chrome.webview) return
-  // 仅作"脚本已在本文档执行过"的标记，避免重复注册监听与补丁
   if (window.__ayakaDownloadShield) return
-  window.__ayakaDownloadShield = true
+  window.__ayakaDownloadShield = { fetchAttachment: fetchAttachment }
 
   // 并发去重：同一地址在下载完成（或失败）前不重复发起
   var inFlight = {}
@@ -56,20 +50,15 @@
     }
   }
 
-  // 地址分类：preview = 内嵌预览 PDF（别名改写）；attachment = 附件下载（直写磁盘）
+  var previewPath = /^\/project\/[0-9a-f]+\/(?:user\/[0-9a-f]+\/)?build\/[0-9a-f-]+\/output\/output\.pdf$/i
+  var pdfPath = /^\/download\/project\/([0-9a-f]{24})\/build\/([0-9a-f-]+)\/output\/((?:cached\/)?output)\.pdf$/i
+  var zipPath = /^\/project\/([0-9a-f]{24})\/download\/zip\/?$/i
+
+  // 只有编译预览走 clsi。web 下载地址即使以 /output/output.pdf 结尾也需要登录态。
   function kindOf(u) {
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return ''
-    // 仅同主机名（不比较端口，兼容多语言端口互跳）
-    if (u.hostname !== window.location.hostname) return ''
-    var isPdf = /\.pdf$/i.test(u.pathname)
-    var wantsDownload = u.search.indexOf('download=true') >= 0
-    // 编译预览产物：/project/:id/user/:uid/build/:bid/output/output.pdf
-    // （pdfjs / native 两种查看器共用此地址）；旧版 /download/project/... 一并兼容
-    if (isPdf && !wantsDownload &&
-        (u.pathname.slice(-18) === '/output/output.pdf' || u.pathname.indexOf('/download/') === 0)) {
-      return 'preview'
-    }
-    if (wantsDownload) return 'attachment'
+    if (u.origin !== window.location.origin || !/^https?:$/.test(u.protocol)) return ''
+    if (u.searchParams.get('download') === 'true' || u.searchParams.get('popupDownload') === 'true') return 'attachment'
+    if (previewPath.test(u.pathname)) return 'preview'
     if (u.pathname.indexOf('/download/') >= 0) return 'attachment'
     if (/\.zip$/i.test(u.pathname)) return 'attachment'
     return ''
@@ -80,6 +69,53 @@
   // application/pdf Content-Type（防扩展经 webRequest 按响应 MIME 嗅探捕获）
   function toAlias(u) {
     return '/ayaka-view' + u.pathname.replace(/\.pdf$/i, '') + (u.search || '')
+  }
+
+  function exportUrl(u) {
+    var path = u.pathname.toLowerCase()
+    var pdf = pdfPath.exec(path)
+    if (pdf) return '/ayaka-export/pdf/' + pdf[1] + '/' + pdf[2] + '/' + pdf[3] + u.search
+    var zip = zipPath.exec(path)
+    if (zip) return '/ayaka-export/source/' + zip[1] + u.search
+    if (path === '/project/download/zip') return '/ayaka-export/sources' + u.search
+    if (previewPath.test(u.pathname)) return toAlias(u)
+    return null
+  }
+
+  // 取少量字节验证格式，保留原始流供大文件直接写盘。HTTP 204 也会令 res.ok 为 true。
+  async function checkSignature(res, signature) {
+    var reader = res.clone().body.getReader()
+    var offset = 0
+    try {
+      while (offset < signature.length) {
+        var chunk = await reader.read()
+        if (chunk.done) throw Error('下载内容为空或不完整')
+        for (var byte of chunk.value) {
+          if (byte !== signature.charCodeAt(offset)) throw Error('下载内容与文件格式不符')
+          offset++
+          if (offset === signature.length) return
+        }
+      }
+    } finally {
+      reader.cancel().catch(function () {})
+    }
+  }
+
+  async function fetchAttachment(u) {
+    var alias = exportUrl(u)
+    var res = await window.fetch(alias || u.href, { credentials: 'same-origin' })
+    if (!res.ok || !res.body) throw Error('下载失败（HTTP ' + res.status + '）')
+    if (!alias) return res
+    if (res.status !== 200 || res.redirected || /text\/html/i.test(res.headers.get('Content-Type'))) {
+      throw Error('下载失败（HTTP ' + res.status + '）')
+    }
+    var pdf = /\.pdf$/i.test(u.pathname)
+    await checkSignature(res, pdf ? '%PDF-' : 'PK')
+    var headers = new Headers(res.headers)
+    headers.set('Content-Type', pdf ? 'application/pdf' : 'application/zip')
+    var disposition = headers.get('X-Ayaka-Disposition')
+    if (disposition) headers.set('Content-Disposition', disposition)
+    return new Response(res.body, { headers: headers })
   }
 
   // 元素当前占用的 blob: URL（替换/清理用）
@@ -174,14 +210,8 @@
     var u = toAbsolute(raw)
     if (!u || inFlight[u.href]) return
     inFlight[u.href] = true
-    // .pdf 地址经 Content-Type 屏蔽的别名通道取回（响应字节与
-    // Content-Disposition 一致），避免 fetch 的 application/pdf 响应
-    // 被下载扩展 webRequest 嗅探而弹捕获；其余类型直连原地址
-    var fetchUrl = /\.pdf$/i.test(u.pathname) ? toAlias(u) : u.href
-    window
-      .fetch(fetchUrl, { credentials: 'same-origin' })
+    fetchAttachment(u)
       .then(function (res) {
-        if (!res.ok) throw new Error('HTTP ' + res.status)
         var name =
           fileNameFromDisposition(res.headers.get('Content-Disposition')) ||
           fileNameFromUrl(u)
@@ -201,6 +231,18 @@
           })
       })
       .catch(function (err) {
+        if (exportUrl(u)) {
+          console.warn('[Ayakaleaf] 文件下载失败', err)
+          var notice = document.createElement('div')
+          notice.setAttribute('role', 'alert')
+          notice.style.cssText = 'position:fixed;bottom:24px;right:24px;z-index:2147483647;padding:14px;background:#fff4ef;color:#762800;border:1px solid #f3ba96;border-radius:8px'
+          notice.textContent = /\.pdf$/i.test(u.pathname)
+            ? 'PDF 下载失败，请确认仍已登录并重新编译后再试。'
+            : 'ZIP 下载失败，请检查协作连接和登录状态后重试。'
+          document.body.appendChild(notice)
+          window.setTimeout(function () { notice.remove() }, 10000)
+          return
+        }
         console.warn('[Ayakaleaf] 浏览器内直接下载失败，回退为普通导航下载：', err)
         try {
           if (nativeAssign) nativeAssign.call(window.location, u.href)
@@ -302,7 +344,7 @@
   installPreviewRewriters()
 
   // ---- 1b. window.fetch / XMLHttpRequest 全局改写（pdf.js 等页面内部请求同样走别名） ----
-  // pdfViewer=pdfjs 时 pdf.js 经自己的 fetch/XHR 拉取原始 /download/.../output.pdf，
+  // pdfViewer=pdfjs 时 pdf.js 经自己的 fetch/XHR 拉取原始 /project/.../output.pdf，
   // IDM 扩展按 URL 扩展名监控请求并接管/中断；统一改写为无扩展名别名（响应一致）
   try {
     var nativeFetch = window.fetch
@@ -362,16 +404,7 @@
       if (!href || href.charAt(0) === '#') return
       var u = toAbsolute(href)
       var kind = u ? kindOf(u) : ''
-      if (kind === 'preview') {
-        // 预览链接：原地把 href 替换为别名，默认导航与后续读取者（含下载扩展）只见别名
-        try {
-          a.setAttribute('href', toAlias(u))
-        } catch (e) {
-          // 忽略
-        }
-        return
-      }
-      if (kind !== 'attachment') return
+      if (kind !== 'attachment' && kind !== 'preview') return
       if (ev.defaultPrevented) return
       ev.preventDefault()
       // 阻断下载扩展的内容脚本按扩展名捕获本次点击（跨 world 生效）
@@ -381,9 +414,14 @@
     true
   )
 
-  // ---- 3. location.assign 跳转（PDF / zip 下载按钮的主要触发方式） ----
-  // Location.prototype.assign 在 Chrome / Edge / Firefox 中均可改写；
-  // 不可写（或改写异常）时仅告警，点击与 window.open 拦截仍然生效。
+  // ---- 3. 项目列表用 location.assign，Chromium 通过 Navigation API 捕获 ----
+  if (window.navigation) window.navigation.addEventListener('navigate', function (ev) {
+    if (!ev.cancelable || ev.defaultPrevented || ev.formData || ev.sourceElement) return
+    var u = toAbsolute(ev.destination.url)
+    if (!u || kindOf(u) !== 'attachment' || !exportUrl(u) || inFlight[u.href]) return
+    ev.preventDefault()
+    saveAs(u.href)
+  })
   try {
     var proto = window.Location && window.Location.prototype
     var desc = proto ? Object.getOwnPropertyDescriptor(proto, 'assign') : null
@@ -404,8 +442,6 @@
   } catch (e) {
     nativeAssign = null
   }
-  if (!nativeAssign)
-    console.warn('[Ayakaleaf] location.assign 无法改写，跳转类下载拦截不可用')
 
   // ---- 4. window.open 打开下载 / 预览地址（防御性，覆盖其它触发路径） ----
   var nativeOpen = window.open
