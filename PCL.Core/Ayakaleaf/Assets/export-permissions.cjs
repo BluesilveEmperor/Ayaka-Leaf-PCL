@@ -1,6 +1,23 @@
 const fs = require('node:fs')
 const path = require('node:path')
-const { execFileSync } = require('node:child_process')
+const { execFileSync, spawnSync } = require('node:child_process')
+const { setTimeout: delay } = require('node:timers/promises')
+
+async function restartWeb() {
+  // WSLC reports the container running before runsv opens its control pipe.
+  const service = '/etc/service/web-overleaf'
+  const deadline = Date.now() + 45000
+  let detail
+  do {
+    const result = spawnSync('sv', ['-w', '8', 'restart', service], {
+      encoding: 'utf8', timeout: 10000,
+    })
+    if (result.status === 0) return
+    detail = result.error?.message || (result.stderr + result.stdout).trim()
+    await delay(1000)
+  } while (Date.now() < deadline)
+  throw Error('Web 服务重启失败：' + detail)
+}
 
 function patchDownloads(router, auth) {
   // Match the handler as well as its guard. Preview and private API routes
@@ -76,8 +93,10 @@ if (require.main === module) {
   }
   if (changes.length || fs.existsSync('/tmp/ayaka-export-restart')) {
     fs.writeFileSync('/tmp/ayaka-export-restart', '')
-    execFileSync('sv', ['-w', '30', 'restart', '/etc/service/web-overleaf'], { stdio: 'inherit' })
-    fs.unlinkSync('/tmp/ayaka-export-restart')
+    restartWeb().then(() => fs.unlinkSync('/tmp/ayaka-export-restart')).catch(error => {
+      console.error(error.message)
+      process.exitCode = 1
+    })
   }
 }
 module.exports = patchDownloads
