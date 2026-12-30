@@ -179,6 +179,7 @@ New-Item -ItemType Directory -Path $easytierDir -Force | Out-Null
 
 # 脚本与说明：转为 UTF-8 BOM，避免 PowerShell 5.1 / 记事本读乱码
 Copy-WithBom -Source $litePs1Path -Target (Join-Path $staging 'CollabLite.ps1')
+Copy-Item -LiteralPath (Join-Path $root 'Update-CollabLite.ps1') -Destination $staging
 Copy-Item -LiteralPath (Join-Path $root 'CollabLite.bat') -Destination $staging -Force
 Copy-WithBom -Source (Join-Path $root 'README.txt') -Target (Join-Path $staging 'README.txt')
 foreach ($file in $EasyTierFiles) {

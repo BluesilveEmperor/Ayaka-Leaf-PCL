@@ -79,7 +79,7 @@ public sealed class TemplateGalleryWindow : Window
                 if (!args.IsUserInitiated || !Uri.TryCreate(args.Uri, UriKind.Absolute, out var url) ||
                     url.Scheme != "https" || !url.IsDefaultPort || url.UserInfo.Length != 0 ||
                     url.Host is not ("cms-resources.apps.public.k8s.springernature.io" or
-                        "ctan.org" or
+                        "ctan.org" or "codeberg.org" or
                         "epubs.siam.org" or
                         "github.com" or
                         "journals.ieeeauthorcenter.ieee.org" or

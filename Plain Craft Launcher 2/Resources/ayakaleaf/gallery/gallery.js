@@ -35,6 +35,12 @@ const icon=name=>'<svg class="i" aria-hidden="true"><use href="#'+name+'"/></svg
 const esc=text=>String(text).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const media=id=>canCreate?'preview/'+id+'.png':'data:image/png;base64,'+localAssets[id][0];
 const how=o=>o.id?'local':o.download?'release':'source';
+const originLabels={standalone:'无上游模板',example:'自编示例',collected:'仓库收录'};
+const originKind=(r,o)=>o.noUpstream?'standalone':o.revision?'collected':r.classRepo?'example':'';
+function originTag(r,o){
+ const type=originKind(r,o);
+ return type?'<span class="tag '+type+'">'+originLabels[type]+'</span>':'';
+}
 const colors=r=>'style="--bg:'+r.color[0]+';--accent:'+r.color[1]+'"';
 const archiveLink=(url,text)=>'<a class="outline" target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+icon('open')+text+'</a>';
 const byName=(a,b)=>a.r.title.localeCompare(b.r.title,'zh-CN');
@@ -42,7 +48,7 @@ const clean=s=>s.normalize('NFKC').toLowerCase().replace(/[\s·&.,:，。＆–�
 const codes=new Set(journals.flatMap(r=>r.venues.map(v=>clean(v.split(' · ')[0]))));
 function match(r,l,terms){
  const o=r.options[l],school=r.kind==='school';
- const word=clean([r.title,r.alias,r.city,o.package,kinds[r.kind],r.publisher,r.layout,r.subjects?.join(' '),r.kind==='journal'?'期刊投稿 journal '+(o.id?engine(o):''):'',school?'毕业论文 学位论文 thesis '+labels[l]:'',school?'':o.note].join(' '));
+ const word=clean([r.title,r.alias,r.city,o.package,originLabels[originKind(r,o)],o.revision?'LaTeX-Templates-Collected BluesilveEmperor':'',kinds[r.kind],r.publisher,r.layout,r.subjects?.join(' '),r.kind==='journal'?'期刊投稿 journal '+(o.id?engine(o):''):'',school?'毕业论文 学位论文 thesis '+labels[l]:'',school?'':o.note].join(' '));
  return terms.every(t=>{
   let term=clean(t);
   if(school)term=term.replace(/(本科生|本科|学士|硕士研究生|博士研究生|硕士|博士|研究生)(?:毕业设计|学位论文|毕业论文|论文)?$/,(m,level)=>{
@@ -71,11 +77,11 @@ function card({r,keys}){
  const previewCodes=journal?r.venues.map(v=>v.split(' · ')[0]).filter(v=>/^[A-Z][A-Za-z0-9]{1,5}$/.test(v)):[];
  const meta=journal?(matched||(previewCodes.length>=2?previewCodes.slice(0,3).join(' · '):r.subjects.slice(0,2).join(' · '))):'';
  const desc=journal?esc(meta):r.kind==='school'?keys.map(k=>names[k]).join(' · ')+'　'+r.city:kinds[r.kind]+' · XeLaTeX';
- if(tab==='schools')return '<button class="row" '+open+'>'+icon('college')+'<b>'+esc(r.title)+'</b><span>'+desc+'</span></button>';
+ if(tab==='schools')return '<button class="row" '+open+'>'+icon('college')+'<b>'+esc(r.title)+'</b>'+originTag(r,o)+'<span>'+desc+'</span></button>';
  return '<article class="card'+(journal?' journalCard':'')+'" '+colors(r)+'><button class="cover" '+open+' aria-label="查看'+esc(r.title)+'详情">'+
  (o.id?'<img loading="lazy" src="'+media(o.id)+'" alt="'+esc(r.title)+(journal?'':names[l])+'首页">':lettering(r))+
  '</button><button class="save icon '+(saved.has(r.key)?'on':'')+'" data-save="'+r.key+'" aria-pressed="'+saved.has(r.key)+'" aria-label="收藏'+esc(r.title)+'">'+icon('book')+'</button>'+
- '<div class="cardbody">'+(journal?'<div class="journalMeta">'+esc(r.publisher)+'<span>'+esc(r.layout)+'</span></div>':'')+'<button class="cardtitle" '+open+'>'+esc(r.title)+'</button><p>'+desc+'</p><div><span class="pkg">'+esc(o.package)+(journal&&o.id?' · '+engine(o):'')+'</span><span class="tag '+access+'">'+(o.id?'':icon(o.download?'down':'open'))+modes[access]+'</span></div></div></article>';
+ '<div class="cardbody">'+(journal?'<div class="journalMeta">'+esc(r.publisher)+'<span>'+esc(r.layout)+'</span></div>':'')+'<button class="cardtitle" '+open+'>'+esc(r.title)+'</button><p>'+desc+originTag(r,o)+'</p><div><span class="pkg">'+esc(o.package)+(journal&&o.id?' · '+engine(o):'')+'</span><span class="tag '+access+'">'+(o.id?'':icon(o.download?'down':'open'))+modes[access]+'</span></div></div></article>';
 }
 function lettering(r){
  if(r.kind==='journal')return '<div class="lettering"><b>'+esc(r.options.x.package)+'</b><span>'+esc(r.title)+'</span><small>'+esc(r.publisher)+' · '+modes[how(r.options.x)]+'</small></div>';
@@ -160,19 +166,26 @@ function show(key,l){
  const levelTabs=Object.keys(r.options).map(k=>button('choose',k,names[k],k===l)).join('');
  const download=isLocal?'<button data-action="export" class="'+(canCreate?'outline':'green')+'">'+icon('down')+'下载 ZIP</button>':
   o.download?archiveLink(o.download,'下载发布包'):'';
- const source=(o.source?archiveLink(o.source,isLocal?'文档类说明':o.source.includes('www.overleaf.com/')?'在 Overleaf 查看':'查看项目来源'):'')+
+ const source=(r.classRepo?archiveLink(r.classRepo,'文档类上游'):'')+
+  (o.source?archiveLink(o.source,o.revision?'查看原模板':isLocal?'文档类说明':o.source.includes('www.overleaf.com/')?'在 Overleaf 查看':'查看项目来源'):'')+
   (o.guide?archiveLink(o.guide,'投稿指南'):'');
  const related=journal&&r.venues.length?'<details class="venues"'+(r.venues.length<=3||$('q').value?' open':'')+'><summary>相关刊名与检索词</summary><ul>'+
   r.venues.map(v=>'<li>'+esc(v)+'</li>').join('')+'</ul></details>':'';
  const hint=journal?(isLocal?'本地工程是排版示例。':'需从外部来源获取，未在本机编译。')+'投稿前请按目标期刊的最新指南核对版式、匿名要求和参考文献格式。':
   !uni?'使用时请保留源文件的目录结构。':
+  o.revision?'工程已包含文档类。请按院系当年的要求核对字体、封面和附件。':
   isLocal?'示例依赖 TeX Live 中的文档类。请按院系要求核对声明、字体和附件。':
   o.download?'下载由维护者提供的版本，未在本机试编译。请按说明选择学位并核对最新规范。':'请在来源页面查看对应学位的说明，核对模板版本和使用许可。';
  const fields=[
-  [journal?'出版社':'类型',journal?r.publisher:uni?names[l]+(l==='b'?'毕业论文':'学位论文'):kinds[r.kind]],
+  [journal?'出版社':'类型',journal?(o.noUpstream?'':r.publisher):uni?names[l]+(l==='b'?'毕业论文':'学位论文'):kinds[r.kind]],
   ...(uni?[['所在城市',r.city]]:[]),
   ...(journal?[['版式',r.layout],['学科',r.subjects.join('、')]]:[]),
-  ['模板',o.package],
+  ...(o.noUpstream?[
+   ['编写方',journal?r.publisher:o.package],
+   ['模板来源','独立编写，无上游模板。'+(o.source?'“文档类说明”仅介绍排版所用的 '+o.package+' 文档类。':'')]
+  ]:[[uni&&isLocal?'文档类':'模板',o.package]]),
+  ...(r.classRepo?[['工程来源','Ayaka Leaf 基于 '+o.package+' 文档类独立编写的示例，未获校方认证。']]:[]),
+  ...(o.revision?[['模板来源','BluesilveEmperor / LaTeX-Templates-Collected'],['收录版本',o.revision.slice(0,7)]]:[]),
   ...(isLocal?[['编译器',engine(o)],['主文件','main.tex']]:[]),
   ['说明',o.note]
  ];
@@ -184,7 +197,7 @@ function show(key,l){
  $('detail').innerHTML='<div class="backline"><button data-action="close" class="link">'+icon('arrow')+'返回模板列表</button>'+
   '<button class="saveLink" data-save="'+key+'" aria-pressed="'+saved.has(key)+'">'+icon('book')+(saved.has(key)?'已收藏':'收藏')+'</button></div>'+
   '<div class="detail" '+colors(r)+'><div class="data"><h2 tabindex="-1" id="name">'+esc(r.title)+'</h2>'+
-  '<div class="byline">'+kinds[r.kind]+'<span class="tag '+how(o)+'">'+modes[how(o)]+'</span></div>'+
+  '<div class="byline">'+kinds[r.kind]+'<span class="tag '+how(o)+'">'+modes[how(o)]+'</span>'+originTag(r,o)+'</div>'+
   (uni?'<div class="dlevel" role="group" aria-label="可选学位">'+levelTabs+'</div>':'')+project+
   '<div class="actions">'+create+download+source+'</div><div id="result" role="status"></div>'+
   '<dl>'+facts+'</dl>'+related+'<p class="foot">'+hint+'</p></div><div class="sheet">'+preview+'</div></div>';

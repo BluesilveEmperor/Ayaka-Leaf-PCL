@@ -50,6 +50,9 @@ public enum AyakaleafAccountErrorKind
 
     /// <summary>账号管理操作被拒绝（停用/启用/重置密码/权限变更：缺少管理员权限或参数非法）。</summary>
     AdminOperationRejected,
+
+    /// <summary>服务端已停用此账号，不能通过改密恢复。</summary>
+    AccountSuspended,
 }
 
 /// <summary>
@@ -99,9 +102,6 @@ public static partial class AyakaleafAccountService
     /// <summary>等待互斥量的上限，超时视为同一启动器目录下另有实例正在写入凭据。</summary>
     private static readonly TimeSpan MutexTimeout = TimeSpan.FromSeconds(10);
 
-    private static readonly CookieContainer Cookies = new();
-    private static readonly HttpClient Http;
-
     /// <summary>
     /// 启动器目录标识：exe 目录绝对路径（规范化、转小写以做到大小写不敏感）的
     /// SHA256 前 8 位小写十六进制。同一目录恒定、不同目录不同。
@@ -124,16 +124,24 @@ public static partial class AyakaleafAccountService
     public static string AccountsDirectory { get; } =
         Path.Combine(AppContext.BaseDirectory, "data", "ayakaleaf", "accounts");
 
-    static AyakaleafAccountService()
+    // 注册、工作台登录、管理操作和改密可以同时运行。每次流程只携带自己的
+    // CSRF 与 Cookie，避免管理员查询或另一个账号的登录覆盖当前会话。
+    private sealed class AccountSession : IDisposable
     {
-        var handler = new HttpClientHandler
+        public CookieContainer Cookies { get; } = new();
+        public HttpClient Client { get; }
+
+        public AccountSession()
         {
-            UseProxy = false, // 本地服务，绝不能走系统代理
-            UseCookies = true,
-            CookieContainer = Cookies,
-            AllowAutoRedirect = false,
-        };
-        Http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
+            Client = new HttpClient(new HttpClientHandler
+            {
+                UseProxy = false,
+                CookieContainer = Cookies,
+                AllowAutoRedirect = false,
+            }) { Timeout = TimeSpan.FromSeconds(30) };
+        }
+
+        public void Dispose() => Client.Dispose();
     }
 
     // ---------------- 旧位置枚举与迁移（已停用，仅为兼容既有调用保留签名） ----------------
@@ -259,7 +267,8 @@ public static partial class AyakaleafAccountService
     {
         ArgumentNullException.ThrowIfNull(account);
 
-        var csrf = await _GetCsrfTokenAsync().ConfigureAwait(false);
+        using var session = new AccountSession();
+        var csrf = await _GetCsrfTokenAsync(session.Client).ConfigureAwait(false);
         using var form = new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["_csrf"] = csrf,
@@ -270,7 +279,7 @@ public static partial class AyakaleafAccountService
         HttpResponseMessage response;
         try
         {
-            response = await Http.PostAsync(AyakaleafService.BaseUrl + "/register", form).ConfigureAwait(false);
+            response = await session.Client.PostAsync(AyakaleafService.BaseUrl + "/register", form).ConfigureAwait(false);
         }
         catch (Exception ex) when (_IsConnectionFailure(ex))
         {
@@ -303,9 +312,15 @@ public static partial class AyakaleafAccountService
     /// </exception>
     public static async Task<string> LoginAsync(AyakaleafAccount account)
     {
+        using var session = new AccountSession();
+        return await LoginAsync(account, session).ConfigureAwait(false);
+    }
+
+    private static async Task<string> LoginAsync(AyakaleafAccount account, AccountSession session)
+    {
         ArgumentNullException.ThrowIfNull(account);
 
-        var csrf = await _GetCsrfTokenAsync().ConfigureAwait(false);
+        var csrf = await _GetCsrfTokenAsync(session.Client).ConfigureAwait(false);
         using var form = new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["_csrf"] = csrf,
@@ -316,7 +331,7 @@ public static partial class AyakaleafAccountService
         HttpResponseMessage response;
         try
         {
-            response = await Http.PostAsync(AyakaleafService.BaseUrl + "/login", form).ConfigureAwait(false);
+            response = await session.Client.PostAsync(AyakaleafService.BaseUrl + "/login", form).ConfigureAwait(false);
         }
         catch (Exception ex) when (_IsConnectionFailure(ex))
         {
@@ -326,13 +341,22 @@ public static partial class AyakaleafAccountService
         using (response)
         {
             var code = (int)response.StatusCode;
-            var sid = _ReadCookie("overleaf.sid");
+            var sid = session.Cookies.GetCookies(new Uri(AyakaleafService.BaseUrl))["overleaf.sid"]?.Value;
 
             // 成功判定对照服务端 AuthenticationController.passportLogin：表单提交（非 JSON
             // 客户端）登录成功固定经 AsyncFormHelper.redirect 以 302 跳转，并携带轮转后的
             // 登录态 overleaf.sid；登录失败返回 JSON 错误（401 invalid-password / 429 限流等），
             // 且失败响应同样会轮转匿名会话 Cookie —— 仅凭「响应包含 Set-Cookie: overleaf.sid」
             // 判定成功会把匿名会话当作登录态注入浏览器（表现为落地登录页），必须以 302 为准
+            if (code is 200 or 302 or 401 or 403)
+            {
+                var body = code == 302 ? response.Headers.Location?.OriginalString ?? "" :
+                    await _ReadBodyAsync(response).ConfigureAwait(false);
+                if (body.Contains("suspend", StringComparison.OrdinalIgnoreCase) ||
+                    body.Contains("停用") || body.Contains("禁用"))
+                    throw new AyakaleafAccountException(AyakaleafAccountErrorKind.AccountSuspended,
+                        "账号已被停用，请联系管理员启用后再登录。", account.Email);
+            }
             if (code == 401)
                 throw _CredentialInvalid(account.Email, code);
             if (code != 302 || response.Headers.Location is not { } target ||
@@ -358,11 +382,17 @@ public static partial class AyakaleafAccountService
     /// <exception cref="AyakaleafAccountException">服务不可用 / 修复后仍登录失败 / 重新注册被拒。</exception>
     public static async Task<string> LoginWithRecoveryAsync(AyakaleafAccount account)
     {
+        using var session = new AccountSession();
+        return await LoginWithRecoveryAsync(account, session).ConfigureAwait(false);
+    }
+
+    private static async Task<string> LoginWithRecoveryAsync(AyakaleafAccount account, AccountSession session)
+    {
         ArgumentNullException.ThrowIfNull(account);
 
         try
         {
-            return await LoginAsync(account).ConfigureAwait(false);
+            return await LoginAsync(account, session).ConfigureAwait(false);
         }
         catch (AyakaleafAccountException ex) when (ex.Kind == AyakaleafAccountErrorKind.CredentialInvalid)
         {
@@ -380,7 +410,7 @@ public static partial class AyakaleafAccountService
                 await RegisterAsync(account).ConfigureAwait(false);
             }
 
-            return await LoginAsync(account).ConfigureAwait(false);
+            return await LoginAsync(account, session).ConfigureAwait(false);
         }
     }
 
@@ -418,12 +448,7 @@ public static partial class AyakaleafAccountService
         }
 
         // 服务端邮箱：优先读本机凭据文件（含既有账号的原邮箱），缺失时按开户规则推算
-        var file = Path.Combine(AccountsDirectory, userName + ".json");
-        string email;
-        if (_TryReadAccountFile(file, out var saved) && saved is not null)
-            email = saved.Email;
-        else
-            email = _BuildAccountEmail(userName);
+        var email = LocalAccountEmail(userName);
 
         var granted = AyakaleafService.TryGrantServerAdminAsync(email).GetAwaiter().GetResult();
         if (granted)
@@ -464,14 +489,15 @@ public static partial class AyakaleafAccountService
         try
         {
             // 1) 旧凭据登录（失配时 LoginWithRecoveryAsync 会先把服务端密码对齐到本机存储值）
-            LoginWithRecoveryAsync(saved).GetAwaiter().GetResult();
+            using var session = new AccountSession();
+            LoginWithRecoveryAsync(saved, session).GetAwaiter().GetResult();
 
             // 2) 登录态取 CSRF（登录会重建会话，匿名页令牌不可复用）
-            var csrf = _GetSessionCsrfTokenAsync().GetAwaiter().GetResult();
+            var csrf = _GetSessionCsrfTokenAsync(session.Client).GetAwaiter().GetResult();
 
             // 3) 生成新随机密码并提交改密表单
             var newPassword = _GeneratePassword();
-            _SubmitPasswordChangeAsync(saved, newPassword, csrf).GetAwaiter().GetResult();
+            _SubmitPasswordChangeAsync(session.Client, saved, newPassword, csrf).GetAwaiter().GetResult();
 
             // 4) 以新密码原子重写本机凭据文件
             var updated = new AyakaleafAccount(saved.Email, newPassword);
@@ -486,7 +512,7 @@ public static partial class AyakaleafAccountService
     }
 
     /// <summary>向 <c>/user/password/update</c> 提交改密表单（currentPassword/newPassword1/newPassword2，对照 ayakaleaf-pro 路由与 zod 校验）。</summary>
-    private static async Task _SubmitPasswordChangeAsync(AyakaleafAccount account, string newPassword, string csrf)
+    private static async Task _SubmitPasswordChangeAsync(HttpClient client, AyakaleafAccount account, string newPassword, string csrf)
     {
         using var form = new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -499,7 +525,7 @@ public static partial class AyakaleafAccountService
         HttpResponseMessage response;
         try
         {
-            response = await Http.PostAsync(AyakaleafService.BaseUrl + "/user/password/update", form)
+            response = await client.PostAsync(AyakaleafService.BaseUrl + "/user/password/update", form)
                 .ConfigureAwait(false);
         }
         catch (Exception ex) when (_IsConnectionFailure(ex))
@@ -545,39 +571,40 @@ public static partial class AyakaleafAccountService
         using var mutex = new Mutex(false, MutexName);
         var mutexAcquired = _AcquireAccountsMutex(mutex);
 
-        var userName = targetLocalUserName.Trim();
-
-        // 1) 管理员账号与凭据（AdminLocalUserName 对应本机凭据文件）
-        var adminName = Config.Ayakaleaf.AdminLocalUserName?.Trim();
-        if (string.IsNullOrEmpty(adminName))
-            throw _AccountDeleteRejected(null,
-                "尚未开通 Ayakaleaf 管理员账号。请先用管理员本地用户打开一次 Ayakaleaf 工作台或管理面板后再试。");
-
-        var adminFile = Path.Combine(AccountsDirectory, adminName + ".json");
-        if (!_TryReadAccountFile(adminFile, out var admin) || admin is null)
-            throw _AccountDeleteRejected(null,
-                $"本机没有 Ayakaleaf 管理员（{adminName}）的账号凭据。请先用该本地用户打开一次工作台后再试。");
-
-        // 2) 目标邮箱：优先读目标本机凭据文件（保留既有账号原邮箱），缺失时按开户规则推算
-        var targetFile = Path.Combine(AccountsDirectory, userName + ".json");
-        string email;
-        if (_TryReadAccountFile(targetFile, out var target) && target is not null)
-            email = target.Email;
-        else
-            email = _BuildAccountEmail(userName);
-
         try
         {
+            var userName = targetLocalUserName.Trim();
+
+            // 1) 管理员账号与凭据（AdminLocalUserName 对应本机凭据文件）
+            var adminName = Config.Ayakaleaf.AdminLocalUserName?.Trim();
+            if (string.IsNullOrEmpty(adminName))
+                throw _AccountDeleteRejected(null,
+                    "尚未开通 Ayakaleaf 管理员账号。请先用管理员本地用户打开一次 Ayakaleaf 工作台或管理面板后再试。");
+
+            var adminFile = Path.Combine(AccountsDirectory, adminName + ".json");
+            if (!_TryReadAccountFile(adminFile, out var admin) || admin is null)
+                throw _AccountDeleteRejected(null,
+                    $"本机没有 Ayakaleaf 管理员（{adminName}）的账号凭据。请先用该本地用户打开一次工作台后再试。");
+
+            // 2) 目标邮箱：优先读目标本机凭据文件（保留既有账号原邮箱），缺失时按开户规则推算
+            var targetFile = Path.Combine(AccountsDirectory, userName + ".json");
+            string email;
+            if (_TryReadAccountFile(targetFile, out var target) && target is not null)
+                email = target.Email;
+            else
+                email = _BuildAccountEmail(userName);
+
             // 3) 管理员登录 → 登录态 CSRF
-            LoginAsync(admin).GetAwaiter().GetResult();
-            var csrf = _GetSessionCsrfTokenAsync().GetAwaiter().GetResult();
+            using var session = new AccountSession();
+            LoginAsync(admin, session).GetAwaiter().GetResult();
+            var csrf = _GetSessionCsrfTokenAsync(session.Client).GetAwaiter().GetResult();
 
             // 4) 管理端按邮箱查 userId（找不到视为服务端账号已不存在）
-            var userId = _AdminFindUserIdAsync(csrf, email).GetAwaiter().GetResult();
+            var userId = _AdminFindUserIdAsync(session.Client, csrf, email).GetAwaiter().GetResult();
             if (userId is not null)
             {
                 // 5) 管理端删除服务端账号
-                _AdminDeleteUserAsync(csrf, userId).GetAwaiter().GetResult();
+                _AdminDeleteUserAsync(session.Client, csrf, userId).GetAwaiter().GetResult();
             }
             else
             {
@@ -598,12 +625,12 @@ public static partial class AyakaleafAccountService
     /// 取登录态页面的 CSRF 令牌（GET <c>/user/settings</c> 解析 <c>ol-csrfToken</c>）。
     /// 登录会重建会话，匿名页令牌不可复用；非 200（含跳转登录页的 302）按服务未就绪处理。
     /// </summary>
-    private static async Task<string> _GetSessionCsrfTokenAsync()
+    private static async Task<string> _GetSessionCsrfTokenAsync(HttpClient client)
     {
         HttpResponseMessage response;
         try
         {
-            response = await Http.GetAsync(AyakaleafService.BaseUrl + "/user/settings").ConfigureAwait(false);
+            response = await client.GetAsync(AyakaleafService.BaseUrl + "/user/settings").ConfigureAwait(false);
         }
         catch (Exception ex) when (_IsConnectionFailure(ex))
         {
@@ -626,7 +653,7 @@ public static partial class AyakaleafAccountService
 
     /// <summary>管理端按邮箱搜索用户 id：<c>POST /admin/users/search</c>（JSON + X-Csrf-Token，响应 users[].id/email/deleted）。</summary>
     /// <returns>匹配的用户 id；服务端不存在该账号时返回 null。</returns>
-    private static async Task<string?> _AdminFindUserIdAsync(string csrf, string email)
+    private static async Task<string?> _AdminFindUserIdAsync(HttpClient client, string csrf, string email)
     {
         var payload = JsonSerializer.Serialize(new AdminSearchRequest { Search = email });
         using var request = new HttpRequestMessage(HttpMethod.Post,
@@ -639,7 +666,7 @@ public static partial class AyakaleafAccountService
         HttpResponseMessage response;
         try
         {
-            response = await Http.SendAsync(request).ConfigureAwait(false);
+            response = await client.SendAsync(request).ConfigureAwait(false);
         }
         catch (Exception ex) when (_IsConnectionFailure(ex))
         {
@@ -693,7 +720,7 @@ public static partial class AyakaleafAccountService
     }
 
     /// <summary>管理端删除用户：<c>POST /admin/user/:userId/delete</c>（JSON + X-Csrf-Token，响应 {deletedAt}）。</summary>
-    private static async Task _AdminDeleteUserAsync(string csrf, string userId)
+    private static async Task _AdminDeleteUserAsync(HttpClient client, string csrf, string userId)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post,
             $"{AyakaleafService.BaseUrl}/admin/user/{Uri.EscapeDataString(userId)}/delete")
@@ -705,7 +732,7 @@ public static partial class AyakaleafAccountService
         HttpResponseMessage response;
         try
         {
-            response = await Http.SendAsync(request).ConfigureAwait(false);
+            response = await client.SendAsync(request).ConfigureAwait(false);
         }
         catch (Exception ex) when (_IsConnectionFailure(ex))
         {
@@ -781,14 +808,14 @@ public static partial class AyakaleafAccountService
     private const int CsrfReadyRetryCount = 5;
     private static readonly TimeSpan CsrfReadyRetryDelay = TimeSpan.FromSeconds(2);
 
-    private static async Task<string> _GetCsrfTokenAsync()
+    private static async Task<string> _GetCsrfTokenAsync(HttpClient client)
     {
         for (var attempt = 1; ; attempt++)
         {
             HttpResponseMessage response;
             try
             {
-                response = await Http.GetAsync(AyakaleafService.BaseUrl + "/login").ConfigureAwait(false);
+                response = await client.GetAsync(AyakaleafService.BaseUrl + "/login").ConfigureAwait(false);
             }
             catch (Exception ex) when (_IsConnectionFailure(ex))
             {
@@ -854,16 +881,6 @@ public static partial class AyakaleafAccountService
         return false;
     }
 
-    /// <summary>从会话 Cookie 容器读取指定 Cookie 的值；不存在时返回 null。</summary>
-    private static string? _ReadCookie(string name)
-    {
-        var cookies = Cookies.GetCookies(new Uri(AyakaleafService.BaseUrl));
-        foreach (Cookie cookie in cookies)
-            if (cookie.Name == name)
-                return cookie.Value;
-        return null;
-    }
-
     /// <summary>判断异常是否属于连接层失败（连接被拒、超时、DNS / 端口不通）。</summary>
     private static bool _IsConnectionFailure(Exception ex) =>
         ex is HttpRequestException or TaskCanceledException or SocketException
@@ -907,6 +924,14 @@ public static partial class AyakaleafAccountService
     /// <param name="localUserName">启动器本地用户名。</param>
     private static string _BuildAccountEmail(string localUserName) =>
         $"{_SanitizeEmailLocalPart(localUserName)}.{DirectoryId}@ayaka.local";
+
+    internal static string LocalAccountEmail(string userName)
+    {
+        if (string.IsNullOrWhiteSpace(userName)) return "";
+        var name = userName.Trim();
+        return _TryReadAccountFile(Path.Combine(AccountsDirectory, name + ".json"), out var saved) && saved != null
+            ? saved.Email : _BuildAccountEmail(name);
+    }
 
     /// <summary>
     /// 把用户名转换为合法的邮箱本地部分：转小写后仅保留 <c>[a-z0-9._-]</c>，

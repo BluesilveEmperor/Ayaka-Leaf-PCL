@@ -79,14 +79,19 @@ public static partial class OverleafProjectContentService
     /// <summary>容器内 doc-updater 端口（写负载中转与 curl 通道，与 FolderSync 同款）。</summary>
     private const string DocUpdaterBase = "http://127.0.0.1:3003";
 
+    // 仅用于历史归属，与 export-permissions.cjs 中的虚拟作者一致，无登录账号或项目权限。
+    private const string McpHistoryAuthor = "0000000000006179616b616d";
+
     /// <summary>容器侧临时负载目录。</summary>
     private const string ContainerWorkDir = "/tmp/ayaka-sync";
 
-    /// <summary>zip 解包缓存 TTL。</summary>
+    /// <summary>zip 原始数据缓存 TTL。</summary>
     private static readonly TimeSpan ZipCacheTtl = TimeSpan.FromSeconds(20);
 
-    /// <summary>zip 解包缓存容量上限。</summary>
+    /// <summary>zip 原始数据缓存容量上限。</summary>
     private const int ZipCacheCapacity = 8;
+    private const int ZipCacheBytes = 32 * 1024 * 1024;
+    private static long _zipGeneration;
 
     /// <summary>编译等长请求的 HTTP 超时（秒）。</summary>
     private const int HttpTimeoutSeconds = 180;
@@ -98,12 +103,13 @@ public static partial class OverleafProjectContentService
     private static readonly HttpClient Http = CreateClient();
 
     private static readonly object ZipCacheGate = new();
-    private static readonly Dictionary<string, ZipCacheEntry> ZipCache = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, ZipCacheEntry> ZipCache = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// 进程内会话缓存：Overleaf 的 /login 限流为「每邮箱 10 次 / 120 秒」，
     /// 每次操作都重新登录会触发 429，必须复用同一个 overleaf.sid。
     /// </summary>
+    private static readonly SemaphoreSlim LoginGate = new(1, 1);
     private static readonly object SessionGate = new();
     private static string? _cachedSid;
     private static string? _cachedSidUser;
@@ -119,12 +125,7 @@ public static partial class OverleafProjectContentService
         return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(HttpTimeoutSeconds) };
     }
 
-    private sealed class ZipCacheEntry
-    {
-        public required DateTime CachedUtc;
-        public required Dictionary<string, string> Files;
-        public DirectoryInfo? TempDir;
-    }
+    private sealed record ZipCacheEntry(DateTime CachedUtc, string User, byte[] Bytes);
 
     // ==================== 离线语义（T009） ====================
 
@@ -155,7 +156,7 @@ public static partial class OverleafProjectContentService
         List<OverleafProjectInfo> projects;
         try
         {
-            projects = await OverleafProjectCatalog.ListAsync(ct).ConfigureAwait(false);
+            projects = await OverleafProjectCatalog.QueryAsync(projectId, ct).ConfigureAwait(false);
         }
         catch (InvalidOperationException)
         {
@@ -317,7 +318,9 @@ public static partial class OverleafProjectContentService
         await EnsureServiceRunningAsync().ConfigureAwait(false);
 
         var lines = (content ?? "").Replace("\r\n", "\n").Split('\n');
-        var payload = JsonSerializer.Serialize(new { lines, source });
+        var payload = source == "ayaka-mcp"
+            ? JsonSerializer.Serialize(new { lines, source, user_id = McpHistoryAuthor })
+            : JsonSerializer.Serialize(new { lines, source });
 
         var name = Guid.NewGuid().ToString("N");
         var localTemp = Path.Combine(Path.GetTempPath(), "ayaka-sync-" + name + ".json");
@@ -348,6 +351,7 @@ public static partial class OverleafProjectContentService
                 .ConfigureAwait(false);
             if (!curl.IsSuccess)
                 throw new InvalidOperationException("文档写入服务失败：" + curl.ErrorText.Trim());
+            InvalidateZip(projectId);
         }
         finally
         {
@@ -364,24 +368,24 @@ public static partial class OverleafProjectContentService
     /// </summary>
     public static async Task UploadFileAsync(
         string sid, string csrf, string projectId, string rootFolderId, string relPath, byte[] content,
-        CancellationToken ct = default)
+        CancellationToken ct = default, bool isMcp = false)
     {
         using var stream = new MemoryStream(content ?? Array.Empty<byte>(), writable: false);
-        await UploadCoreAsync(sid, csrf, projectId, rootFolderId, relPath, stream, ct).ConfigureAwait(false);
+        await UploadCoreAsync(sid, csrf, projectId, rootFolderId, relPath, stream, ct, isMcp).ConfigureAwait(false);
     }
 
     /// <summary>上传本地文件为项目新文件（multipart，语义同 <see cref="UploadFileAsync"/>）。</summary>
     public static async Task UploadFileFromPathAsync(
         string sid, string csrf, string projectId, string rootFolderId, string relPath, string localAbsPath,
-        CancellationToken ct = default)
+        CancellationToken ct = default, bool isMcp = false)
     {
         await using var stream = new FileStream(localAbsPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        await UploadCoreAsync(sid, csrf, projectId, rootFolderId, relPath, stream, ct).ConfigureAwait(false);
+        await UploadCoreAsync(sid, csrf, projectId, rootFolderId, relPath, stream, ct, isMcp).ConfigureAwait(false);
     }
 
     private static async Task UploadCoreAsync(
         string sid, string csrf, string projectId, string rootFolderId, string relPath, Stream stream,
-        CancellationToken ct)
+        CancellationToken ct, bool isMcp)
     {
         using var fileContent = new StreamContent(stream);
         fileContent.Headers.ContentType =
@@ -405,19 +409,21 @@ public static partial class OverleafProjectContentService
         };
         request.Headers.TryAddWithoutValidation("Cookie", "overleaf.sid=" + sid);
         request.Headers.TryAddWithoutValidation("X-CSRF-TOKEN", csrf);
+        if (isMcp) request.Headers.TryAddWithoutValidation("X-Ayaka-Source", "ayaka-mcp");
         request.Headers.TryAddWithoutValidation("Accept", "application/json");
 
         using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
             .ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            if ((int)response.StatusCode is 301 or 302 or 303 or 307 or 401 or 403)
-                InvalidateSession();
+            if (SessionExpired(response))
+                InvalidateSession(sid);
             var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             if ((int)response.StatusCode == 422 && body.Contains("duplicate", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("项目里已存在同名文件，上传被拒绝（可能已被其他协作者创建）。");
             throw new InvalidOperationException($"上传文件失败：服务端返回 HTTP {(int)response.StatusCode}");
         }
+        InvalidateZip(projectId);
     }
 
     // ==================== 会话 / CSRF / 项目 zip（T006） ====================
@@ -429,19 +435,19 @@ public static partial class OverleafProjectContentService
     /// </summary>
     public static async Task<string> LoginSessionAsync(CancellationToken ct = default)
     {
+        var userName = CurrentUser;
         await EnsureServiceRunningAsync().ConfigureAwait(false);
-        var userName = LocalUserSession.Instance.Current?.UserName ?? string.Empty;
-        lock (SessionGate)
-        {
-            if (!string.IsNullOrEmpty(_cachedSid) &&
-                string.Equals(_cachedSidUser, userName, StringComparison.Ordinal))
-                return _cachedSid!;
-        }
-
+        await LoginGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            RequireUser(userName);
+            lock (SessionGate)
+            {
+                if (!string.IsNullOrEmpty(_cachedSid) && _cachedSidUser == userName) return _cachedSid;
+            }
             var account = await AyakaleafAccountService.GetOrCreateAccountAsync(userName).ConfigureAwait(false);
             var sid = await AyakaleafAccountService.LoginWithRecoveryAsync(account).ConfigureAwait(false);
+            RequireUser(userName);
             lock (SessionGate)
             {
                 _cachedSid = sid;
@@ -453,7 +459,20 @@ public static partial class OverleafProjectContentService
         {
             throw new InvalidOperationException("登录 Overleaf 账号失败：" + ex.Message);
         }
+        finally { LoginGate.Release(); }
     }
+
+    private static string CurrentUser => LocalUserSession.Instance.Current?.UserName ?? string.Empty;
+
+    private static void RequireUser(string expected)
+    {
+        if (CurrentUser != expected) throw new InvalidOperationException("本地用户已切换，请重新操作。");
+    }
+
+    private static bool SessionExpired(HttpResponseMessage response) =>
+        response.StatusCode == HttpStatusCode.Unauthorized ||
+        ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is { } target &&
+         new Uri(response.RequestMessage!.RequestUri!, target).AbsolutePath.TrimEnd('/') == "/login");
 
     // 浏览器跳转和工作台导航不会像 API 请求一样在收到登录重定向后自动重试。
     private static readonly SemaphoreSlim NavigationGate = new(1, 1);
@@ -471,33 +490,28 @@ public static partial class OverleafProjectContentService
                 using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
                     .ConfigureAwait(false);
                 if (response.StatusCode == HttpStatusCode.OK) return sid;
-                var target = response.Headers.Location;
-                var loginRedirect = (int)response.StatusCode is >= 300 and < 400 && target != null &&
-                    new Uri(request.RequestUri!, target).AbsolutePath.TrimEnd('/') == "/login";
-                if (!loginRedirect && (int)response.StatusCode is not (401 or 403))
+                if (!SessionExpired(response))
                     throw new InvalidOperationException($"无法打开项目页（HTTP {(int)response.StatusCode}），请检查服务状态。");
 
-                lock (SessionGate)
-                {
-                    if (_cachedSid == sid) InvalidateSession();
-                }
+                InvalidateSession(sid);
             }
             throw new InvalidOperationException("登录后仍无法访问项目页，请检查账号状态。");
         }
         finally { NavigationGate.Release(); }
     }
 
-    /// <summary>使缓存会话失效（收到 401/403/登录跳转后调用，下一次取会话会重新登录）。</summary>
-    public static void InvalidateSession()
+    /// <summary>使缓存会话失效（收到 401/登录跳转后调用，下一次取会话会重新登录）。</summary>
+    public static void InvalidateSession(string? expectedSid = null)
     {
         lock (SessionGate)
         {
+            if (expectedSid != null && expectedSid != _cachedSid) return;
             _cachedSid = null;
             _cachedSidUser = null;
         }
     }
 
-    /// <summary>取会话 CSRF 令牌（<c>GET /user/settings</c> 解析 <c>ol-csrfToken</c>；失败返回 null）。</summary>
+    /// <summary>取会话 CSRF 令牌，登录过期或响应缺少令牌时返回 null。</summary>
     public static async Task<string?> GetSessionCsrfAsync(string sid, CancellationToken ct = default)
     {
         using var request = new HttpRequestMessage(
@@ -507,13 +521,33 @@ public static partial class OverleafProjectContentService
 
         using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
             .ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode) return null;
+        if (SessionExpired(response))
+        {
+            InvalidateSession(sid);
+            return null;
+        }
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException($"获取会话令牌失败：HTTP {(int)response.StatusCode}");
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         var match = Regex.Match(body, "ol-csrfToken\" content=\"([^\"]+)\"");
         return match.Success ? match.Groups[1].Value : null;
     }
 
-    /// <summary>下载项目 zip 原始字节；<paramref name="sid"/> 失效（30x/401/403）时自动重登一次。</summary>
+    // 仅在提交写请求之前重取会话，避免重放已经生效的上传。
+    internal static async Task<(string Sid, string Csrf)> GetUploadSessionAsync(CancellationToken ct)
+    {
+        var user = CurrentUser;
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            var sid = await LoginSessionAsync(ct).ConfigureAwait(false);
+            var csrf = await GetSessionCsrfAsync(sid, ct).ConfigureAwait(false);
+            RequireUser(user);
+            if (!string.IsNullOrEmpty(csrf)) return (sid, csrf);
+        }
+        throw new InvalidOperationException("获取会话令牌失败，请检查登录及服务状态。");
+    }
+
+    /// <summary>下载项目 zip 原始字节；<paramref name="sid"/> 失效（登录跳转/401）时自动重登一次。</summary>
     public static async Task<byte[]> DownloadProjectZipAsync(
         string sid, string projectId, CancellationToken ct = default)
     {
@@ -533,9 +567,9 @@ public static partial class OverleafProjectContentService
                 return buffer.ToArray();
             }
 
-            if (attempt == 0 && ((int)response.StatusCode is 301 or 302 or 303 or 307 or 401 or 403))
+            if (attempt == 0 && SessionExpired(response))
             {
-                InvalidateSession();
+                InvalidateSession(sid);
                 sid = await LoginSessionAsync(ct).ConfigureAwait(false);
                 continue;
             }
@@ -551,92 +585,63 @@ public static partial class OverleafProjectContentService
         string projectId, string path, CancellationToken ct = default)
     {
         if (!IsDocFile(path)) return null;
-        var files = await GetZipFilesAsync(projectId, ct).ConfigureAwait(false);
-        if (!files.TryGetValue(path, out var absPath) || !File.Exists(absPath)) return null;
-        return await File.ReadAllTextAsync(absPath, ct).ConfigureAwait(false);
+        using var zip = await OpenProjectZipAsync(projectId, ct).ConfigureAwait(false);
+        var entry = FindEntry(zip, path);
+        if (entry == null) return null;
+        using var reader = new StreamReader(entry.Open(), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return await reader.ReadToEndAsync(ct).ConfigureAwait(false);
     }
 
-    /// <summary>取项目 zip 中文件的字节大小（用于二进制元数据；不可得返回 null）。</summary>
+    /// <summary>只读 ZIP 目录即可取得文件大小，无需解包二进制文件。</summary>
     public static async Task<long?> TryGetFileSizeAsync(string projectId, string path, CancellationToken ct = default)
     {
         try
         {
-            var files = await GetZipFilesAsync(projectId, ct).ConfigureAwait(false);
-            if (files.TryGetValue(path, out var absPath) && File.Exists(absPath))
-                return new FileInfo(absPath).Length;
+            using var zip = await OpenProjectZipAsync(projectId, ct).ConfigureAwait(false);
+            return FindEntry(zip, path)?.Length;
         }
-        catch
-        {
-            // 元数据获取失败不影响主流程
-        }
-        return null;
+        catch (Exception) when (!ct.IsCancellationRequested) { return null; }
     }
 
-    /// <summary>取项目 zip 解包文件字典（带 20s TTL、上限 8 项缓存）。</summary>
-    private static async Task<Dictionary<string, string>> GetZipFilesAsync(string projectId, CancellationToken ct)
+    private static ZipArchiveEntry? FindEntry(ZipArchive zip, string path) =>
+        zip.GetEntry(path) ?? zip.Entries.FirstOrDefault(e => !e.FullName.EndsWith('/') &&
+            string.Equals(NormalizeRelativePath(e.FullName), path, StringComparison.OrdinalIgnoreCase));
+
+    private static void InvalidateZip(string projectId)
     {
         lock (ZipCacheGate)
         {
-            if (ZipCache.TryGetValue(projectId, out var entry))
-            {
-                if (DateTime.UtcNow - entry.CachedUtc < ZipCacheTtl)
-                    return entry.Files;
-                ZipCache.Remove(projectId);
-                CleanupTempDir(entry.TempDir);
-            }
+            _zipGeneration++;
+            ZipCache.Remove(projectId);
         }
+    }
 
+    // 每个读取者有独立的流。写入期间开始的旧下载不能重新填充缓存。
+    private static async Task<ZipArchive> OpenProjectZipAsync(string projectId, CancellationToken ct)
+    {
+        var user = CurrentUser;
+        long generation;
+        byte[]? bytes = null;
+        lock (ZipCacheGate)
+        {
+            generation = _zipGeneration;
+            if (ZipCache.TryGetValue(projectId, out var entry) && entry.User == user &&
+                DateTime.UtcNow - entry.CachedUtc < ZipCacheTtl) bytes = entry.Bytes;
+        }
+        if (bytes != null) return new ZipArchive(new MemoryStream(bytes, false), ZipArchiveMode.Read);
         var sid = await LoginSessionAsync(ct).ConfigureAwait(false);
-        var bytes = await DownloadProjectZipAsync(sid, projectId, ct).ConfigureAwait(false);
-        var files = ExtractZipToTemp(bytes, out var tempDir);
-
+        bytes = await DownloadProjectZipAsync(sid, projectId, ct).ConfigureAwait(false);
+        RequireUser(user);
+        var archive = new ZipArchive(new MemoryStream(bytes, false), ZipArchiveMode.Read);
         lock (ZipCacheGate)
         {
-            while (ZipCache.Count >= ZipCacheCapacity)
-            {
-                var oldestKey = ZipCache.OrderBy(kv => kv.Value.CachedUtc).First().Key;
-                var oldest = ZipCache[oldestKey];
-                ZipCache.Remove(oldestKey);
-                CleanupTempDir(oldest.TempDir);
-            }
-            ZipCache[projectId] = new ZipCacheEntry
-            {
-                CachedUtc = DateTime.UtcNow,
-                Files = files,
-                TempDir = tempDir,
-            };
+            if (generation != _zipGeneration || bytes.Length > ZipCacheBytes) return archive;
+            ZipCache.Remove(projectId);
+            while (ZipCache.Count >= ZipCacheCapacity || ZipCache.Values.Sum(e => e.Bytes.Length) + bytes.Length > ZipCacheBytes)
+                ZipCache.Remove(ZipCache.MinBy(e => e.Value.CachedUtc).Key);
+            ZipCache[projectId] = new ZipCacheEntry(DateTime.UtcNow, user, bytes);
         }
-        return files;
-    }
-
-    private static Dictionary<string, string> ExtractZipToTemp(byte[] zipBytes, out DirectoryInfo? tempDir)
-    {
-        var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        tempDir = null;
-        if (zipBytes.Length == 0) return files;
-
-        tempDir = Directory.CreateTempSubdirectory("ayaka-mcp-zip-");
-        using var zip = new ZipArchive(new MemoryStream(zipBytes, writable: false), ZipArchiveMode.Read);
-        foreach (var entry in zip.Entries)
-        {
-            if (entry.FullName.EndsWith('/')) continue;
-            var relPath = NormalizeRelativePath(entry.FullName);
-            if (relPath is null) continue;
-            var target = Path.Combine(tempDir.FullName, relPath.Replace('/', Path.DirectorySeparatorChar));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            using (var source = entry.Open())
-            using (var target2 = File.Create(target))
-                source.CopyTo(target2);
-            files[relPath] = target;
-        }
-        return files;
-    }
-
-    private static void CleanupTempDir(DirectoryInfo? dir)
-    {
-        if (dir is null) return;
-        try { dir.Delete(recursive: true); }
-        catch { /* 临时目录清理失败不影响功能 */ }
+        return archive;
     }
 
     // ==================== 编译与产物（T007） ====================
@@ -660,7 +665,7 @@ public static partial class OverleafProjectContentService
                 // 会话可能已随服务重启失效：作废缓存并重试一次，仍失败再报错
                 if (attempt == 0)
                 {
-                    InvalidateSession();
+                    InvalidateSession(sid);
                     continue;
                 }
                 throw new InvalidOperationException("获取会话令牌失败：服务未就绪或会话已失效，请重启服务后重试。");
@@ -696,10 +701,9 @@ public static partial class OverleafProjectContentService
                 var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode)
                 {
-                    if (attempt == 0 &&
-                        ((int)response.StatusCode is 301 or 302 or 303 or 307 or 401 or 403))
+                    if (attempt == 0 && SessionExpired(response))
                     {
-                        InvalidateSession();
+                        InvalidateSession(sid);
                         continue;
                     }
                     throw new InvalidOperationException($"编译请求失败：服务端返回 HTTP {(int)response.StatusCode}");

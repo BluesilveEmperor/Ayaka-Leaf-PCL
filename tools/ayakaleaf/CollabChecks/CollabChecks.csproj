@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ayaka.CollabChecks</AssemblyName>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../../Plain Craft Launcher 2/metadata.json" LogicalName="PCL.metadata.json" />
+    <ProjectReference Include="../../../PCL.Core/PCL.Core.csproj" />
+  </ItemGroup>
+</Project>

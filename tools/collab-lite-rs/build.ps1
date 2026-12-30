@@ -23,6 +23,7 @@ try {
     & $cargo "+$toolchain" build --release
     if ($LASTEXITCODE -ne 0) { throw "cargo build 失败（$LASTEXITCODE）" }
     $exe = Join-Path $PSScriptRoot 'target\release\collab-lite.exe'
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../collab-lite/Update-CollabLite.ps1') -Destination (Split-Path -Parent $exe) -Force
 
     # 复制 EasyTier 组件到产物目录（优先本地 tools\collab-lite\easytier，其次构建缓存）
     $arch = if ($Platform -eq 'x64') { 'x86_64' } else { 'arm64' }

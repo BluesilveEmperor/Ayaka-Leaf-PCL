@@ -992,6 +992,7 @@ public static class AyakaleafService
             "<script nonce=\"$ayaka_csp_nonce\" src=\"" + BrowserInterfaceLanguageUri + "?v=" + scriptVersion + "\" defer></script>" +
             "<script nonce=\"$ayaka_csp_nonce\" src=\"" + PortableZipUri + "?v=" + scriptVersion + "\" defer></script>" +
             "<script nonce=\"$ayaka_csp_nonce\" src=\"" + BrowserDownloadShieldUri + "?v=" + scriptVersion + "\" defer></script>" +
+            "<script nonce=\"$ayaka_csp_nonce\" src=\"" + CollabPackagesUri + "?v=" + scriptVersion + "\" defer></script>" +
             (galleryReady ? BrowserGalleryService.ScriptTag : "") + "</head>';\n" +
             "sub_filter 'Overleaf Community Edition' '" + brand + "';\n" +
             "sub_filter 'DIGITAL SCIENCE' '" + brand + "';\n" +
@@ -1097,6 +1098,8 @@ public static class AyakaleafService
     private const string BrowserZipLibrary = "PCL.Core.Ayakaleaf.Assets.jszip.min.js";
     private const string BrowserZipLicense = "PCL.Core.Ayakaleaf.Assets.jszip.LICENSE.txt";
     private const string PortableZipUri = "/ayaka-portable-zip.js";
+    private const string CollabPackagesUri = "/ayaka-collab-packages.js";
+    private const string CollabPackagesResource = "PCL.Core.Ayakaleaf.Assets.collab-packages.js";
     private const string ZipLibraryUri = "/ayaka-jszip.js";
     private const string BrowserDownloadShieldResourceName = "PCL.Core.Ayakaleaf.Assets.download-shield-browser.js";
 
@@ -1185,6 +1188,7 @@ public static class AyakaleafService
             $"location = {BrowserInterfaceLanguageUri} {{\n    expires 10m;\n    charset utf-8;\n}}\n" +
             $"location = {BrowserDownloadShieldUri} {{\n    expires 10m;\n    charset utf-8;\n}}\n" +
             $"location = {PortableZipUri} {{\n    expires 10m;\n    charset utf-8;\n}}\n" +
+            $"location = {CollabPackagesUri} {{\n    expires 10m;\n    charset utf-8;\n}}\n" +
             $"location = {ZipLibraryUri} {{\n    expires 10m;\n    charset utf-8;\n}}\n" +
             // TLS 可达性探针（供 http→https 自守卫跳转脚本跨源探测）：
             // web 应用给所有响应加 Cross-Origin-Resource-Policy: same-origin，
@@ -1210,6 +1214,7 @@ public static class AyakaleafService
             BrowserDownloadShieldResourceName, BrowserDownloadShieldContainerPath, "浏览器下载防护脚本");
         const string root = "/overleaf/services/web/public";
         var zipOk = await TryWriteBrowserScriptAsync(BrowserPortableResource, root + PortableZipUri, "便携项目导出");
+        await TryWriteBrowserScriptAsync(CollabPackagesResource, root + CollabPackagesUri, "协作宏包管理");
         var library = ReadEmbeddedTextResource(BrowserZipLibrary);
         var license = ReadEmbeddedTextResource(BrowserZipLicense);
         if (string.IsNullOrWhiteSpace(library) || string.IsNullOrWhiteSpace(license)) return false;
@@ -1531,7 +1536,7 @@ public static class AyakaleafService
         try
         {
             var sb = new StringBuilder();
-            foreach (var name in new[] { BrowserInterfaceLanguageResourceName, BrowserDownloadShieldResourceName, BrowserPortableResource, BrowserZipLibrary })
+            foreach (var name in new[] { BrowserInterfaceLanguageResourceName, BrowserDownloadShieldResourceName, BrowserPortableResource, BrowserZipLibrary, CollabPackagesResource })
             {
                 var script = ReadEmbeddedTextResource(name);
                 if (!string.IsNullOrEmpty(script)) sb.Append(script);
@@ -1700,7 +1705,33 @@ public static class AyakaleafService
     /// </summary>
     public static async Task StartAsync(Action<string> progress, CancellationToken ct = default)
     {
-        using var operation = DiskMaintenanceService.BeginOperation();
+        using (DiskMaintenanceService.BeginOperation())
+            await StartCoreAsync(progress, ct);
+
+        // 服务已就绪。补装独立于启动超时，失败保留清单供下次启动重试。
+        PackageRestore = RestorePackagesAsync();
+    }
+
+    public static Task<string> PackageRestore { get; private set; } = Task.FromResult("");
+
+    private static async Task<string> RestorePackagesAsync()
+    {
+        try
+        {
+            var result = await PackageManagerService.RestoreAsync(CancellationToken.None).ConfigureAwait(false);
+            if (result.Success) return "";
+            LogWrapper.Warn("[Ayakaleaf] 宏包恢复失败：" + result.Output);
+            return result.Output;
+        }
+        catch (Exception ex)
+        {
+            LogWrapper.Warn(ex, "[Ayakaleaf] 宏包恢复异常");
+            return ex.Message;
+        }
+    }
+
+    private static async Task StartCoreAsync(Action<string> progress, CancellationToken ct)
+    {
         // 环境门禁（US2）：与部署同一套快速通道（就绪过后不再重复检测）
         await EnvironmentCheckService.EnsureReadyForDeployAsync(progress, ct);
 
@@ -1828,6 +1859,9 @@ public static class AyakaleafService
         if (created) Config.Ayakaleaf.ContainerProfile = profile;
         progress("检查项目下载和导出权限…");
         const string exportPatch = "/tmp/ayaka-export-permissions.cjs";
+        if (!await TryWriteBrowserScriptAsync("PCL.Core.Ayakaleaf.Assets.collab-packages.cjs",
+                "/tmp/ayaka-collab-packages.cjs", "协作宏包管理接口"))
+            throw new IOException("无法部署协作宏包管理接口。");
         if (!await TryWriteBrowserScriptAsync(
                 "PCL.Core.Ayakaleaf.Assets.export-permissions.cjs", exportPatch, "项目导出权限补丁"))
             throw new IOException("无法部署项目导出权限补丁。");

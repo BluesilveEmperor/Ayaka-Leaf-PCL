@@ -1,7 +1,7 @@
 /*
  * Ayakaleaf 工作台编辑器联动
  * ---------------------------------------------------------------------------
- * 功能：在左侧代码栏里选中一段 LaTeX 公式代码时，右侧 PDF 渲染栏自动高亮
+ * 功能：在左侧代码栏里选中 LaTeX 公式或表格时，右侧 PDF 渲染栏自动高亮
  *      对应位置并滚动到那里。
  *
  * 实现思路（不新增接口，全部复用官方链路）：
@@ -52,6 +52,10 @@
   const SAME_SELECTION_QUIET_MS = 1200
   // 超长选区（全选、大段复制）不处理
   const MAX_SELECTION_CHARS = 4000
+  const TABLE_ENVS = new Set([
+    'table', 'table*', 'sidewaystable', 'sidewaystable*', 'tabular', 'tabular*',
+    'tabularx', 'tabulary', 'longtable', 'xltabular', 'ltablex', 'tblr', 'longtblr', 'talltblr'
+  ])
 
   // 数学环境（\begin{...} 形式），这些环境内部天然处于数学模式
   const MATH_ENVS = new Set([
@@ -109,10 +113,12 @@
 
       // 反斜杠：命令、转义、定界符
       if (code === 92) {
-        if (text.startsWith('\\begin{', i)) {
-          const braceEnd = text.indexOf('}', i + 7)
+        if (text.startsWith('\\begin', i)) {
+          let brace = i + 6
+          while (/\s/.test(text[brace])) brace++
+          const braceEnd = text[brace] === '{' ? text.indexOf('}', brace + 1) : -1
           if (braceEnd > 0) {
-            const name = text.slice(i + 7, braceEnd).trim()
+            const name = text.slice(brace + 1, braceEnd).trim()
             if (SKIP_ENVS.has(name)) {
               const endToken = '\\end{' + name + '}'
               const endIdx = text.indexOf(endToken, braceEnd)
@@ -120,7 +126,7 @@
               continue
             }
             stack.push({
-              kind: MATH_ENVS.has(name) ? 'env' : 'other',
+              kind: TABLE_ENVS.has(name) ? 'table' : MATH_ENVS.has(name) ? 'env' : 'other',
               name,
               start: i
             })
@@ -129,11 +135,13 @@
           }
         }
 
-        if (text.startsWith('\\end{', i)) {
-          const braceEnd = text.indexOf('}', i + 5)
+        if (text.startsWith('\\end', i)) {
+          let brace = i + 4
+          while (/\s/.test(text[brace])) brace++
+          const braceEnd = text[brace] === '{' ? text.indexOf('}', brace + 1) : -1
           if (braceEnd > 0) {
-            const name = text.slice(i + 5, braceEnd).trim()
-            popTo(entry => (entry.kind === 'env' || entry.kind === 'other') && entry.name === name, braceEnd + 1)
+            const name = text.slice(brace + 1, braceEnd).trim()
+            popTo(entry => entry.name === name, braceEnd + 1)
             i = braceEnd + 1
             continue
           }
@@ -286,13 +294,42 @@
   // 一次同步最多合并多少个公式（选区很大时防止请求风暴）
   const MAX_SYNC_LINES = 8
 
+  // 浮动体的 begin/end 常映射到正文。优先取实际数据行，并保留首尾、
+  // 表题和 tabular 的闭合行（TeX 在这里打包整表）。长表按行均匀采样。
+  function tableSelection(doc, text, ranges, from, to) {
+    const tables = ranges.filter(r => r.kind === 'table' && r.to > from && r.from < to)
+    if (!tables.length) return null
+    const blank = s => !s.replace(/%[^\n]*|\\label\s*\{[^{}]*\}/g, '').trim()
+    const whole = tables.find(r => from <= r.from && to >= r.to &&
+      blank(text.slice(from, r.from)) && blank(text.slice(r.to, to)))
+    const table = whole || tables.findLast(r => from >= r.from && to <= r.to &&
+      /[\n&]|\\\\/.test(text.slice(from, to)) &&
+      !ranges.some(m => m.kind !== 'table' && from >= m.from && to <= m.to))
+    if (!table) return null
+    const start = doc.lineAt(table.from).number
+    const rows = [], anchors = []
+    const source = text.slice(table.from, table.to).split('\n')
+    source.forEach((raw, i) => {
+      const s = raw.replace(/(^|[^\\])%.*/, '$1').trim()
+      if (/\\caption\*?\s*[\[{]|\\end\s*\{(?:tabular\*?|tabularx|tabulary|tblr|talltblr)\}/.test(s)) anchors.push(start + i)
+      if (/(^|[^\\])&|\\\\|\\tabularnewline/.test(s)) rows.push(start + i)
+    })
+    const lines = new Set([rows[0] ?? anchors[0] ?? start])
+    if (rows.length) lines.add(rows[rows.length - 1])
+    for (const line of anchors) if (lines.size < MAX_SYNC_LINES) lines.add(line)
+    const n = Math.min(rows.length - 2, MAX_SYNC_LINES - lines.size)
+    for (let i = 1; i <= n; i++) lines.add(rows[Math.round(i * (rows.length - 1) / (n + 1))])
+    return { lines: [...lines], rows }
+  }
+
   // 标记「这次同步由公式选区触发」，Part C（行内公式收窄）读取后清除；
   // 工具栏/光标移动触发的同步不打标记，保持官方行为。
   // lines：选区命中的全部公式起始行（一次同步多个公式时由 Part A2 合并响应）。
-  function markFormulaSync(line, lines) {
+  function markFormulaSync(line, lines, table = null) {
     try {
       window.__ayakaFormulaSyncPending = {
         line: line ?? null,
+        table,
         lines: Array.isArray(lines) && lines.length > 0 ? lines.slice(0, MAX_SYNC_LINES) : null,
         at: Date.now()
       }
@@ -306,10 +343,14 @@
   // 实测最终用的是「选区末端」（选中前两张图只亮第二张）。所以在派发事件的同时
   // 先把目标行记进公式标记，由 inject 的 fetch 包装直接改写请求里的 line 参数
   // （见 forcedSyncUrl），行号不再依赖事件竞态。
-  function dispatchSyncAt(row, column, srcLine, lines) {
-    markFormulaSync(srcLine, lines)
+  function dispatchSyncAt(view, row, column, srcLine, lines) {
+    const { doc, selection } = view.state
     window.dispatchEvent(new CustomEvent('cursor:editor:update', { detail: { row, column } }))
     window.setTimeout(() => {
+      if (view !== getEditorView() || doc !== view.state.doc ||
+          selection.main.from !== view.state.selection.main.from ||
+          selection.main.to !== view.state.selection.main.to) return
+      markFormulaSync(srcLine, lines)
       dispatchSyncToPdf()
     }, AFTER_CURSOR_UPDATE_MS)
   }
@@ -334,10 +375,22 @@
     if (!selectionInsideEditor(view)) return
 
     const { from, to } = view.state.selection.main
-    if (to - from < 1 || to - from > MAX_SELECTION_CHARS) return
+    if (to - from < 1 || to - from > 100000) return
 
     const docText = view.state.doc.toString()
-    const ranges = collectMathRanges(docText)
+    const all = collectMathRanges(docText)
+    const table = tableSelection(view.state.doc, docText, all, from, to)
+    if (table) {
+      const key = 'table:' + from + ':' + to + ':' + docText.length
+      if (key === lastKey && Date.now() - lastKeyAt < SAME_SELECTION_QUIET_MS) return
+      lastKey = key
+      lastKeyAt = Date.now()
+      markFormulaSync(table.lines[0], table.lines, table)
+      dispatchSyncToPdf()
+      return
+    }
+    if (to - from > MAX_SELECTION_CHARS) return
+    const ranges = all.filter(r => r.kind !== 'table')
 
     // 选区起点在公式内，或选区覆盖了某个公式，都算命中
     const overlapping = ranges.filter(range => range.to > from && range.from < to)
@@ -373,7 +426,7 @@
 
     const line = view.state.doc.lineAt(target)
     reportSelection(view, from, to, head, lines, line.number)
-    dispatchSyncAt(line.number - 1, target - line.from, line.number, lines)
+    dispatchSyncAt(view, line.number - 1, target - line.from, line.number, lines)
   }
 
   function scheduleRun() {
@@ -423,7 +476,7 @@
 
   // 注入版本号：宿主把 [ayaka-sync] 诊断经 postMessage 写进 PCL 日志，
   // 用来确认「跑的是哪一版脚本」以及每次同步的过滤结果
-  const BRIDGE_VERSION = '10'
+  const BRIDGE_VERSION = '11'
 
   // 诊断上报：控制台 + 宿主日志两条路（宿主日志在 设置 → 日志 里可导出）
   function report(text) {
@@ -635,9 +688,10 @@
     return i < 0 ? p : p.slice(i + 1)
   }
 
-  // 极简 synctex 解析：只取 Input / 页定界 / math 锚点三类记录
+  // 收集行盒供跨页表格使用，避免为每一行单独访问 /sync/code。
   function parseSynctex(text) {
     const fileTag = new Map() // basename → tag
+    const boxes = new Map()
     const regions = new Map() // 'tag:line' → [{x0, x1, y, page}]（sp 单位）
     const lines = text.split('\n')
     let page = 0
@@ -648,7 +702,10 @@
       if (c0 === 73 /* 'I' */) {
         if (ln.startsWith('Input:')) {
           const m = /^Input:(\d+):(.+)$/.exec(ln)
-          if (m) fileTag.set(basename(m[2]), +m[1])
+          if (m) {
+            const key = basename(m[2])
+            fileTag.set(key, fileTag.has(key) && fileTag.get(key) !== +m[1] ? null : +m[1])
+          }
         }
         continue
       }
@@ -658,6 +715,15 @@
           page = +m[1]
           open = null
         }
+        continue
+      }
+      if (c0 === 40 /* '(' */ && page > 0) {
+        const m = /^\((\d+),(\d+)(?:,\d+)?:(-?\d+),(-?\d+):(\d+),(\d+),(\d+)/.exec(ln)
+        if (!m || +m[5] === 0 || +m[6] + +m[7] === 0) continue
+        const key = m[1] + ':' + m[2]
+        if (!boxes.has(key)) boxes.set(key, [])
+        boxes.get(key).push({ page, h: +m[3] * SP_TO_BP, v: (+m[4] + +m[7]) * SP_TO_BP,
+          width: +m[5] * SP_TO_BP, height: (+m[6] + +m[7]) * SP_TO_BP })
         continue
       }
       if (c0 === 36 /* '$' */) {
@@ -684,7 +750,7 @@
         }
       }
     }
-    return { fileTag, regions }
+    return { fileTag, regions, boxes }
   }
 
   async function fetchSynctexParse(buildId) {
@@ -754,10 +820,10 @@
   }
 
   // 行盒收窄主逻辑；不满足任何前提时原样返回输入
-  async function narrowWithSynctex(rects, syncUrl) {
+  async function narrowWithSynctex(rects, syncUrl, selected = consumeFormulaFlag(syncQueryParam(syncUrl, 'line'))) {
     if (!Array.isArray(rects) || rects.length === 0) return rects
     const lineStr = syncQueryParam(syncUrl, 'line')
-    if (!consumeFormulaFlag(lineStr)) return rects
+    if (!selected) return rects
 
     const buildId = syncQueryParam(syncUrl, 'buildId')
     const file = syncQueryParam(syncUrl, 'file')
@@ -872,7 +938,7 @@
    * 所以选中多张 tikzpicture / 多个公式时只能亮其中一个。这里对选区内的其余
    * 公式各自补发一次 /sync/code（同 file/buildId/editorId，只换 line），把
    * 返回的矩形并进首个响应，前端一次渲染就会全部高亮。
-   * 失败/超时一律降级为「只亮首个公式」，不影响主流程。
+   * 超时只合并已完成的结果，不丢弃已取得的表格首尾行。
    * ------------------------------------------------------------------ */
 
   const MULTI_SYNC_TIMEOUT_MS = 1500
@@ -885,17 +951,9 @@
     return flag.lines.filter(line => line !== primary)
   }
 
-  function clearFormulaFlag() {
-    try {
-      delete window.__ayakaFormulaSyncPending
-    } catch {
-      // ignore
-    }
-  }
-
-  function fetchSyncRects(url, line) {
+  function fetchSyncRects(url, line, signal) {
     const target = url.replace(/([?&]line=)[^&]*/, '$1' + line)
-    return origFetch(target, { credentials: 'same-origin' })
+    return origFetch(target, { credentials: 'same-origin', signal })
       .then(resp => {
         if (!resp || !resp.ok) return []
         return resp.json().then(data => (data && Array.isArray(data.pdf) ? data.pdf : []))
@@ -905,12 +963,18 @@
 
   function mergeExtraSyncRects(url, primaryRects, extraLines) {
     if (extraLines.length === 0) return Promise.resolve(primaryRects)
-    const all = Promise.all(extraLines.map(line => fetchSyncRects(url, line)))
+    const parts = []
+    const controller = new AbortController()
+    let timerId
+    const all = Promise.all(extraLines.map(async line => {
+      parts.push(await fetchSyncRects(url, line, controller.signal))
+    }))
     const timeout = new Promise(resolve => {
-      window.setTimeout(() => resolve(null), MULTI_SYNC_TIMEOUT_MS)
+      timerId = window.setTimeout(() => resolve(null), MULTI_SYNC_TIMEOUT_MS)
     })
-    return Promise.race([all, timeout]).then(parts => {
-      if (!parts) return primaryRects // 超时：只用首个公式的矩形
+    return Promise.race([all, timeout]).then(() => {
+      window.clearTimeout(timerId)
+      controller.abort()
       let merged = primaryRects.slice()
       for (const part of parts) {
         if (Array.isArray(part) && part.length > 0) merged = merged.concat(part)
@@ -919,10 +983,47 @@
     })
   }
 
+  // 表格需要包含整行与整表盒，不能套用公式的行盒剔除、300bp 上限或 $ 收窄。
+  // 每页单独合并，v 是下沿，最后再由 toTopEdge 统一换算。
+  async function tableRects(raw, table, url) {
+    const pages = new Map()
+    function add(r) {
+      if (!r || ![r.page, r.h, r.v, r.width, r.height].every(Number.isFinite) ||
+          r.page <= 0 || r.width < EPS || r.height < EPS) return
+      const p = pages.get(r.page)
+      if (!p) {
+        pages.set(r.page, { page: r.page, h: r.h, v: r.v, width: r.width, height: r.height })
+        return
+      }
+      const right = Math.max(p.h + p.width, r.h + r.width)
+      const top = Math.min(p.v - p.height, r.v - r.height)
+      p.h = Math.min(p.h, r.h)
+      p.v = Math.max(p.v, r.v)
+      p.width = right - p.h
+      p.height = p.v - top
+    }
+    for (const r of raw) add(r)
+    const build = syncQueryParam(url, 'buildId')
+    if (synctexCache.has(build)) {
+      const parsed = await Promise.race([synctexCache.get(build),
+        new Promise(resolve => window.setTimeout(() => resolve(null), 300))])
+      const tag = parsed?.fileTag.get(basename(syncQueryParam(url, 'file').replace(/\+/g, ' ')))
+      if (tag) {
+        for (const line of table.rows) {
+          for (const box of parsed.boxes.get(tag + ':' + line) || []) add(box)
+        }
+      }
+    }
+    return [...pages.values()].sort((a, b) => a.page - b.page)
+  }
+
   // 包装 window.fetch：
   //  - /sync/code 命中时先按公式选区改写 line，再消歧 + （选区触发的）行内公式收窄；
   //  - compile 响应只旁路记录 synctex.gz URL，本身原样透传；
   //  - 其余请求原样透传。
+  // 前端会按响应到达顺序整批替换高亮。旧请求晚到时保留已展示的新选区。
+  let syncSequence = 0
+  let lastHighlight = null
   const origFetch = window.fetch
   if (typeof origFetch === 'function') {
     window.fetch = function (input, init) {
@@ -932,7 +1033,7 @@
         const forced = forcedSyncUrl(url)
         if (forced && forced !== url) {
           url = forced
-          requestInput = forced
+          requestInput = typeof Request !== 'undefined' && input instanceof Request ? new Request(forced, input) : forced
         }
       }
       const isSync = SYNC_CODE_URL_RE.test(url)
@@ -948,6 +1049,14 @@
         promise.then(noteCompileResponse).catch(() => {})
       }
       if (!isSync) return promise
+      const sequence = ++syncSequence
+      const project = url.split('/sync/code')[0]
+
+      // 在请求发出时固定选区，响应到达时用户可能已经选择了另一处公式。
+      const flag = window.__ayakaFormulaSyncPending
+      const table = flag?.table && Date.now() - flag.at <= FORMULA_FLAG_TTL_MS ? flag.table : null
+      const extraLines = flag && Date.now() - flag.at <= FORMULA_FLAG_TTL_MS ? takeExtraSyncLines(url) : []
+      const selected = consumeFormulaFlag(syncQueryParam(url, 'line'))
 
       return promise.then(resp => {
         if (!resp || !resp.ok) return resp
@@ -959,8 +1068,6 @@
         return clone.json().then(async data => {
           if (!data || !Array.isArray(data.pdf)) return resp
           // 选区命中多个公式：先把其余公式的矩形并进来，再统一消歧/换算
-          const extraLines = takeExtraSyncLines(url)
-          if (extraLines.length > 0) clearFormulaFlag()
           let merged = data.pdf
           if (extraLines.length > 0) {
             merged = await mergeExtraSyncRects(url, data.pdf, extraLines)
@@ -969,13 +1076,18 @@
               `(line ${[syncQueryParam(url, 'line')].concat(extraLines).join(',')}) → ${merged.length} 条`
             )
           }
-          let filtered = disambiguatePdfRects(merged)
+          let filtered = table ? await tableRects(merged, table, url) : disambiguatePdfRects(merged)
           // 多公式合并时不收窄：收窄只对单个公式的 math 锚点成立
-          if (extraLines.length === 0) filtered = await narrowWithSynctex(filtered, url)
+          if (!table && extraLines.length === 0) filtered = await narrowWithSynctex(filtered, url, selected)
           // 最后一步：v 换算成「上沿」再交给前端（见 toTopEdge 注释）
-          const output = filtered.map(toTopEdge)
+          let output = filtered.map(toTopEdge)
+          if (lastHighlight?.project === project && lastHighlight.sequence > sequence) {
+            output = lastHighlight.output
+          } else {
+            lastHighlight = { sequence, project, output: output.length ? output : data.pdf }
+            if (output.length === 0) return resp
+          }
           logSync(url, merged, output)
-          if (output.length === 0) return resp
 
           const headers = new Headers(resp.headers)
           headers.delete('content-length')

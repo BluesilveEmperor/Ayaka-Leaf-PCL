@@ -7,7 +7,7 @@
     PanScroll="{Binding ElementName=PanBack}">
     <local:MyScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="PanBack">
         <StackPanel x:Name="PanMain" Margin="25,25,25,10">
-            <local:MyCard Margin="0,0,0,15" Title="协作状态">
+            <local:MyCard Margin="0,0,0,15" Title="协作状态" UseAnimation="False">
                 <StackPanel Margin="20,40,20,15">
                     <TextBlock x:Name="LabStatus" TextWrapping="Wrap" FontSize="13" Text="未开启协作。" />
                     <TextBlock x:Name="LabNodes" Margin="0,6,0,0" FontSize="12" Opacity="0.7"
@@ -37,6 +37,9 @@
                                        Text="开启协作后，把邀请码发给队友，即可共享本机的 Ayakaleaf 服务。无需公网 IP 或端口映射。" />
                             <TextBlock Margin="0,9,0,0" TextWrapping="Wrap" Opacity="0.8" FontSize="12"
                                        Text="队友配对成功后，在上方「网络成员」中复制对应邮箱，到项目「分享」中邀请该队友。" />
+                            <TextBlock x:Name="LabPackages" Margin="0,9,0,0" TextWrapping="Wrap" FontSize="12" />
+                            <local:MyButton Text="查看宏包操作记录" Height="30" Width="152" HorizontalAlignment="Left"
+                                            Margin="0,8,0,0" Click="BtnPackageLog_Click" />
                             <TextBlock Margin="0,9,0,0" TextWrapping="Wrap" Opacity="0.7" FontSize="12"
                                        Text="协作流量可能经公共节点中转，文档内容不会在节点明文传输。请仅向可信的队友分享邀请码。" />
                         </StackPanel>

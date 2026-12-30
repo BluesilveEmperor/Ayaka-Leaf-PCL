@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -142,6 +144,27 @@ public static class CollabGuestAccountStore
             // JSON 损坏、IO 失败、Base64 非法或 DPAPI 解密失败：统一按「不可用」处理，走重新开户
             return null;
         }
+    }
+
+    // 邀请码会变，邮箱却只与显示名、实例有关。同一邮箱也能在不同房主处注册，
+    // 因此仅向用户提示旧码前缀，确认是同一房主才允许把旧凭据送往新地址。
+    internal static AyakaleafAccount? SelectPrevious(string email, string? excludedPassword,
+        Func<string, string, bool>? confirm, System.Threading.CancellationToken ct)
+    {
+        if (confirm is null || !IsCollabAccount(email) || !Directory.Exists(CredentialsDirectory)) return null;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in new DirectoryInfo(CredentialsDirectory).GetFiles("*.json")
+                     .OrderByDescending(f => f.LastWriteTimeUtc))
+        {
+            ct.ThrowIfCancellationRequested();
+            var key = Path.GetFileNameWithoutExtension(file.Name);
+            if (key.Length != 16 || !CollabCode.TryParse(key, out var code)) continue;
+            var saved = TryLoadCredential(code);
+            if (saved is null || !email.Equals(saved.Email, StringComparison.OrdinalIgnoreCase) ||
+                saved.Password == excludedPassword || !seen.Add(saved.Password)) continue;
+            if (confirm(email, key[..4])) return saved;
+        }
+        return null;
     }
 
     /// <summary>

@@ -76,8 +76,18 @@ internal static class Checks
         foreach (var row in json.RootElement.EnumerateArray())
         foreach (var variant in row.GetProperty("options").EnumerateObject())
         {
-            if (!variant.Value.TryGetProperty("id", out var prop)) continue;
+            var option = variant.Value;
+            bool local = option.TryGetProperty("id", out var prop);
+            bool noUpstream = option.TryGetProperty("noUpstream", out var flag) && flag.GetBoolean();
+            // 本地示例可以链接文档类说明，但不能同时标为无上游和提供上游发布包。
+            Require(noUpstream
+                ? local && !option.TryGetProperty("download", out _)
+                : option.TryGetProperty("source", out var source) && !string.IsNullOrWhiteSpace(source.GetString()),
+                $"template source: {row.GetProperty("key").GetString()}/{variant.Name}");
+            if (!local) continue;
             string id = prop.GetString()!;
+            Require(noUpstream == (TemplateLibraryService.GetTemplate(id) != null ||
+                id is "jr-zhimg" or "jr-zhmath" or "jr-zhreview"), "upstream label " + id);
             Require(ids.Add(id), "duplicate ID");
             var info = TemplateLibraryService.GetGalleryTemplate(id)!;
             if (id.StartsWith("jr-"))
@@ -86,10 +96,39 @@ internal static class Checks
             using var zip = new ZipArchive(new MemoryStream(TemplateLibraryService.ExportProjectZip(info)));
             Require(zip.GetEntry("main.tex") != null && zip.GetEntry("template.json") == null &&
                 zip.GetEntry("preview.png") == null, "export " + id);
+            if (row.GetProperty("kind").GetString() == "school")
+            {
+                if (id == "xjnu-master")
+                {
+                    Require(option.GetProperty("source").GetString() == "https://ctan.org/pkg/ctex", "ctexbook source");
+                    foreach (var file in new[] { "cover.jpg", "layout.tex", "info.tex" })
+                        Require(zip.GetEntry(file) != null && zip.GetEntry("academic/" + file) != null,
+                            "master cover variants " + file);
+                }
+                else if (id is "lsu-bachelor" or "xjnu-bachelor")
+                {
+                    var revision = option.GetProperty("revision").GetString()!;
+                    using var readme = new StreamReader(zip.GetEntry("README.md")!.Open());
+                    Require(revision.Length == 40 && readme.ReadToEnd().Contains(
+                        option.GetProperty("source").GetString()!.Replace("/tree/main/", $"/tree/{revision}/")),
+                        "collection source " + id);
+                    Require(zip.GetEntry(option.GetProperty("package").GetString() + ".cls") != null &&
+                        zip.GetEntry("references.bib") != null && zip.GetEntry("main.pdf") == null &&
+                        (id == "lsu-bachelor" ? zip.GetEntry("figures/example-figure.pdf") != null :
+                            zip.GetEntry("xjnuthesis.sty") != null && zip.GetEntry("figures/xjnu-cover-logo.pdf") != null),
+                        "collected project " + id);
+                }
+                else
+                {
+                    Require(new Uri(row.GetProperty("classRepo").GetString()!).Host is "github.com" or "codeberg.org",
+                        "document class repository " + id);
+                }
+            }
         }
-        Require(ids.Count == 63 && TemplateLibraryService.GetTemplates().Count == 5, "registry scope");
+        Require(ids.Count == 66 && ids.Contains("xjnu-master") && ids.Contains("lsu-bachelor") && ids.Contains("xjnu-bachelor") &&
+            TemplateLibraryService.GetTemplates().Count == 5, "registry scope");
         Require(TemplateLibraryService.GetGalleryTemplate("../pku-master") == null, "invalid id");
-        Console.WriteLine("PASS: 63 resource exports and startup scope");
+        Console.WriteLine($"PASS: {ids.Count} resource exports, template sources and startup scope");
         CheckBrowserGallery(ids);
         CheckPipeline().GetAwaiter().GetResult();
         app.Shutdown();

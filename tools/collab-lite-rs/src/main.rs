@@ -2,6 +2,7 @@
 mod backend;
 mod dpapi;
 mod model;
+mod update;
 
 use backend::Backend;
 use model::{Cmd, Kind, Model, Phase};
@@ -43,6 +44,7 @@ struct Inputs {
 }
 
 struct App {
+    update: update::Update,
     backend: Backend,
     inputs: Inputs,
     clipboard: Option<arboard::Clipboard>,
@@ -61,6 +63,7 @@ impl App {
             .unwrap_or_default();
 
         Self {
+            update: update::Update::new(),
             backend: Backend::start(base_dir),
             inputs: Inputs {
                 code: String::new(),
@@ -97,7 +100,11 @@ impl eframe::App for App {
                 w, if ready { 530.0 } else { 302.0 },
             )));
         }
-        title_bar(ctx);
+        if self.update.poll() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+        title_bar(ctx, &mut self.update, matches!(snapshot.phase, Phase::Idle | Phase::Error));
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::none()
@@ -124,7 +131,9 @@ impl eframe::App for App {
                         if snapshot.phase != Phase::Ready || !ctx.input(|i| i.focused) {
                             self.inputs.reveal = false;
                         }
-                        join_card(ui, &mut self.inputs, &mut self.clipboard, &self.backend, &snapshot);
+                        ui.add_enabled_ui(!self.update.installing, |ui| {
+                            join_card(ui, &mut self.inputs, &mut self.clipboard, &self.backend, &snapshot);
+                        });
                         if snapshot.open_port.is_some() {
                             status_card(ui, &snapshot, &mut self.inputs, &self.backend);
                         } else {
@@ -159,7 +168,7 @@ fn main() -> eframe::Result<()> {
 
 // ==================== 主题 / 通用 ====================
 
-fn title_bar(ctx: &egui::Context) {
+fn title_bar(ctx: &egui::Context, update: &mut update::Update, idle: bool) {
     use egui::{Align2, Color32, FontId, Sense, ViewportCommand};
     let blue = Color32::from_rgb(0, 179, 249);
     egui::TopBottomPanel::top("ayaka")
@@ -168,16 +177,24 @@ fn title_bar(ctx: &egui::Context) {
         .show(ctx, |ui| {
             let rect = ui.max_rect();
             let mut drag = rect;
-            drag.max.x -= 82.0;
+            drag.max.x -= 202.0;
             if ui.interact(drag, ui.id().with("drag"), Sense::drag()).drag_started() {
                 ctx.send_viewport_cmd(ViewportCommand::StartDrag);
             }
             let p = ui.painter();
             p.text(rect.left_center() + egui::vec2(16.0, 0.0), Align2::LEFT_CENTER,
                 "Ayaka", FontId::proportional(18.0), Color32::WHITE);
-            let pill = egui::Rect::from_center_size(rect.center(), egui::vec2(104.0, 29.0));
+            let center = rect.center().x.min(rect.right() - 260.0);
+            let pill = egui::Rect::from_center_size(egui::pos2(center, rect.center().y), egui::vec2(104.0, 29.0));
             p.rect_filled(pill, 15.0, Color32::WHITE);
             p.text(pill.center(), Align2::CENTER_CENTER, "协作轻量端", FontId::proportional(14.0), ACCENT);
+            let hit = egui::Rect::from_center_size(rect.right_center() - egui::vec2(142.0, 0.0), egui::vec2(120.0, 32.0));
+            let enabled = update.enabled(idle);
+            let response = ui.interact(hit, ui.id().with("update"), if enabled { Sense::click() } else { Sense::hover() })
+                .on_hover_text(update.hint());
+            if response.hovered() && enabled { p.rect_filled(hit, 6.0, Color32::from_white_alpha(42)); }
+            p.text(hit.center(), Align2::CENTER_CENTER, &update.label, FontId::proportional(14.0), Color32::WHITE);
+            if enabled && response.clicked() { update.start(); }
             for (offset, glyph, command) in [
                 (60.0, "−", ViewportCommand::Minimized(true)),
                 (24.0, "×", ViewportCommand::Close),

@@ -23,6 +23,9 @@ public partial class PageCollab
     {
         InitializeComponent();
         _session = CollabService.GetOrCreateSession();
+        _session.ConfirmPreviousHost = static (email, prefix) => Application.Current.Dispatcher.Invoke(() =>
+            ModMain.MyMsgBox($"本机曾用 {email} 加入 A/{prefix}-… 。\n\n如果这次是同一房主换了邀请码，可使用原密码登录并保留项目权限。不同房主请跳过，以免向对方发送原密码。",
+                "确认协作房主", "同一房主，使用原账号", "跳过") == 1);
         TextInvite.TextChanged += (_, _) => UpdateJoinButton();
         Loaded += PageCollab_Loaded;
         Unloaded += PageCollab_Unloaded;
@@ -58,6 +61,37 @@ public partial class PageCollab
             return;
         }
         Refresh();
+    }
+
+    private void AddMemberRow(string name, string details, string? email)
+    {
+        var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
+        if (email is not null)
+        {
+            var copy = new Button
+            {
+                Content = "复制邮箱", Padding = new Thickness(8, 3, 8, 3),
+                Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = "复制协作邮箱，用于分享项目",
+            };
+            copy.Click += (_, _) =>
+            {
+                try
+                {
+                    Clipboard.SetDataObject(email, true);
+                    HintService.Hint("已复制协作邮箱，可在项目「分享」中邀请该队友", HintType.Success);
+                }
+                catch (Exception ex) { HintService.Hint("复制失败：" + ex.Message, HintType.Error); }
+            };
+            DockPanel.SetDock(copy, Dock.Right);
+            row.Children.Add(copy);
+        }
+        row.Children.Add(new TextBlock
+        {
+            Text = name + details, FontSize = 12.5, Opacity = 0.9,
+            Margin = new Thickness(0, 2, 0, 2), TextWrapping = TextWrapping.Wrap,
+        });
+        PanMembers.Children.Add(row);
     }
 
     private void UpdateJoinButton()
@@ -101,11 +135,11 @@ public partial class PageCollab
         if (stage == CollabStage.Ready)
         {
             LabMembersTitle.Visibility = Visibility.Visible;
-            if (_session.Members.Count == 0)
+            if (_session.Members.Count == 0 && (role != CollabRole.Host || !_session.GuestLogins.Any()))
             {
                 PanMembers.Children.Add(new TextBlock
                 {
-                    Text = role == CollabRole.Host ? "暂无队友加入，把邀请码发给队友吧。" : "未发现其他成员。",
+                    Text = role == CollabRole.Host ? "暂未发现在线队友。" : "未发现其他成员。",
                     Opacity = 0.6,
                     FontSize = 12.5,
                     TextWrapping = TextWrapping.Wrap,
@@ -117,38 +151,7 @@ public partial class PageCollab
                 {
                     string link = member.IsDirect ? "直连" : "中继";
                     string latency = member.LatencyMs is double ms ? $"{ms:0}ms" : "—";
-                    var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
-                    if (member.GuestEmail is string email)
-                    {
-                        var copy = new Button
-                        {
-                            Content = "复制邮箱",
-                            Padding = new Thickness(8, 3, 8, 3),
-                            Margin = new Thickness(6, 0, 0, 0),
-                            VerticalAlignment = VerticalAlignment.Center,
-                            ToolTip = "复制队友提供的协作邮箱，用于分享项目",
-                        };
-                        copy.Click += (_, _) =>
-                        {
-                            try
-                            {
-                                Clipboard.SetDataObject(email, true);
-                                HintService.Hint("已复制协作邮箱，可在项目「分享」中邀请该队友", HintType.Success);
-                            }
-                            catch (Exception ex) { HintService.Hint("复制失败：" + ex.Message, HintType.Error); }
-                        };
-                        DockPanel.SetDock(copy, Dock.Right);
-                        row.Children.Add(copy);
-                    }
-                    row.Children.Add(new TextBlock
-                    {
-                        Text = $"{member.GuestEmail ?? member.Hostname}（{member.IPv4}）· {link} · {latency}",
-                        FontSize = 12.5,
-                        Opacity = 0.8,
-                        Margin = new Thickness(0, 2, 0, 2),
-                        TextWrapping = TextWrapping.Wrap,
-                    });
-                    PanMembers.Children.Add(row);
+                    AddMemberRow(member.GuestEmail ?? member.Hostname, $"（{member.IPv4}）· {link} · {latency}", member.GuestEmail);
                 }
             }
         }
@@ -157,6 +160,17 @@ public partial class PageCollab
             LabMembersTitle.Visibility = Visibility.Collapsed;
         }
 
+        if (role == CollabRole.Host && stage == CollabStage.Ready)
+        {
+            LabMembersTitle.Text = "网络成员与协作邮箱";
+            var logins = _session.GuestLogins.ToArray();
+            foreach (var email in logins.Where(e => !_session.Members.Any(m => m.GuestEmail == e)))
+                AddMemberRow(email, " · 本次协作已登录，在线状态未知", email);
+            if (logins.Length > 0 || _session.Members.Count > 0)
+                LabStatus.Text = $"协作进行中，网络成员 {_session.Members.Count} 人，本次已登录 {logins.Length} 个协作账号。";
+        }
+        else LabMembersTitle.Text = "网络成员";
+
         // 按钮
         BtnStartHost.IsEnabled = idle;
         UpdateJoinButton();
@@ -164,6 +178,9 @@ public partial class PageCollab
 
         // 房主：邀请码
         bool hostReady = role == CollabRole.Host && stage == CollabStage.Ready && _session.InviteCode is not null;
+        LabPackages.Text = hostReady && !_session.PackageHostReady
+            ? "登录邮箱通知和协作宏包管理正在连接。若持续未就绪，请用新版重启服务并重新开启协作。"
+            : "在线队友获得你项目的编辑权限后，可在编辑器中管理服务宏包。装卸影响全部项目，操作会在本机留存记录。";
         BtnStartHost.Visibility = hostReady ? Visibility.Collapsed : Visibility.Visible;
         LabInviteCode.Visibility = hostReady ? Visibility.Visible : Visibility.Collapsed;
         LabInviteCode.Text = _session.InviteCode ?? "";
@@ -213,6 +230,23 @@ public partial class PageCollab
             guestReady && _session.PairingState == CollabPairingState.Failed
                 ? Visibility.Visible
                 : Visibility.Collapsed;
+    }
+
+    private void BtnPackageLog_Click(object sender, MouseButtonEventArgs e)
+    {
+        var path = CollabSession.PackageLogPath;
+        if (!System.IO.File.Exists(path))
+        {
+            ModMain.MyMsgBox("还没有协作宏包操作记录。", "协作宏包");
+            return;
+        }
+        try
+        {
+            var info = new System.Diagnostics.ProcessStartInfo("notepad.exe") { UseShellExecute = false };
+            info.ArgumentList.Add(path);
+            System.Diagnostics.Process.Start(info);
+        }
+        catch (Exception ex) { ModMain.MyMsgBox($"无法打开记录：{ex.Message}\n{path}", "协作宏包"); }
     }
 
     private void BtnStartHost_Click(object sender, MouseButtonEventArgs e)

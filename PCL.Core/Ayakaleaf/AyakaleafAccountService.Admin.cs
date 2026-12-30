@@ -51,7 +51,7 @@ public sealed record ManagedAccount(
 /// </summary>
 public static partial class AyakaleafAccountService
 {
-    /// <summary>管理员操作串行化：共用 HttpClient 的 Cookie 容器，并发登录会互相踢掉会话。</summary>
+    /// <summary>管理员操作串行化，避免同时提交多项账号变更。</summary>
     private static readonly SemaphoreSlim AdminGate = new(1, 1);
 
     /// <summary>
@@ -61,10 +61,10 @@ public static partial class AyakaleafAccountService
         string query = "", CancellationToken ct = default)
     {
         var keyword = query.Trim();
-        return RunWithAdminAsync(async (csrf, token) =>
+        return RunWithAdminAsync(async (client, csrf, token) =>
         {
             var payload = JsonSerializer.Serialize(new AdminSearchRequest { Search = keyword });
-            using var doc = await _AdminPostJsonAsync(csrf, "/admin/users/search", payload, token).ConfigureAwait(false);
+            using var doc = await _AdminPostJsonAsync(client, csrf, "/admin/users/search", payload, token).ConfigureAwait(false);
             return _ParseAccounts(doc);
         }, ct);
     }
@@ -73,11 +73,11 @@ public static partial class AyakaleafAccountService
     public static Task SetServerAccountSuspendedAsync(string userId, bool suspended, CancellationToken ct = default)
     {
         RequireId(userId);
-        return RunWithAdminAsync(async (csrf, token) =>
+        return RunWithAdminAsync(async (client, csrf, token) =>
         {
             var payload = JsonSerializer.Serialize(new { suspended });
             using var _ = await _AdminPostJsonAsync(
-                csrf, $"/admin/user/{Uri.EscapeDataString(userId)}/update", payload, token).ConfigureAwait(false);
+                client, csrf, $"/admin/user/{Uri.EscapeDataString(userId)}/update", payload, token).ConfigureAwait(false);
             return true;
         }, ct);
     }
@@ -90,11 +90,11 @@ public static partial class AyakaleafAccountService
         RequireId(userId);
         if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < 8)
             throw _AdminRejected("新密码至少 8 位。");
-        return RunWithAdminAsync(async (csrf, token) =>
+        return RunWithAdminAsync(async (client, csrf, token) =>
         {
             var payload = JsonSerializer.Serialize(new { password = newPassword });
             using var _ = await _AdminPostJsonAsync(
-                csrf, $"/admin/user/{Uri.EscapeDataString(userId)}/update", payload, token).ConfigureAwait(false);
+                client, csrf, $"/admin/user/{Uri.EscapeDataString(userId)}/update", payload, token).ConfigureAwait(false);
             return true;
         }, ct);
     }
@@ -103,11 +103,11 @@ public static partial class AyakaleafAccountService
     public static Task SetServerAccountAdminAsync(string userId, bool isAdmin, CancellationToken ct = default)
     {
         RequireId(userId);
-        return RunWithAdminAsync(async (csrf, token) =>
+        return RunWithAdminAsync(async (client, csrf, token) =>
         {
             var payload = JsonSerializer.Serialize(new { isAdmin });
             using var _ = await _AdminPostJsonAsync(
-                csrf, $"/admin/user/{Uri.EscapeDataString(userId)}/update", payload, token).ConfigureAwait(false);
+                client, csrf, $"/admin/user/{Uri.EscapeDataString(userId)}/update", payload, token).ConfigureAwait(false);
             return true;
         }, ct);
     }
@@ -129,7 +129,7 @@ public static partial class AyakaleafAccountService
 
     /// <summary>取管理员凭据并登录，把登录态 CSRF 交给 <paramref name="action"/> 执行管理请求。</summary>
     private static async Task<T> RunWithAdminAsync<T>(
-        Func<string, CancellationToken, Task<T>> action, CancellationToken ct)
+        Func<HttpClient, string, CancellationToken, Task<T>> action, CancellationToken ct)
     {
         var adminName = Config.Ayakaleaf.AdminLocalUserName?.Trim();
         if (string.IsNullOrEmpty(adminName))
@@ -143,9 +143,10 @@ public static partial class AyakaleafAccountService
         await AdminGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await LoginAsync(admin).ConfigureAwait(false);
-            var csrf = await _GetSessionCsrfTokenAsync().ConfigureAwait(false);
-            return await action(csrf, ct).ConfigureAwait(false);
+            using var session = new AccountSession();
+            await LoginAsync(admin, session).ConfigureAwait(false);
+            var csrf = await _GetSessionCsrfTokenAsync(session.Client).ConfigureAwait(false);
+            return await action(session.Client, csrf, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -155,7 +156,7 @@ public static partial class AyakaleafAccountService
 
     /// <summary>带 CSRF 的 JSON POST；403 转成"无管理权限"，其余非 2xx 带上服务端文案。</summary>
     private static async Task<JsonDocument> _AdminPostJsonAsync(
-        string csrf, string path, string payload, CancellationToken ct)
+        HttpClient client, string csrf, string path, string payload, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, AyakaleafService.BaseUrl + path)
         {
@@ -166,7 +167,7 @@ public static partial class AyakaleafAccountService
         HttpResponseMessage response;
         try
         {
-            response = await Http.SendAsync(request, ct).ConfigureAwait(false);
+            response = await client.SendAsync(request, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (_IsConnectionFailure(ex))
         {

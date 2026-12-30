@@ -644,14 +644,11 @@ internal static partial class AgentMcpTools
                     $"「{path}」不是受支持的文本文件类型，无法新建。本工具仅创建文本文档（.tex/.bib/.sty/.md 等）；" +
                     "图片 / PDF 等二进制文件请用 overleaf_upload_file 从本机路径上传。");
 
-            var sid = await OverleafProjectContentService.LoginSessionAsync(ct).ConfigureAwait(false);
-            var csrf = await OverleafProjectContentService.GetSessionCsrfAsync(sid, ct).ConfigureAwait(false);
-            if (string.IsNullOrEmpty(csrf))
-                return McpToolResult.Fail("获取会话令牌失败：服务未就绪或会话已失效，请重启服务后重试。");
+            var (sid, csrf) = await OverleafProjectContentService.GetUploadSessionAsync(ct).ConfigureAwait(false);
 
             var bytes = Encoding.UTF8.GetBytes(content);
             await OverleafProjectContentService.UploadFileAsync(
-                sid, csrf, id, tree.RootFolderId, path, bytes, ct).ConfigureAwait(false);
+                sid, csrf, id, tree.RootFolderId, path, bytes, ct, isMcp: true).ConfigureAwait(false);
             return McpToolResult.Ok(WriteConfirmation(path, "已新建文件（父目录自动创建）"));
         }
         catch (Exception ex)
@@ -869,13 +866,10 @@ internal static partial class AgentMcpTools
                     "请先在 Overleaf 工作台删除该文件后重新上传，或在 path 参数中指定其他目标路径。");
 
             var size = new FileInfo(localPath).Length;
-            var sid = await OverleafProjectContentService.LoginSessionAsync(ct).ConfigureAwait(false);
-            var csrf = await OverleafProjectContentService.GetSessionCsrfAsync(sid, ct).ConfigureAwait(false);
-            if (string.IsNullOrEmpty(csrf))
-                return McpToolResult.Fail("获取会话令牌失败：服务未就绪或会话已失效，请重启服务后重试。");
+            var (sid, csrf) = await OverleafProjectContentService.GetUploadSessionAsync(ct).ConfigureAwait(false);
 
             await OverleafProjectContentService.UploadFileFromPathAsync(
-                sid, csrf, id, tree.RootFolderId, targetPath, localPath, ct).ConfigureAwait(false);
+                sid, csrf, id, tree.RootFolderId, targetPath, localPath, ct, isMcp: true).ConfigureAwait(false);
 
             var payload = new JsonObject
             {
@@ -1003,8 +997,12 @@ internal static partial class AgentMcpTools
 
             OverleafProjectInfo? target = null;
             if (!string.IsNullOrEmpty(targetId))
+            {
                 target = projects.FirstOrDefault(
                     p => string.Equals(p.Id, targetId, StringComparison.OrdinalIgnoreCase));
+                if (target == null && projects.Count == 200)
+                    target = (await OverleafProjectCatalog.QueryAsync(targetId, ct).ConfigureAwait(false)).FirstOrDefault();
+            }
 
             JsonObject? treeSummary = null;
             string? treeError = null;

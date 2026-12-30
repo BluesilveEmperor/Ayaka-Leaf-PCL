@@ -1,6 +1,45 @@
 const catalog = [
   {
+    "key": "lsu",
+    "title": "丽水学院",
+    "alias": "丽院 LSU Lishui University 教师教育学院",
+    "city": "丽水",
+    "kind": "school",
+    "options": {
+      "b": {
+        "id": "lsu-bachelor",
+        "package": "lsu-thesis",
+        "source": "https://github.com/BluesilveEmperor/LaTeX-Templates-Collected/tree/main/Lishui-University",
+        "revision": "e0cc3c71ff1febdfd7b0638470524b93c8659d00",
+        "note": "依据教师教育学院 2026 届格式要求编写，支持文史类和理工类两种标题编号。画廊版使用 Fandol 和 TeX Gyre Termes，封面校名使用楷体。"
+      }
+    }
+  },
+  {
+    "key": "xjnu",
+    "title": "新疆师范大学",
+    "alias": "新疆师大 新师大 XJNU Xinjiang Normal University",
+    "city": "乌鲁木齐",
+    "kind": "school",
+    "options": {
+      "b": {
+        "id": "xjnu-bachelor",
+        "package": "xjnuthesis",
+        "source": "https://github.com/BluesilveEmperor/LaTeX-Templates-Collected/tree/main/Xinjiang-Normal-University",
+        "revision": "e0cc3c71ff1febdfd7b0638470524b93c8659d00",
+        "note": "依据本科毕业论文（设计）范例编写，含封面、中英文摘要、双语图表题注和 GB/T 7714 参考文献。"
+      },
+      "m": {
+        "id": "xjnu-master",
+        "package": "ctexbook",
+        "source": "https://ctan.org/pkg/ctex",
+        "note": "按新疆师范大学编写范例及两份硕士封面制作。默认专业型，学术型请用 academic 目录的三个文件替换根目录同名文件。个人信息在 info.tex 中填写。"
+      }
+    }
+  },
+  {
     "key": "pku",
+    "classRepo": "https://codeberg.org/CasperVector/pkuthss",
     "title": "北京大学",
     "alias": "北大 PKU Peking",
     "city": "北京",
@@ -28,6 +67,7 @@ const catalog = [
   },
   {
     "key": "sjtu",
+    "classRepo": "https://github.com/sjtug/SJTUTeX",
     "title": "上海交通大学",
     "alias": "上海交大 上交 SJTU",
     "city": "上海",
@@ -55,6 +95,7 @@ const catalog = [
   },
   {
     "key": "fdu",
+    "classRepo": "https://github.com/stone-zeng/fduthesis",
     "title": "复旦大学",
     "alias": "复旦 FDU",
     "city": "上海",
@@ -169,6 +210,7 @@ const catalog = [
   },
   {
     "key": "thu",
+    "classRepo": "https://github.com/tuna/thuthesis",
     "title": "清华大学",
     "alias": "清华 THU Tsinghua",
     "city": "北京",
@@ -196,6 +238,7 @@ const catalog = [
   },
   {
     "key": "nju",
+    "classRepo": "https://github.com/nju-lug/NJUThesis",
     "title": "南京大学",
     "alias": "南大 NJU",
     "city": "南京",
@@ -223,6 +266,7 @@ const catalog = [
   },
   {
     "key": "sysu",
+    "classRepo": "https://github.com/irenier/sysuthesis",
     "title": "中山大学",
     "alias": "中大 SYSU",
     "city": "广州",
@@ -342,6 +386,7 @@ const catalog = [
   },
   {
     "key": "bit",
+    "classRepo": "https://github.com/BITNP/BIThesis",
     "title": "北京理工大学",
     "alias": "北理工 BIT",
     "city": "北京",
@@ -369,6 +414,7 @@ const catalog = [
   },
   {
     "key": "hust",
+    "classRepo": "https://github.com/hust-latex/hustthesis",
     "title": "华中科技大学",
     "alias": "华科 华科大 HUST",
     "city": "武汉",
@@ -390,6 +436,7 @@ const catalog = [
   },
   {
     "key": "xmu",
+    "classRepo": "https://github.com/CamuseCao/XMU-thesis",
     "title": "厦门大学",
     "alias": "厦大 XMU",
     "city": "厦门",
@@ -1126,6 +1173,7 @@ const catalog = [
     "options": {
       "x": {
         "id": "exam",
+        "noUpstream": true,
         "package": "Ayaka Leaf",
         "note": "适用于中学各学科单元测验、期中期末试卷排版，内置选择、填空、解答三种题型版式，带左侧密封线与阅卷评分表，替换题目即可使用。"
       }
@@ -1140,6 +1188,7 @@ const catalog = [
     "options": {
       "x": {
         "id": "answersheet",
+        "noUpstream": true,
         "package": "Ayaka Leaf",
         "note": "与「中学试卷」配套的答题卡：准考证号涂点区、客观题填涂区与主观题作答框齐备，左侧带密封线与条形码粘贴处，改题号数量即可用于任意学科。"
       }
@@ -1154,6 +1203,7 @@ const catalog = [
     "options": {
       "x": {
         "id": "thesis",
+        "noUpstream": true,
         "package": "Ayaka Leaf",
         "note": "面向本科毕业设计（论文）撰写：封面、摘要、目录、分章正文、GB/T 7714 参考文献与致谢一应俱全，章节文件独立存放便于多人协作。"
       }
@@ -1168,6 +1218,7 @@ const catalog = [
     "options": {
       "x": {
         "id": "journal",
+        "noUpstream": true,
         "package": "Ayaka Leaf",
         "note": "国内科技期刊通用双栏版式：通栏标题作者摘要、关键词与中图分类号齐备，正文五号双栏，参考文献按 GB/T 7714 著录，投稿前按目标期刊简则微调即可。",
         "engine": "xelatex"
@@ -1190,6 +1241,7 @@ const catalog = [
     "options": {
       "x": {
         "id": "contest",
+        "noUpstream": true,
         "package": "Ayaka Leaf",
         "note": "数学建模等学科竞赛报告模板：独立摘要页、问题重述、模型假设、符号说明、模型建立与求解、模型评价与附录代码，符合通行评审版式。"
       }
@@ -1332,6 +1384,7 @@ const catalog = [
         "note": "含双语摘要、图像误差、消融对比表和示意图。自主编写的通用框架，需按刊物要求调整。",
         "source": "https://ctan.org/pkg/ctex",
         "id": "jr-zhimg",
+        "noUpstream": true,
         "engine": "xelatex"
       }
     }
@@ -1972,6 +2025,7 @@ const catalog = [
         "note": "含中英文题名、定理编号、证明、误差界和文献。自主编写的通用框架，需按刊物要求调整。",
         "source": "https://ctan.org/pkg/ctex",
         "id": "jr-zhmath",
+        "noUpstream": true,
         "engine": "xelatex"
       }
     }
@@ -1997,6 +2051,7 @@ const catalog = [
         "note": "含文献检索策略、筛选条件、分类对照表和局限性。自主编写的通用框架，需按刊物要求调整。",
         "source": "https://ctan.org/pkg/ctex",
         "id": "jr-zhreview",
+        "noUpstream": true,
         "engine": "xelatex"
       }
     }

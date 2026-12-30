@@ -150,9 +150,20 @@ public sealed class CollabAccountClient : IDisposable
             var sid = _ReadCookie("overleaf.sid");
 
             // 成功判定只认本次响应：必须下发新的 overleaf.sid 且容器中能取到非空值
-            if (code != 302 || response.Headers.Location?.OriginalString != "/project" ||
+            if (code == 302 && response.Headers.Location?.OriginalString.TrimEnd('/').EndsWith("/account-suspended", StringComparison.Ordinal) == true)
+                throw _CredentialInvalid(account.Email, code, "suspended");
+            if (code is 200 or 401 or 403)
+            {
+                var body = await _ReadBodyAsync(response, ct).ConfigureAwait(false);
+                if (code == 401 || _ContainsSuspended(body)) throw _CredentialInvalid(account.Email, code, body);
+            }
+            if (code != 302 || response.Headers.Location is not { } location ||
+                !Uri.TryCreate(new Uri(_baseUrl), location, out var target) ||
+                target.AbsolutePath.TrimEnd('/') != "/project" ||
                 !_ResponseSetsSessionCookie(response) || string.IsNullOrEmpty(sid))
-                throw _CredentialInvalid(account.Email, code, await _ReadBodyAsync(response, ct).ConfigureAwait(false));
+                throw new AyakaleafAccountException(AyakaleafAccountErrorKind.ServiceNotReady,
+                    code == 429 ? "协作登录请求过于频繁（HTTP 429），请稍后重试配对。" :
+                    $"未能建立协作登录会话（HTTP {code}），请检查房主服务后重试配对。");
 
             return sid;
         }
@@ -314,7 +325,7 @@ public sealed class CollabAccountClient : IDisposable
         if (_ContainsSuspended(body))
         {
             return new AyakaleafAccountException(
-                AyakaleafAccountErrorKind.CredentialInvalid,
+                AyakaleafAccountErrorKind.AccountSuspended,
                 $"协作账号 {email} 登录失败（HTTP {statusCode}）：该账号已被房主停用。" +
                 "请联系房主在「账号中心」启用该账号后重试。",
                 email);
@@ -323,7 +334,7 @@ public sealed class CollabAccountClient : IDisposable
         return new AyakaleafAccountException(
             AyakaleafAccountErrorKind.CredentialInvalid,
             $"协作账号 {email} 登录失败（HTTP {statusCode}）：本机保存的密码与服务端不一致" +
-            "（可能已被房主重置），或该账号已被删除。请联系房主在「账号中心」重置密码后重试。",
+            "，或该账号已被删除。若房主换过邀请码，请点击「重试配对」并确认原账号。否则请向房主核实账号状态。",
             email);
     }
 }

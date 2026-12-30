@@ -118,7 +118,7 @@ function Clear-BrowserGrant {
 }
 
 # ---- 常量 ----
-$script:Version = '1.3.1'
+$script:Version = '1.4.0'
 $script:BaseDir = $PSScriptRoot
 $script:CoreExe = Join-Path $script:BaseDir 'easytier\easytier-core.exe'
 $script:CliExe = Join-Path $script:BaseDir 'easytier\easytier-cli.exe'
@@ -282,7 +282,7 @@ function Get-CredentialPath {
 # 读取既有协作凭据 ← CollabGuestAccountStore.TryLoadCredential：
 # 不存在/文件损坏/JSON 非法/DPAPI 解密失败统一返回 $null，按「无凭据」走重新开户路径
 function Read-CollabCredential {
-    $path = Get-CredentialPath
+    param([string]$Path = (Get-CredentialPath))
     try {
         if (-not (Test-Path -LiteralPath $path)) { return $null }
         $saved = ([System.IO.File]::ReadAllText($path)) | ConvertFrom-Json
@@ -297,6 +297,26 @@ function Read-CollabCredential {
     } catch {
         return $null
     }
+}
+
+function Select-PreviousCredential {
+    param([string]$Email, [string]$ExcludedPassword)
+    if (-not $Email.EndsWith('@collab.ayaka.local')) { return $null }
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]'
+    $files = Get-ChildItem -LiteralPath $script:CollabAccountsDir -File -Filter '*.json' -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTimeUtc -Descending
+    foreach ($file in $files) {
+        if ($file.BaseName.Length -ne 16 -or -not (Find-InviteCode $file.BaseName)) { continue }
+        $saved = Read-CollabCredential -Path $file.FullName
+        if (-not $saved -or $saved.Email -ne $Email -or $saved.Password -ceq $ExcludedPassword -or
+            -not $seen.Add($saved.Password)) { continue }
+        $prefix = $file.BaseName.Substring(0,4)
+        $message = "本机曾用 $Email 加入 A/$prefix-… 。`n`n是同一房主换了邀请码吗？选「是」将使用原密码登录并保留项目权限。不同房主请选择「否」，以免向对方发送原密码。"
+        if ([System.Windows.Forms.MessageBox]::Show($form, $message, '确认协作房主', 'YesNo', 'Question', 'Button2') -eq 'Yes') {
+            return $saved
+        }
+    }
+    return $null
 }
 
 # 原子写入协作凭据 ← CollabGuestAccountStore.SaveCredential：
@@ -473,6 +493,8 @@ function Complete-Pair {
 
 # 复位配对状态与界面（断开/重开/出错时调用；不动 State，由调用方管理）
 function Reset-PairState {
+    $script:RetryPrevious = $false
+    $script:ReusePrevious = $false
     $script:PairStage = ''
     $script:PairWaitTicks = 0
     $script:CsrfAttempts = 0
@@ -718,9 +740,10 @@ function Update-StateMachine {
                     Set-Failed ('房主端口信息解析失败：' + $hostPeer.hostname)
                     return
                 }
-                $script:MainPort = [int]$m.Groups[1].Value
-                $script:PortCount = [int]$m.Groups[2].Value
-                if ($script:MainPort -le 0 -or $script:MainPort -gt 65535 -or $script:PortCount -le 0 -or $script:PortCount -gt 18) {
+                if (-not [int]::TryParse($m.Groups[1].Value, [ref]$script:MainPort) -or
+                    -not [int]::TryParse($m.Groups[2].Value, [ref]$script:PortCount) -or
+                    $script:MainPort -le 0 -or $script:MainPort -gt 65535 -or $script:PortCount -le 0 -or
+                    $script:PortCount -gt 18 -or ($script:MainPort + $script:PortCount - 1) -gt 65535) {
                     Set-Failed ('房主端口信息非法：' + $hostPeer.hostname)
                     return
                 }
@@ -854,11 +877,23 @@ function Update-StateMachine {
                 'Prepare' {
                     # 查既有凭据：同码复用直接登录不开户；损坏/解密失败按无凭据重新开户
                     $cred = Read-CollabCredential
+                    if (-not $cred -or $script:RetryPrevious) {
+                        # 模态对话框会泵送消息，避免定时器在等待确认时再次进入 Prepare。
+                        $script:PairStage = 'Confirm'
+                        $exclude = if ($cred) { $cred.Password } else { '' }
+                        $previous = Select-PreviousCredential $script:GuestAddress $exclude
+                        if ($script:State -ne 'Pair') { return }
+                        if ($previous) {
+                            $cred = $previous
+                            $script:ReusePrevious = $true
+                        }
+                        $script:RetryPrevious = $false
+                    }
                     if ($cred) {
                         $script:CollabEmail = $cred.Email
                         $script:CollabPassword = $cred.Password
                         $script:NeedRegister = $false
-                        Write-Log ('发现本邀请码的既有协作凭据，直接登录不开户：' + $script:CollabEmail)
+                        Write-Log ('使用已保存的协作账号登录：' + $script:CollabEmail)
                     } else {
                         # 无凭据：清洗显示名 + 实例标识组成协作邮箱，随机密码开户（显示名留空回退 guest）
                         $script:CollabEmail = $script:GuestAddress
@@ -936,16 +971,33 @@ function Update-StateMachine {
                         $uri = [uri]('http://localhost:' + $script:Forwards[0].Local + '/project')
                         $sid = $script:WebSession.Cookies.GetCookies($uri)['overleaf.sid']
                         if ($redirect -eq '/project' -and $sid -and $sid.Value) {
+                            if ($script:ReusePrevious) {
+                                try {
+                                    Write-CollabCredential -Email $script:CollabEmail -Password $script:CollabPassword
+                                } catch {
+                                    Set-PairFailed ('保存协作账号凭据失败：' + $_.Exception.Message)
+                                    return
+                                }
+                            }
                             $script:BrowserSid = $sid.Value
                             Complete-Pair
                             return
                         }
                     }
-                    if (Test-Suspended $r.Body) {
+                    if ($r.Code -in 200,401,403 -and (Test-Suspended $r.Body)) {
                         Set-PairFailed ('协作账号 ' + $script:CollabEmail + ' 登录失败（HTTP ' + $r.Code + '）：该账号已被房主停用。请联系房主在「账号中心」启用该账号后重试。')
                         return
                     }
-                    Set-PairFailed ('协作账号 ' + $script:CollabEmail + ' 登录失败（HTTP ' + $r.Code + '）：本机保存的密码与服务端不一致（可能已被房主重置），或该账号已被删除。请联系房主在「账号中心」重置密码后重试。')
+                    if ($r.Code -eq 429) {
+                        Set-PairFailed '协作登录请求过于频繁（HTTP 429），请稍后重试配对。'
+                        return
+                    }
+                    if ($r.Code -ne 401) {
+                        Set-PairFailed ('未能建立协作登录会话（HTTP ' + $r.Code + '），请检查房主服务后重试配对。')
+                        return
+                    }
+                    $script:RetryPrevious = $true
+                    Set-PairFailed ('协作账号 ' + $script:CollabEmail + ' 登录失败（HTTP ' + $r.Code + '）。若房主换过邀请码，请重试配对并确认旧账号。否则请向房主核实账号状态。')
                 }
                 default { }
             }
@@ -1330,6 +1382,69 @@ foreach ($control in @($minimize,$close)) {
 $minimize.Add_Click({ $form.WindowState = 'Minimized' })
 $close.Add_Click({ $form.Close() })
 
+$updateLink = New-UiLabel $titleBar '检查更新' 388 6 170 36
+$updateLink.ForeColor = [Drawing.Color]::White
+$updateLink.TextAlign = 'MiddleCenter'
+$updateLink.Cursor = [Windows.Forms.Cursors]::Hand
+$updateTip = New-Object Windows.Forms.ToolTip
+$updateTip.SetToolTip($updateLink, "当前版本 $script:Version，点击检查 GitHub Releases")
+$script:UpdateTarget = ''
+$script:UpdateRead = $null
+$script:InstallingUpdate = $false
+function Start-LiteUpdate {
+    if ($script:UpdateRead) { return }
+    if ($script:UpdateTarget -and $script:State -notin @('Idle','Error')) {
+        [void][Windows.Forms.MessageBox]::Show($form, '请先断开协作，再更新轻量端。', '在线更新')
+        return
+    }
+    $info = New-Object Diagnostics.ProcessStartInfo
+    $info.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+        (Join-Path $script:BaseDir 'Update-CollabLite.ps1') + '" -Flavor PowerShell -Current ' + $script:Version
+    $updateLink.Text = '检查更新中…'
+    if ($script:UpdateTarget) {
+        $info.Arguments += " -Target $script:UpdateTarget -ParentId $PID"
+        $updateLink.Text = '下载校验中…'
+        $script:InstallingUpdate = $true
+        $script:BtnJoin.Enabled = $false
+    }
+    try {
+        $script:UpdateProcess = [Diagnostics.Process]::Start($info)
+        $script:UpdateRead = $script:UpdateProcess.StandardOutput.ReadLineAsync()
+    } catch {
+        $updateLink.Text = '更新失败 · 重试'
+        $script:InstallingUpdate = $false
+        $script:LayoutKey = ''
+    }
+}
+function Receive-LiteUpdate {
+    if (!$script:UpdateRead -or !$script:UpdateRead.IsCompleted) { return }
+    $line = $script:UpdateRead.Result
+    $script:UpdateRead = $null
+    $script:UpdateProcess.Dispose()
+    if ($line -eq 'READY' -and $script:InstallingUpdate) { $form.Close(); return }
+    $script:InstallingUpdate = $false
+    $script:LayoutKey = ''
+    $script:UpdateTarget = ''
+    if ($line -match '^NEW (\d+\.\d+\.\d+)$') {
+        $script:UpdateTarget = $Matches[1]
+        $updateLink.Text = "更新至 $script:UpdateTarget"
+        $updateTip.SetToolTip($updateLink, "当前版本 $script:Version，断开协作后点击下载、校验并重启")
+    } else {
+        $updateTip.SetToolTip($updateLink, "当前版本 $script:Version，点击重新检查")
+        $updateLink.Text = switch ($line) {
+            'LATEST' { '已是最新' }
+            'MISSING' { '暂无对应包' }
+            default { '更新失败 · 重试' }
+        }
+    }
+    Write-Log ('在线更新 ' + $updateLink.Text)
+}
+$updateLink.Add_Click({ Start-LiteUpdate })
+
 $cardJoin = New-UiCard 12 60 616 140 '加入协作'
 $form.Controls.Add($cardJoin)
 $null = New-UiLabel $cardJoin '房主邀请码' 16 42 260 20
@@ -1445,7 +1560,9 @@ $script:BtnRetryPair.Add_Click({
         return
     }
     $script:TxtName.Text = $newName
+    $recoverOnRetry = $script:RetryPrevious
     Reset-PairState
+    $script:RetryPrevious = $recoverOnRetry
     $script:State = 'Pair'
     $script:PairStage = 'Prepare'
     $script:LabStatus.Text = '正在重试协作账号配对…'
@@ -1481,7 +1598,7 @@ function Sync-Ui {
     $form.SuspendLayout()
     $form.AutoScrollPosition = [System.Drawing.Point]::Empty
     $cardJoin.Visible = $idle
-    $script:BtnJoin.Enabled = $idle -and -not [string]::IsNullOrWhiteSpace($script:TxtCode.Text)
+    $script:BtnJoin.Enabled = $idle -and !$script:InstallingUpdate -and -not [string]::IsNullOrWhiteSpace($script:TxtCode.Text)
     $form.AcceptButton = if ($idle) { $script:BtnJoin } else { $null }
     $cardStatus.Visible = $showStatus
     $cardStatus.Top = if ($idle) { 212 } else { 60 }
@@ -1523,13 +1640,14 @@ function Sync-Ui {
     $form.ResumeLayout()
 }
 $script:TxtCode.Add_TextChanged({
-    $script:BtnJoin.Enabled = -not [string]::IsNullOrWhiteSpace($script:TxtCode.Text)
+    $script:BtnJoin.Enabled = !$script:InstallingUpdate -and -not [string]::IsNullOrWhiteSpace($script:TxtCode.Text)
 })
 Sync-Ui
 $form.ResumeLayout()
 
 # ---- 加入/断开 ----
 function OnJoinClick {
+    if ($script:InstallingUpdate) { return }
     if ($script:State -notin @('Idle','Error')) { return }
     Reset-PairState   # 清理上次配对状态与界面
     # 校验组件完整性
@@ -1589,7 +1707,7 @@ $form.Add_FormClosing({
 # ---- 主循环 ----
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 500
-$timer.Add_Tick({ Update-StateMachine; Sync-Ui })
+$timer.Add_Tick({ Update-StateMachine; Receive-LiteUpdate; Sync-Ui })
 $timer.Start()
 
 Write-Log ('Ayaka 协作轻量端 v' + $script:Version + ' 已启动')
@@ -1599,6 +1717,7 @@ if (Test-Path -LiteralPath $script:CoreExe) {
     Write-Log ('警告：未找到网络组件 ' + $script:CoreExe + '，请确认轻量端目录完整')
 }
 
+Start-LiteUpdate
 [void]$form.ShowDialog()
 $timer.Stop()
 Stop-Network -Quiet

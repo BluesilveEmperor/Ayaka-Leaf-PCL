@@ -11,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using PCL.Core.App;
 using PCL.Core.Logging;
+using PCL.Core.Users;
 
 namespace PCL.Core.Ayakaleaf.Collab;
 
@@ -102,12 +103,24 @@ public sealed partial class CollabSession : IDisposable
     private const int HostFindTimeoutSeconds = 30;
     private const int NodeConnectTimeoutSeconds = 10;
 
-    private static readonly HttpClient ProbeClient = new() { Timeout = TimeSpan.FromSeconds(3) };
+    // 探测仅访问本机转发的登录页，不能把上一位房主的 localhost Cookie 带给下一位。
+    private static readonly HttpClient ProbeClient = new(new HttpClientHandler
+    {
+        UseCookies = false,
+        UseProxy = false,
+        AllowAutoRedirect = false,
+    }) { Timeout = TimeSpan.FromSeconds(3) };
 
     private readonly SynchronizationContext? _uiContext = SynchronizationContext.Current;
 
+    /// <summary>用户确认换码前后的房主相同。参数为邮箱和旧邀请码前四位。</summary>
+    public Func<string, string, bool>? ConfirmPreviousHost { get; set; }
+
     private EasyTierInstance? _instance;
+    private readonly object _lifecycle = new();
     private CancellationTokenSource? _operationCts;
+    private TaskCompletionSource? _operationDone;
+    private readonly SemaphoreSlim _renewGate = new(1, 1);
     private CancellationTokenSource? _monitorCts;
     private CancellationTokenSource? _pairCts;
     private string? _pairDisplayName;
@@ -136,6 +149,12 @@ public sealed partial class CollabSession : IDisposable
 
     /// <summary>网络中的其他成员（不含本机）。</summary>
     public IReadOnlyList<CollabMemberInfo> Members { get; private set; } = [];
+    // 登录事件不等同于在线状态，不用于授权，也不按 IP 猜测旧版客户端的归属。
+    private ConcurrentDictionary<string, byte> _guestLogins = new();
+    public IEnumerable<string> GuestLogins => _guestLogins.Keys.Order(StringComparer.Ordinal);
+    public bool PackageHostReady { get; private set; }
+    public static string PackageLogPath => CollabPackageHost.LogPath;
+    private long _lastMemberRefresh;
 
     /// <summary>已连接的公共节点数（-1 未知）。</summary>
     public int ConnectedNodes { get; private set; } = -1;
@@ -168,9 +187,7 @@ public sealed partial class CollabSession : IDisposable
     /// </summary>
     public async Task StartHostAsync(CancellationToken cancellation)
     {
-        EnsureStartable();
-        var operationCts = new CancellationTokenSource();
-        _operationCts = operationCts;
+        var operationCts = BeginOperation();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, operationCts.Token);
         var ct = linked.Token;
 
@@ -183,6 +200,7 @@ public sealed partial class CollabSession : IDisposable
             if (!await AyakaleafService.IsContainerRunningAsync(AyakaleafService.OverleafContainer).ConfigureAwait(false))
                 throw new CollabException("Ayakaleaf 服务未运行，请先在「服务」页启动服务");
 
+            ct.ThrowIfCancellationRequested();
             // 升级后直接开启协作时，正在运行的容器也要加载新版浏览器下载脚本。
             await AyakaleafBrowserLoginService.EnsureBrowserFeaturesAsync().ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
@@ -190,10 +208,13 @@ public sealed partial class CollabSession : IDisposable
             var languages = AyakaleafService.GetEnabledLanguages();
             int mainPort = Config.Ayakaleaf.Port;
             int portCount = languages.Count;
+            if (mainPort is < 1 or > 65535 || portCount is < 1 or > 18 || mainPort + portCount - 1 > 65535)
+                throw new CollabException("服务端口范围无效，请降低主端口或减少语言数量");
 
             SetStatus("正在准备协作组件…");
             RaiseChanged();
             await EasyTierPackage.InstallAsync(null, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
 
             var code = CollabCode.Create();
             InviteCode = code;
@@ -233,6 +254,8 @@ public sealed partial class CollabSession : IDisposable
             if (!connected)
                 throw new CollabException("无法连接任何公共节点，请检查网络或在高级设置中配置自定义节点");
 
+            ct.ThrowIfCancellationRequested();
+            ThrowIfInstanceDead();
             Stage = CollabStage.Ready;
             SetStatus("协作已开启，等待队友加入…");
             StartMonitorLoop();
@@ -248,8 +271,7 @@ public sealed partial class CollabSession : IDisposable
         }
         finally
         {
-            _operationCts = null;
-            operationCts.Dispose();
+            EndOperation(operationCts);
         }
     }
 
@@ -261,9 +283,7 @@ public sealed partial class CollabSession : IDisposable
     /// <param name="displayName">队友显示名（用于生成协作账号，自动清洗）。</param>
     public async Task JoinAsync(string inviteCode, string displayName, CancellationToken cancellation)
     {
-        EnsureStartable();
-        var operationCts = new CancellationTokenSource();
-        _operationCts = operationCts;
+        var operationCts = BeginOperation();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, operationCts.Token);
         var ct = linked.Token;
 
@@ -280,6 +300,7 @@ public sealed partial class CollabSession : IDisposable
             SetStatus("正在准备协作组件…");
             RaiseChanged();
             await EasyTierPackage.InstallAsync(null, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
 
             SetStatus("正在启动虚拟网络…");
             RaiseChanged();
@@ -319,7 +340,7 @@ public sealed partial class CollabSession : IDisposable
                 || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int mainPort)
                 || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int portCount)
                 || mainPort is <= 0 or > 65535
-                || portCount is <= 0 or > 18)
+                || portCount is <= 0 or > 18 || mainPort + portCount - 1 > 65535)
             {
                 throw new CollabException("房主端口信息解析失败：" + host.Hostname);
             }
@@ -337,6 +358,7 @@ public sealed partial class CollabSession : IDisposable
                 var target = new IPEndPoint(hostAddress, remotePort);
                 if (!await instance.AddPortForwardAsync("tcp", bind, target, ct).ConfigureAwait(false))
                     throw new CollabException($"端口转发建立失败（远程端口 {remotePort}），请重试");
+                ct.ThrowIfCancellationRequested();
                 forwards.Add(new CollabPortForward(localPort, remotePort));
             }
             Forwards = forwards;
@@ -345,10 +367,12 @@ public sealed partial class CollabSession : IDisposable
             RaiseChanged();
             await ProbeGuestLanguagesAsync(ct).ConfigureAwait(false);
 
+            ct.ThrowIfCancellationRequested();
+            ThrowIfInstanceDead();
             Stage = CollabStage.Ready;
             SetStatus("已加入协作");
-            StartPairing(displayName); // 自动配对协作账号（失败不改变 Ready，可重试）
             StartMonitorLoop();
+            StartPairing(displayName); // 自动配对协作账号（失败不改变 Ready，可重试）
             RaiseChanged();
         }
         catch (OperationCanceledException)
@@ -361,23 +385,47 @@ public sealed partial class CollabSession : IDisposable
         }
         finally
         {
-            _operationCts = null;
-            operationCts.Dispose();
+            EndOperation(operationCts);
         }
     }
 
     /// <summary>停止协作会话（可随时调用）。</summary>
     public Task StopAsync()
     {
-        _operationCts?.Cancel();
-        Stage = CollabStage.Idle;
-        Role = CollabRole.None;
-        ResetPairingState();
-        StopInternal();
-        InviteCode = null;
-        SetStatus("");
-        RaiseChanged();
-        return Task.CompletedTask;
+        lock (_lifecycle)
+        {
+            if (_operationDone is { } done)
+            {
+                _operationCts?.Cancel();
+                return done.Task;
+            }
+            HandleCancelled();
+            return Task.CompletedTask;
+        }
+    }
+
+    private CancellationTokenSource BeginOperation()
+    {
+        lock (_lifecycle)
+        {
+            ObjectDisposedException.ThrowIf(_disposed != 0, this);
+            EnsureStartable();
+            if (_operationDone != null) throw new InvalidOperationException("请等待上一协作操作结束");
+            _operationDone = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            return _operationCts = new CancellationTokenSource();
+        }
+    }
+
+    private void EndOperation(CancellationTokenSource operation)
+    {
+        lock (_lifecycle)
+        {
+            if (operation.IsCancellationRequested && Stage != CollabStage.Idle) HandleCancelled();
+            _operationCts = null;
+            operation.Dispose();
+            _operationDone!.TrySetResult();
+            _operationDone = null;
+        }
     }
 
     /// <summary>
@@ -398,11 +446,11 @@ public sealed partial class CollabSession : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        _operationCts?.Cancel();
-        ResetPairingState();
-        StopInternal();
-        _operationCts?.Dispose();
-        _operationCts = null;
+        lock (_lifecycle)
+        {
+            _operationCts?.Cancel();
+            HandleCancelled();
+        }
     }
 
     // ---------------- 协作账号配对（Ready 之后的独立子状态，失败不影响转发） ----------------
@@ -434,24 +482,22 @@ public sealed partial class CollabSession : IDisposable
 
         // 1) 查既有凭据：同一实例对同一邀请码重复加入直接登录，绝不重复开户（FR-006）
         var credential = CollabGuestAccountStore.TryLoadCredential(code);
-        bool register = credential is null;
-        PairingStatusText = register ? "正在自动创建协作账号…" : "正在登录协作账号…";
+        bool retry = _retryWithPrevious;
+        _retryWithPrevious = false;
+        PairingStatusText = "正在检查协作账号…";
         RaiseChanged();
 
         try
         {
-            AyakaleafAccount account;
-            if (register)
-            {
-                // 2) 无既有凭据：按显示名生成协作邮箱 + 随机密码开户（凭据文件损坏也走此路径）
-                account = new AyakaleafAccount(
-                    CollabGuestAccountStore.BuildCollabEmail(displayName),
-                    CollabGuestAccountStore.GenerateCollabPassword());
-            }
-            else
-            {
-                account = credential!;
-            }
+            var email = credential?.Email ?? CollabGuestAccountStore.BuildCollabEmail(displayName);
+            var previous = credential is null || retry
+                ? CollabGuestAccountStore.SelectPrevious(email, credential?.Password, ConfirmPreviousHost, ct)
+                : null;
+            ct.ThrowIfCancellationRequested();
+            var account = previous ?? credential ?? new AyakaleafAccount(email, CollabGuestAccountStore.GenerateCollabPassword());
+            bool register = previous is null && credential is null;
+            PairingStatusText = register ? "正在自动创建协作账号…" : "正在登录协作账号…";
+            RaiseChanged();
 
             using var client = new CollabAccountClient(baseUrl);
             if (register)
@@ -467,11 +513,17 @@ public sealed partial class CollabSession : IDisposable
 
             // 4) 登录：失败按「已被房主停用 / 密码不符」区分中文文案
             var sid = await client.LoginAsync(account, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (previous is not null) CollabGuestAccountStore.SaveCredential(code, account);
 
-            GuestAccount = account;
-            GuestSessionId = sid;
-            PairingState = CollabPairingState.Paired;
-            PairingStatusText = "协作账号已就绪";
+            lock (_lifecycle)
+            {
+                ct.ThrowIfCancellationRequested();
+                GuestAccount = account;
+                GuestSessionId = sid;
+                PairingState = CollabPairingState.Paired;
+                PairingStatusText = "协作账号已就绪";
+            }
             LogWrapper.Info($"[Collab] 协作账号配对完成：{account.Email}");
         }
         catch (OperationCanceledException)
@@ -480,17 +532,56 @@ public sealed partial class CollabSession : IDisposable
         }
         catch (Exception ex)
         {
-            PairingState = CollabPairingState.Failed;
-            PairingStatusText = ex is AyakaleafAccountException ? ex.Message : "自动配对出错：" + ex.Message;
+            lock (_lifecycle)
+            {
+                if (ct.IsCancellationRequested) return;
+                PairingState = CollabPairingState.Failed;
+                _retryWithPrevious = ex is AyakaleafAccountException { Kind: AyakaleafAccountErrorKind.CredentialInvalid };
+                PairingStatusText = ex is AyakaleafAccountException ? ex.Message : "自动配对出错：" + ex.Message;
+            }
             LogWrapper.Warn(ex, "Collab", "协作账号配对失败（转发保持可用）");
         }
 
         RaiseChanged();
     }
 
+    /// <summary>只为当前配对续期，同一批工作台共享一次重新登录。</summary>
+    public async Task<string?> RenewGuestSessionAsync(IReadOnlyList<CollabGuestLanguage> languages, string expiredSid)
+    {
+        await _renewGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            AyakaleafAccount account;
+            string url;
+            CancellationToken ct;
+            lock (_lifecycle)
+            {
+                if (Stage != CollabStage.Ready || Role != CollabRole.Guest || _pairCts == null ||
+                    !ReferenceEquals(GuestLanguages, languages) || GuestBaseUrl == null || GuestAccount == null)
+                    return null;
+                if (GuestSessionId != expiredSid) return GuestSessionId;
+                account = GuestAccount;
+                url = GuestBaseUrl;
+                ct = _pairCts.Token;
+            }
+            using var client = new CollabAccountClient(url);
+            var sid = await client.LoginAsync(account, ct).ConfigureAwait(false);
+            lock (_lifecycle)
+            {
+                if (ct.IsCancellationRequested || !ReferenceEquals(GuestLanguages, languages)) return null;
+                return GuestSessionId = sid;
+            }
+        }
+        catch (OperationCanceledException) when (!ReferenceEquals(GuestLanguages, languages)) { return null; }
+        finally { _renewGate.Release(); }
+    }
+
+    private bool _retryWithPrevious;
+
     /// <summary>复位配对子状态（停止会话 / 重新加入时调用）。</summary>
     private void ResetPairingState()
     {
+        _retryWithPrevious = false;
         _pairCts?.Cancel();
         _pairCts?.Dispose();
         _pairCts = null;
@@ -528,7 +619,10 @@ public sealed partial class CollabSession : IDisposable
 
     private void HandleFailure(Exception ex)
     {
+        ResetPairingState();
         StopInternal();
+        Role = CollabRole.None;
+        InviteCode = null;
         Stage = CollabStage.Failed;
         SetStatus(ex is CollabException ? ex.Message : "发生错误：" + ex.Message);
         LogWrapper.Error(ex, "Collab", "协作会话失败");
@@ -547,6 +641,9 @@ public sealed partial class CollabSession : IDisposable
             _instance = null;
         }
         Members = [];
+        _guestLogins = new();
+        PackageHostReady = false;
+        Interlocked.Exchange(ref _lastMemberRefresh, 0);
         ConnectedNodes = -1;
         Forwards = [];
         GuestLanguages = [];
@@ -554,52 +651,102 @@ public sealed partial class CollabSession : IDisposable
 
     private void OnInstanceExited(object? sender, EventArgs e)
     {
-        if (Stage != CollabStage.Ready) return;
-        StopInternal();
-        Stage = CollabStage.Failed;
-        SetStatus("网络组件意外退出，协作已中断");
-        RaiseChanged();
+        lock (_lifecycle)
+        {
+            if (Stage != CollabStage.Ready || !ReferenceEquals(sender, _instance)) return;
+            HandleFailure(new CollabException("网络组件意外退出，协作已中断"));
+        }
     }
 
     private void StartMonitorLoop()
     {
         var cts = new CancellationTokenSource();
         _monitorCts = cts;
-        _ = Task.Run(() => MonitorLoopAsync(cts.Token));
+        var token = cts.Token;
+        _ = Task.Run(() => MonitorLoopAsync(token));
+        if (Role == CollabRole.Host)
+        {
+            var user = LocalUserSession.Instance.Current?.UserName;
+            var logins = _guestLogins;
+            _ = Task.Run(async () =>
+            {
+                // 快速重新开启时旧进程可能仍占用套接字；服务重启也会断开通知通道。
+                int seconds = 1;
+                while (!token.IsCancellationRequested && LocalUserSession.Instance.Current?.UserName == user)
+                {
+                    await RunPackagesAsync(user ?? "", logins, token).ConfigureAwait(false);
+                    if (token.IsCancellationRequested) break;
+                    try { await Task.Delay(TimeSpan.FromSeconds(seconds), token).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { break; }
+                    seconds = Math.Min(30, seconds * 2);
+                }
+            });
+        }
+    }
+
+    private async Task RunPackagesAsync(string user, ConcurrentDictionary<string, byte> logins, CancellationToken ct)
+    {
+        try
+        {
+            var email = AyakaleafAccountService.LocalAccountEmail(user);
+            bool Online(string guest) =>
+                !ct.IsCancellationRequested && Stage == CollabStage.Ready && Role == CollabRole.Host &&
+                _instance?.IsAlive == true && LocalUserSession.Instance.Current?.UserName == user &&
+                Environment.TickCount64 - Interlocked.Read(ref _lastMemberRefresh) < 15000 &&
+                Members.Any(m => string.Equals(m.GuestEmail, guest, StringComparison.OrdinalIgnoreCase));
+            void OnLogin(string address)
+            {
+                if (!ct.IsCancellationRequested && LocalUserSession.Instance.Current?.UserName == user &&
+                    logins.TryAdd(address, 0)) RaiseChanged();
+            }
+            await new CollabPackageHost(email, Online, OnLogin).RunAsync(ready =>
+            {
+                lock (_lifecycle)
+                {
+                    if (ct.IsCancellationRequested || !ReferenceEquals(logins, _guestLogins)) return;
+                    PackageHostReady = ready;
+                }
+                RaiseChanged();
+            }, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            LogWrapper.Warn(ex, "Collab", "协作邮箱与宏包管理通道未就绪，将自动重连");
+        }
+        catch (Exception) when (ct.IsCancellationRequested) { }
     }
 
     private async Task MonitorLoopAsync(CancellationToken ct)
     {
         var resolved = new ConcurrentDictionary<string, string>();
         var nextLookup = new Dictionary<string, DateTime>();
+        var observed = new HashSet<string>();
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
-        try
+        while (!ct.IsCancellationRequested)
         {
-            while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
+            try
             {
+                if (!await timer.WaitForNextTickAsync(ct).ConfigureAwait(false)) break;
                 var instance = _instance;
                 if (instance is null) return;
                 if (!instance.IsAlive)
                 {
-                    if (Stage == CollabStage.Ready)
-                    {
-                        StopInternal();
-                        Stage = CollabStage.Failed;
-                        SetStatus("网络组件意外退出，协作已中断");
-                        RaiseChanged();
-                    }
+                    OnInstanceExited(instance, EventArgs.Empty);
                     return;
                 }
 
                 int nodes = await instance.CountConnectedNodesAsync(ct).ConfigureAwait(false);
                 var peers = await instance.GetPeersAsync(ct).ConfigureAwait(false);
-                ConnectedNodes = nodes;
+                ct.ThrowIfCancellationRequested();
                 var members = peers
                     .Where(p => p.IsMember && !p.IsLocal)
                     .Select(p => new CollabMemberInfo(p.Hostname, p.IPv4, p.IsDirect, p.LatencyMs, p.Tunnel))
                     .ToList();
                 if (Role == CollabRole.Host)
                 {
+                    // 首轮查询可能早于开户。登录通知到达后立即重查长名称，避免等到下一次轮询。
+                    foreach (var address in _guestLogins.Keys)
+                        if (observed.Add(address)) nextLookup.Remove(GuestHostname(address));
                     for (int i = 0; i < members.Count; i++)
                     {
                         var host = members[i].Hostname;
@@ -608,23 +755,26 @@ public sealed partial class CollabSession : IDisposable
                         else if (Regex.IsMatch(host, @"\Aag2-[0-9a-f]{4}-[a-z0-9._-]{23}\z")
                             && !resolved.ContainsKey(host) && DateTime.UtcNow >= nextLookup.GetValueOrDefault(host))
                         {
-                            nextLookup[host] = DateTime.UtcNow.AddSeconds(10);
+                            nextLookup[host] = DateTime.UtcNow.AddMinutes(1);
                             _ = ResolveGuestAsync(host, resolved, ct);
                         }
                         members[i] = members[i] with { GuestEmail = resolved.GetValueOrDefault(host) };
                     }
                 }
-                ct.ThrowIfCancellationRequested();
-                Members = members;
+                lock (_lifecycle)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    ConnectedNodes = nodes;
+                    Members = members;
+                    Interlocked.Exchange(ref _lastMemberRefresh, Environment.TickCount64);
+                }
                 RaiseChanged();
             }
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            LogWrapper.Warn(ex, "Collab", "协作状态监控异常");
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
+            catch (Exception ex)
+            {
+                LogWrapper.Warn(ex, "Collab", "协作状态刷新失败，将在下一轮重试");
+            }
         }
     }
 
@@ -640,6 +790,7 @@ public sealed partial class CollabSession : IDisposable
             probes.Add(ProbeLanguageAsync(forwards[i], i, cancellation));
         }
         var results = await Task.WhenAll(probes).ConfigureAwait(false);
+        cancellation.ThrowIfCancellationRequested();
         GuestLanguages = results.OfType<CollabGuestLanguage>().ToList();
     }
 

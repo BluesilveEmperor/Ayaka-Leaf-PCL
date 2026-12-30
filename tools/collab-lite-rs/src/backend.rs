@@ -142,6 +142,8 @@ struct BackendThread {
     email: String,
     password: String,
     need_register: bool,
+    reuse_previous: bool,
+    retry_previous: bool,
 
     http: Http,
     grant: Option<BrowserGrant>,
@@ -183,6 +185,8 @@ impl BackendThread {
             email: String::new(),
             password: String::new(),
             need_register: false,
+            reuse_previous: false,
+            retry_previous: false,
             http: Http::new(),
             grant: None,
             paired: false,
@@ -381,7 +385,9 @@ impl BackendThread {
             self.join(self.invite.clone(), name);
             return;
         }
+        let retry_previous = self.retry_previous;
         self.reset_pair_state();
+        self.retry_previous = retry_previous;
         self.display_name = name;
         self.set_phase(Phase::Pair);
         self.pair_stage = PairStage::Prepare;
@@ -451,6 +457,7 @@ impl BackendThread {
                         || main_port > 65535
                         || port_count == 0
                         || port_count > 18
+                        || main_port + port_count - 1 > 65535
                     {
                         self.fail(format!("房主端口信息非法：{}", p.hostname));
                         return;
@@ -674,6 +681,16 @@ impl BackendThread {
                 if self.email.is_empty() {
                     self.prepare_account();
                 }
+                if self.need_register || self.retry_previous {
+                    if let Some(password) = previous_password(
+                        &self.base_dir, &self.email, &self.password, confirm_previous_host,
+                    ) {
+                        self.password = password;
+                        self.need_register = false;
+                        self.reuse_previous = true;
+                    }
+                }
+                self.retry_previous = false;
                 self.csrf_attempts = 0;
                 self.pair_stage = PairStage::Csrf;
             }
@@ -794,18 +811,29 @@ impl BackendThread {
                     && serde_json::from_str::<Value>(&r.body).ok()
                         .is_some_and(|body| body["redir"] == "/project")
                 {
+                    if self.reuse_previous {
+                        if let Err(e) = write_credential(&self.base_dir, &self.invite, &self.email, &self.password) {
+                            self.pair_failed(format!("保存协作账号凭据失败：{}", e));
+                            return;
+                        }
+                    }
                     self.complete_pair();
                     return;
                 }
-                if contains_suspended(&r.body) {
+                if matches!(r.code, 200 | 401 | 403) && contains_suspended(&r.body) {
                     self.pair_failed(format!(
                         "协作账号 {} 登录失败（HTTP {}）：该账号已被房主停用。请联系房主在「账号中心」启用该账号后重试。",
                         self.email, r.code
                     ));
                     return;
                 }
+                if r.code != 401 {
+                    self.pair_failed(login_service_error(r.code));
+                    return;
+                }
+                self.retry_previous = true;
                 self.pair_failed(format!(
-                    "协作账号 {} 登录失败（HTTP {}）：本机保存的密码与服务端不一致（可能已被房主重置），或该账号已被删除。请联系房主在「账号中心」重置密码后重试。",
+                    "协作账号 {} 登录失败（HTTP {}）。若房主换过邀请码，请重试配对并确认旧账号。否则请向房主核实账号状态。",
                     self.email, r.code
                 ));
             }
@@ -899,6 +927,8 @@ impl BackendThread {
         self.email.clear();
         self.password.clear();
         self.need_register = false;
+        self.reuse_previous = false;
+        self.retry_previous = false;
         self.http.reset_session();
         self.update(|m| {
             m.pair_info.clear();
@@ -1400,6 +1430,42 @@ fn read_credential(base_dir: &Path, invite: &str) -> Option<(String, String)> {
     Some((cred.email, password))
 }
 
+// The same address can belong to accounts on unrelated hosts. Never send a
+// saved password to a new invitation without confirming the previous room.
+fn previous_password(
+    base: &Path, email: &str, excluded: &str, mut confirm: impl FnMut(&str, &str) -> bool,
+) -> Option<String> {
+    if !email.ends_with("@collab.ayaka.local") { return None; }
+    let mut files: Vec<_> = fs::read_dir(base.join("collab-accounts")).ok()?.flatten().collect();
+    files.sort_by_key(|f| std::cmp::Reverse(f.metadata().and_then(|m| m.modified()).ok()));
+    let mut seen = std::collections::HashSet::new();
+    for file in files {
+        let path = file.path();
+        if path.extension().and_then(|s| s.to_str()) != Some("json") { continue; }
+        let Some(key) = path.file_stem().and_then(|s| s.to_str()) else { continue };
+        if key.len() != 16 || find_invite(key).is_none() { continue; }
+        let Some((saved, password)) = read_credential(base, key) else { continue };
+        if saved.eq_ignore_ascii_case(email) && password != excluded && seen.insert(password.clone())
+            && confirm(email, &key[..4]) {
+            return Some(password);
+        }
+    }
+    None
+}
+
+fn confirm_previous_host(email: &str, prefix: &str) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        MessageBoxW, IDYES, MB_YESNO, MB_ICONQUESTION, MB_DEFBUTTON2,
+    };
+    let message = format!("本机曾用 {email} 加入 A/{prefix}-… 。\n\n是同一房主换了邀请码吗？选“是”将使用原密码登录并保留项目权限。不同房主请选择“否”，以免向对方发送原密码。");
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<_>>();
+    let text = wide(&message);
+    let title = wide("确认协作房主");
+    // Both buffers are NUL terminated and live until the modal call returns.
+    unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(),
+                         MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES }
+}
+
 fn write_credential(
     base_dir: &Path,
     invite: &str,
@@ -1470,6 +1536,13 @@ fn already_registered(body: &str) -> bool {
         || body.contains("已经存在")
 }
 
+fn login_service_error(code: u16) -> String {
+    if code == 429 {
+        return "协作登录请求过于频繁（HTTP 429），请稍后重试配对。".into();
+    }
+    format!("未能建立协作登录会话（HTTP {code}），请检查房主服务后重试配对。")
+}
+
 fn contains_suspended(body: &str) -> bool {
     let lower = body.to_lowercase();
     lower.contains("suspend") || body.contains("停用") || body.contains("禁用")
@@ -1479,10 +1552,8 @@ fn response_sets_sid(set_cookies: &[String]) -> bool {
     for raw in set_cookies {
         for segment in raw.split(',') {
             let trimmed = segment.trim_start();
-            if trimmed.len() >= "overleaf.sid=".len()
-                && trimmed[.."overleaf.sid=".len()].eq_ignore_ascii_case("overleaf.sid=")
-            {
-                let value = &trimmed["overleaf.sid=".len()..];
+            if let Some((name, value)) = trimmed.split_once('=') {
+                if !name.eq_ignore_ascii_case("overleaf.sid") { continue; }
                 let value = value.split(';').next().unwrap_or("").trim();
                 if !value.is_empty() {
                     return true;
@@ -1528,6 +1599,30 @@ mod tests {
     fn worker() -> BackendThread {
         let (_, rx) = mpsc::channel();
         BackendThread::new(PathBuf::new(), Arc::new(Mutex::new(Model::default())), rx)
+    }
+
+    #[test]
+    fn service_errors_and_cookie_parsing() {
+        assert!(login_service_error(429).contains("频繁"));
+        assert!(login_service_error(503).contains("503"));
+        assert!(!response_sets_sid(&["a=中文测试字符串".into()]));
+        assert!(response_sets_sid(&["a=中文测试字符串, overleaf.sid=ok; Path=/".into()]));
+    }
+
+    #[test]
+    fn changed_invite_requires_matching_address_and_confirmation() {
+        let dir = std::env::temp_dir().join(format!("ayaka-test-{}", random_hex(12)));
+        let email = "jane.d_oe.123a@collab.ayaka.local";
+        let key = "2222222222222222";
+        write_credential(&dir, key, email, "test-previous").unwrap();
+        assert!(previous_password(&dir, "other.123a@collab.ayaka.local", "", |_, _| panic!()).is_none());
+        assert!(previous_password(&dir, email, "test-previous", |_, _| panic!()).is_none());
+        assert!(previous_password(&dir, email, "", |_, _| false).is_none());
+        let old = previous_password(&dir, email, "", |addr, prefix| addr == email && prefix == "2222");
+        assert_eq!(old.as_deref(), Some("test-previous"));
+        fs::remove_file(credential_path(&dir, key)).unwrap();
+        fs::remove_dir(dir.join("collab-accounts")).unwrap();
+        fs::remove_dir(dir).unwrap();
     }
 
     #[test]

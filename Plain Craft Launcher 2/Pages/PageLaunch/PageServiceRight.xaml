@@ -28,7 +28,7 @@
                                           SvgIcon="lucide/shield-check" Title="环境自检" Info="检查并修复运行环境"
                                           Click="BtnEnvironment_Click" />
                         <local:MyListItem x:Name="BtnPackages" Type="Clickable" Height="54"
-                                          SvgIcon="lucide/package" Title="宏包管理" Info="查找和安装 TeX 宏包"
+                                          SvgIcon="lucide/package" Title="宏包管理" Info="查询、安装和卸载 TeX 宏包"
                                           Click="BtnPackages_Click" />
                         <local:MyListItem x:Name="BtnAccounts" Type="Clickable" Height="54"
                                           SvgIcon="lucide/user" Title="账号管理" Info="管理服务端用户"

@@ -12,6 +12,7 @@ using PCL.Core.Ayakaleaf;
 using PCL.Core.Ayakaleaf.Agent;
 using PCL.Core.Ayakaleaf.Collab;
 using PCL.Core.Logging;
+using PCL.Core.Users;
 
 namespace PCL;
 
@@ -43,6 +44,15 @@ public partial class WorkbenchWindow
     private readonly AyakaleafAccount? _account;
     private string _sid = "";
     private int _retryCount;
+    private readonly string? _localUser = LocalUserSession.Instance.Current?.UserName;
+    private bool _closed;
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _closed = true;
+        Web.Dispose();
+        base.OnClosed(e);
+    }
 
     /// <summary>访客模式：经协作转发端口访问房主服务（无本地会话注入）。</summary>
     private readonly bool _isGuestMode;
@@ -110,7 +120,7 @@ public partial class WorkbenchWindow
     /// 访客 + 会话构造（协作自动配对）：经协作端口转发访问房主服务，
     /// 并注入已配对协作账号登录取得的 <c>overleaf.sid</c>（<see cref="InjectSession"/> 复用
     /// CookieManager 注入路径，作用域 localhost 与转发端口同宿主共享），打开即处于已登录状态，
-    /// 全程无需接触任何注册/登录表单。会话失效时不自动续期：回到协作页重新打开工作台即可重新注入。
+    /// 全程无需接触任何注册/登录表单。会话失效时仅在原协作连接仍有效时续期。
     /// </summary>
     /// <param name="languages">加入时探测到的界面语言（含本地转发端口）。</param>
     /// <param name="account">已配对的协作账号（仅用于诊断，密码不落日志）。</param>
@@ -162,7 +172,15 @@ public partial class WorkbenchWindow
             }
 
             var env = await CoreWebView2Environment.CreateAsync(null, UserDataFolder);
-            await Web.EnsureCoreWebView2Async(env);
+            if (_closed) return;
+            // localhost Cookie 不按端口隔离。访客使用独立的临时配置，本地配置按账号复用。
+            var options = env.CreateCoreWebView2ControllerOptions();
+            options.IsInPrivateModeEnabled = _isGuestMode;
+            options.ProfileName = _isGuestMode ? "guest-" + Guid.NewGuid().ToString("N") :
+                "local-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                    Encoding.UTF8.GetBytes(_account!.Email)))[..24];
+            await Web.EnsureCoreWebView2Async(env, options);
+            if (_closed) return;
             Web.CoreWebView2.NavigationCompleted += Web_NavigationCompleted;
             Web.CoreWebView2.WebMessageReceived += Web_WebMessageReceived;
             // 不显示浏览器报错页细节，直接进入项目列表
@@ -936,19 +954,39 @@ public partial class WorkbenchWindow
             ClearLanguageSwitchFailedHint();
         }
 
-        // 3. 会话失效重试（既有逻辑）；访客模式无本地账号，不自动重登
+        // 只在本工作台实际使用的服务登录页续期，忽略外链及 URL 参数中的 /login。
         try
         {
-            // 成功加载正常页面即视为会话已恢复：重置计数，避免累计两次 /login 后永久放弃
-            if (!uri.Contains("/login")) _retryCount = 0;
-            if (_isGuestMode || !uri.Contains("/login") || _retryCount >= 2) return;
-
-            // 会话失效：作废缓存后重新登录并注入（复用共享会话缓存，避免多窗口并发登录触发限流）
-            _retryCount++;
-            OverleafProjectContentService.InvalidateSession();
-            _sid = await OverleafProjectContentService.LoginSessionAsync();
+            if (_closed || _account == null || !Uri.TryCreate(uri, UriKind.Absolute, out var page)) return;
+            if (page.AbsolutePath.TrimEnd('/') != "/login")
+            {
+                _retryCount = 0;
+                return;
+            }
+            if (_retryCount >= 2 || page.Scheme != "http" || page.Host != "localhost") return;
+            if (_isGuestMode)
+            {
+                if (_guestLanguages == null || !_guestLanguages.Any(l => l.LocalPort == page.Port) ||
+                    CollabService.Session is not { } session) return;
+                _retryCount++;
+                var sid = await session.RenewGuestSessionAsync(_guestLanguages, _sid);
+                if (sid == null || !ReferenceEquals(session.GuestLanguages, _guestLanguages)) return;
+                _sid = sid;
+            }
+            else
+            {
+                if (_localUser != LocalUserSession.Instance.Current?.UserName ||
+                    !AyakaleafService.GetEnabledLanguages().Any(lang =>
+                        AyakaleafService.BaseUrlForLanguage(lang) == page.GetLeftPart(UriPartial.Authority))) return;
+                _retryCount++;
+                OverleafProjectContentService.InvalidateSession(_sid);
+                var sid = await OverleafProjectContentService.LoginSessionAsync();
+                if (_localUser != LocalUserSession.Instance.Current?.UserName) return;
+                _sid = sid;
+            }
+            if (_closed || Web.CoreWebView2.Source != uri) return;
             InjectSession();
-            Web.Source = new Uri(InitialUrl);
+            Web.CoreWebView2.Navigate(InitialUrl);
         }
         catch (Exception ex)
         {

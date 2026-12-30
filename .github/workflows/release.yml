@@ -43,6 +43,12 @@ jobs:
       - name: Publish (ARM64)
         run: dotnet publish "Plain Craft Launcher 2/Plain Craft Launcher 2.csproj" -p:Configuration=Release -p:Platform=ARM64 -p:DeleteExistingFiles=true -o ./artifact/arm64 --no-self-contained
 
+      - name: Package collab-lite (PowerShell)
+        shell: pwsh
+        run: |
+          ./tools/collab-lite/build-collab-lite.ps1 -Platform x64
+          ./tools/collab-lite/build-collab-lite.ps1 -Platform arm64
+
       - name: Package collab-lite (Rust, x64)
         shell: pwsh
         run: ./tools/collab-lite-rs/package.ps1 -Platform x64
@@ -95,6 +101,10 @@ jobs:
             release/AyakaCollabLite-Rust_*_x64.zip.sha256
             release/AyakaCollabLite-Rust_*_arm64.zip
             release/AyakaCollabLite-Rust_*_arm64.zip.sha256
+            release/AyakaCollabLite_*_x64.zip
+            release/AyakaCollabLite_*_x64.zip.sha256
+            release/AyakaCollabLite_*_arm64.zip
+            release/AyakaCollabLite_*_arm64.zip.sha256
           body_path: release/release-notes.md
           generate_release_notes: true
         env:

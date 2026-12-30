@@ -70,6 +70,11 @@ h1{font-size:clamp(36px,3.55vw,50px);font-weight:650;line-height:1.24;margin-top
 #q{width:100%;min-width:0;height:100%;background:none;border:none;outline:none;padding:6px 10px;color:var(--ink)}
 #q::placeholder{color:#737e8b}
 #find button{min-height:48px;padding-inline:24px}
+.contribute{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:5px 16px;margin-top:16px;color:var(--muted);font-size:14px}
+.contribute>a{display:inline-flex;align-items:center;gap:5px}
+.contribute .i{width:14px;height:14px}
+.contribute a{font-weight:600;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#a7c6b5}
+.contribute a:hover{text-decoration-color:currentColor}
 h2{font-size:clamp(26px,2.45vw,36px);line-height:1.3;font-weight:650}
 .heading{gap:14px;flex-wrap:wrap}
 .heading .link,.controls{margin-left:auto}
@@ -122,6 +127,10 @@ select{max-width:100%;min-width:0;padding:7px 10px;color:var(--body);font-size:1
 .pkg{font-weight:600;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .tag{white-space:nowrap;gap:5px;font-weight:500;font-size:13px;line-height:1.6;background:#edeff3;border-radius:4px;padding:1px 6px;color:var(--body)}
 .tag.local{color:#0c6437;background:#def4e6}
+.tag.standalone{color:#734715;background:#fff1d9}
+.tag.example{color:#365378;background:#eaf0f9}
+.tag.collected{color:#644387;background:#f0eaf8}
+.cardbody p:has(.tag){display:flex;align-items:center;flex-wrap:wrap;gap:4px 9px}
 .tag .i{height:14px;width:14px}
 .lettering{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;text-align:left;background:var(--bg);color:var(--accent);padding:9%;width:100%;height:100%}
 .lettering b{font:600 clamp(23px,2.15vw,34px)/1.2 Georgia,serif;max-width:100%}
@@ -129,7 +138,7 @@ select{max-width:100%;min-width:0;padding:7px 10px;color:var(--body);font-size:1
 .lettering small{font-size:13px}
 .schoollist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 40px}
 .row{gap:10px;border-bottom:1px solid var(--line);padding:17px 2px;text-align:left}
-.row span{color:var(--muted);font-size:14px;margin-left:auto}
+.row span:not(.tag){color:var(--muted);font-size:14px;margin-left:auto}
 .row:hover,.row .i{color:var(--link)}
 #pager{margin-top:46px;justify-content:center;gap:6px}
 #pager button{min-width:35px;height:35px;border-radius:4px;color:var(--link);padding-inline:8px}
@@ -147,7 +156,7 @@ dialog{color:var(--ink);border:0;padding:0}
 .backline .link svg{transform:rotate(180deg)}
 .detail{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6%}
 .data h2{font-size:clamp(27px,2.7vw,38px)}
-.byline{gap:13px;margin-top:10px;color:var(--body)}
+.byline{gap:6px 13px;flex-wrap:wrap;margin-top:10px;color:var(--body)}
 .dlevel,.actions{margin:22px 0}
 .data label{font-size:15px;font-weight:600;display:block;margin-top:20px}
 .data input{display:block;width:100%;font-weight:400;font-size:16px;margin-top:7px;padding:9px 12px}
@@ -192,7 +201,7 @@ body:has(#instructions[open]){overflow:hidden}
   .categories span,.cardbody p{font-size:15px}
   .schoollist{gap:0 22px}
   .row{flex-wrap:wrap}
-  .row span{font-size:13px}
+  .row span:not(.tag){font-size:13px}
   .detail{gap:4%}
   dl{gap:9px 18px;font-size:15px}
 }

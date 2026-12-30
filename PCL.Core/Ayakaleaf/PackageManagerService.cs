@@ -1,306 +1,260 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
+using System.IO;
 using System.Linq;
-using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace PCL.Core.Ayakaleaf;
 
-/// <summary>
-/// TeX Live 宏包条目（US4 宏包管理面板的数据行）。
-/// </summary>
-/// <param name="Name">tlmgr 包名，如 <c>mhchem</c>。</param>
-/// <param name="ShortDesc">一句话描述（来自 tlmgr search / info）。</param>
-/// <param name="Installed">当前镜像内是否已安装。</param>
-/// <param name="Category">tlmgr 分类（Package / Collection / Scheme），未知为空。</param>
 public sealed record TexPackageInfo(string Name, string ShortDesc, bool Installed, string Category)
 {
-    /// <summary>集合类条目的展示名（不可单独卸载，提示用户改由依赖带入）。</summary>
     public bool IsCollection => Category is "Collection" or "Scheme";
+    public string? RequiredBy { get; internal set; }
+    public IReadOnlyList<string> Files { get; init; } = Array.Empty<string>();
+    public string? Protection => IsCollection ? "集合或安装方案" :
+        Category is not ("Package" or "ConTeXt") ? "TeX Live 核心组件" :
+        RequiredBy != null ? $"被 {RequiredBy} 依赖" : null;
 }
 
-/// <summary>
-/// 宏包操作结果。失败时 <see cref="Output"/> 保留 tlmgr 原始输出，便于面板展示与排错。
-/// </summary>
 public sealed record PackageOperationResult(bool Success, string Output)
 {
     public static PackageOperationResult Ok(string output) => new(true, output);
     public static PackageOperationResult Fail(string output) => new(false, output);
 }
 
-/// <summary>
-/// TeX Live 宏包管理（US4，FR-007）：搜索、安装、卸载、查询状态。
-/// <para>
-/// 全部走 <see cref="WslcInterop"/> 在 overleaf 容器内执行 tlmgr —— 与启动器其余
-/// 容器操作同一条通道，不额外暴露 docker socket，也不要求用户在容器里敲命令。
-/// </para>
-/// <para>
-/// 解析职责在本类，<see cref="WslcInterop"/> 只负责执行与超时，符合 C1 契约。
-/// </para>
-/// </summary>
+/// <summary>仅管理服务容器内的 TeX Live。安装状态和反向依赖始终来自本地包库。</summary>
 public static class PackageManagerService
 {
     private const string Container = AyakaleafService.OverleafContainer;
-
-    /// <summary>tlmgr 直连 CTAN 可能很慢，搜索与安装给足超时。</summary>
-    private const int SearchTimeoutMs = 120_000;
     private const int InstallTimeoutMs = 30 * 60_000;
-    private const int SelfUpdateTimeoutMs = 10 * 60_000;
+    private static readonly StringComparer Names = StringComparer.OrdinalIgnoreCase;
+    private static readonly string Manifest = Path.Combine(AppContext.BaseDirectory, "data", "ayakaleaf", "tex-packages.txt");
+    private static readonly Regex PackageName = new(@"\A[A-Za-z0-9][A-Za-z0-9_+-]*\z", RegexOptions.CultureInvariant);
+    private static bool IsPackageName(string name) => PackageName.IsMatch(name) &&
+        !name.StartsWith("collection-", StringComparison.OrdinalIgnoreCase) &&
+        !name.StartsWith("scheme-", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>容器是否可执行 tlmgr（服务已启动且镜像带 TeX Live）。</summary>
     public static async Task<bool> IsAvailableAsync(CancellationToken ct = default)
     {
-        var r = await RunAsync($"exec {Container} tlmgr --version", 30_000, ct).ConfigureAwait(false);
+        var r = await WslcInterop.RunAsync($"exec {Container} tlmgr --version", 30_000, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
         return r.IsSuccess && r.Stdout.Contains("tlmgr");
     }
 
-    /// <summary>
-    /// 按关键字搜索宏包（名称 + 描述都能命中），标注已安装状态。
-    /// </summary>
-    /// <param name="keyword">关键字，空字符串时返回已安装列表前 <paramref name="limit"/> 条。</param>
-    /// <param name="limit">最多返回条数（默认 60，界面一次渲染不宜过多）。</param>
-    public static async Task<IReadOnlyList<TexPackageInfo>> SearchAsync(
-        string keyword, int limit = 60, CancellationToken ct = default)
+    // search --all 混合输出描述、文件和重复包名，不能用于确定包名。仅传输需要的 TLPDB 字段。
+    // pipefail 保留 tlmgr 的失败状态，绝不把中途失败的部分列表当作完整快照。
+    public static async Task<IReadOnlyList<TexPackageInfo>> ReadDatabaseAsync(bool remote, CancellationToken ct = default)
     {
-        keyword = (keyword ?? "").Trim();
-        var installed = await GetInstalledNamesAsync(ct).ConfigureAwait(false);
-
-        if (keyword.Length == 0)
-        {
-            return installed
-                .Take(limit)
-                .Select(n => new TexPackageInfo(n, "", true, ""))
-                .ToList();
-        }
-
-        // --global: 连未安装的一起搜；--all: 匹配名称、描述与文件名。
-        // 注意 TL2026 实测：不带 --all 时 --global 搜索恒为空（介质库不参与
-        // 默认的名称/描述匹配），必须加 --all 才有结果；tlmgr 没有 --keyword 选项。
-        var r = await RunAsync(
-            $"exec {Container} tlmgr search --global --all {Escape(keyword)}",
-            SearchTimeoutMs, ct).ConfigureAwait(false);
-
-        if (!r.IsSuccess)
-        {
-            // 关键字含特殊字符等场景，退化为按名称精确匹配
-            var exact = await GetInfoAsync(keyword, installed, ct).ConfigureAwait(false);
-            return exact is null ? Array.Empty<TexPackageInfo>() : new[] { exact };
-        }
-
-        return ParseSearchOutput(r.Stdout, installed).Take(limit).ToList();
+        var mode = remote ? "--remote" : "--local";
+        var script = $"tlmgr dump-tlpdb {mode} | grep -E '^(name |category |shortdesc |depend | .*[.](sty|cls)$)'";
+        // TL 2026 的远程库把大部分摘要拆到了单独的 catalogue 文件。只补全描述，不从中推断可安装项。
+        if (remote)
+            script += " && { grep -E '^(name |shortdesc )' $(kpsewhich -var-value=TEXMFROOT)/tlpkg/texlive-catalogue-only.tlpdb 2>/dev/null || true; }";
+        var cmd = $"exec {Container} bash -o pipefail -c \"{script}\"";
+        var result = await WslcInterop.RunAsync(cmd, remote ? 120_000 : 60_000, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        if (!result.IsSuccess) throw new InvalidOperationException(Error(result, remote));
+        var packages = ParseDatabase(result.Stdout, !remote);
+        if (packages.Count == 0)
+            throw new InvalidDataException(remote ? "在线包库未返回有效数据，请重试。" : "本地宏包数据库为空，请检查服务镜像。");
+        return packages;
     }
 
-    /// <summary>安装一个或多个宏包（tlmgr 会自动带入依赖），实时回报进度行。</summary>
-    public static async Task<PackageOperationResult> InstallAsync(
-        IEnumerable<string> names, IProgress<string>? progress = null, CancellationToken ct = default)
+    internal static IReadOnlyList<TexPackageInfo> ParseDatabase(string dump, bool installed)
     {
-        var list = names.Where(n => !string.IsNullOrWhiteSpace(n))
-            .Select(n => n.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        if (list.Count == 0) return PackageOperationResult.Ok("没有需要安装的宏包");
-
-        var installCmd = $"exec {Container} tlmgr install {string.Join(" ", list.Select(Escape))}";
-        var result = await RunTlmgrWithSelfUpdateAsync(installCmd, progress, ct).ConfigureAwait(false);
-
-        // 退出码 + 状态复查双重确认（C 契约要求）
-        var missing = new List<string>();
-        foreach (var name in list)
+        var packages = new Dictionary<string, TexPackageInfo>(Names);
+        var requiredBy = new Dictionary<string, string>(Names);
+        string name = "", category = "", desc = "";
+        var files = new List<string>();
+        void Finish()
         {
-            if (!await IsInstalledAsync(name, ct).ConfigureAwait(false)) missing.Add(name);
+            // 平台二进制包（如 foo.x86_64-linux）由 tlmgr 随主包管理，不作为可操作条目。
+            if ((category is "Package" or "ConTeXt") && IsPackageName(name))
+                packages[name] = new(name, desc, installed, category) { Files = files.ToArray() };
+            else if (!installed && category.Length == 0 && desc.Length > 0 &&
+                     packages.TryGetValue(name, out var entry) && entry.ShortDesc.Length == 0)
+                packages[name] = entry with { ShortDesc = desc };
         }
 
-        var ok = result.IsSuccess && missing.Count == 0;
-        var detail = result.Stdout + result.Stderr;
-        if (!ok && missing.Count > 0)
-            detail += Environment.NewLine + "未确认安装：" + string.Join(", ", missing);
-        return new PackageOperationResult(ok, detail);
-    }
-
-    /// <summary>
-    /// 执行一条会访问远端仓库的 tlmgr 命令；若因「tlmgr itself needs to be
-    /// updated」被拒（镜像构建后 tlnet 上的 tlmgr 已更新，TL 会拒绝一切安装），
-    /// 先自动 <c>tlmgr update --self</c> 再重试一次。
-    /// </summary>
-    private static async Task<WslResult> RunTlmgrWithSelfUpdateAsync(
-        string arguments, IProgress<string>? progress, CancellationToken ct)
-    {
-        var output = new StringBuilder();
-        var r = await RunStreamingAsync(arguments,
-            line =>
+        using var reader = new StringReader(dump);
+        while (reader.ReadLine() is { } line)
+        {
+            if (line.StartsWith("name ", StringComparison.Ordinal))
             {
-                output.AppendLine(line);
-                // tlmgr 的进度行形如 "[12/40, 00:03/00:21] install: foo"，原样交给界面
-                if (line.StartsWith("[") || line.StartsWith("install: ") || line.StartsWith("tlmgr: "))
-                    progress?.Report(line.Trim());
-            },
-            line => output.AppendLine(line),
-            InstallTimeoutMs, ct).ConfigureAwait(false);
-
-        if (r.IsSuccess || !IsTlmgrOutdated(output.ToString())) return r;
-
-        progress?.Report("tlmgr 需要自更新（镜像构建后仓库已前移），正在更新…");
-        var self = await RunStreamingAsync(
-            $"exec {Container} tlmgr update --self",
-            line => progress?.Report(line.Trim()),
-            null,
-            SelfUpdateTimeoutMs, ct).ConfigureAwait(false);
-        if (!self.IsSuccess)
-            return new WslResult(self.ExitCode, output + self.Stdout, self.Stderr);
-
-        progress?.Report("tlmgr 已更新，重试安装…");
-        output.Clear();
-        return await RunStreamingAsync(arguments,
-            line => output.AppendLine(line),
-            line => output.AppendLine(line),
-            InstallTimeoutMs, ct).ConfigureAwait(false);
+                Finish();
+                name = line[5..].Trim();
+                category = desc = "";
+                files.Clear();
+            }
+            else if (line.StartsWith("category ", StringComparison.Ordinal)) category = line[9..].Trim();
+            else if (line.StartsWith("shortdesc ", StringComparison.Ordinal)) desc = line[10..].Trim();
+            else if (installed && line.StartsWith("depend ", StringComparison.Ordinal))
+            {
+                var dependency = line[7..].Trim();
+                if (category == "Collection") requiredBy[dependency] = name;
+                else if (!Names.Equals(name, dependency)) requiredBy.TryAdd(dependency, name);
+            }
+            else if (line.StartsWith(' ') && (line.EndsWith(".sty", StringComparison.Ordinal) || line.EndsWith(".cls", StringComparison.Ordinal)))
+                files.Add(line[(line.LastIndexOf('/') + 1)..].Trim());
+        }
+        Finish();
+        foreach (var package in packages.Values) package.RequiredBy = requiredBy.GetValueOrDefault(package.Name);
+        return packages.Values.ToArray();
     }
 
-    /// <summary>识别「本地 tlmgr 落后于远端仓库，拒绝安装」的特征输出。</summary>
+    public static IReadOnlyList<TexPackageInfo> Filter(IEnumerable<TexPackageInfo> packages, string keyword)
+    {
+        var term = keyword.Trim();
+        const StringComparison cmp = StringComparison.OrdinalIgnoreCase;
+        int Rank(TexPackageInfo p)
+        {
+            if (term.Length == 0 || Names.Equals(p.Name, term)) return 0;
+            if (p.Files.Any(f => Names.Equals(f, term) || Names.Equals(Path.GetFileNameWithoutExtension(f), term))) return 1;
+            if (p.Name.StartsWith(term, cmp)) return 2;
+            if (p.Name.Contains(term, cmp)) return 3;
+            if (p.ShortDesc.Contains(term, cmp)) return 4;
+            return p.Files.Any(f => f.Contains(term, cmp)) ? 5 : 6;
+        }
+        return packages.Select(p => (Package: p, Rank: Rank(p))).Where(x => x.Rank < 6)
+            .OrderBy(x => x.Rank).ThenBy(x => x.Package.Name, Names).Select(x => x.Package).ToArray();
+    }
+
+    public static async Task<IReadOnlyList<TexPackageInfo>> SearchAsync(string keyword, int limit = 60, CancellationToken ct = default)
+    {
+        IEnumerable<TexPackageInfo> items = await ReadDatabaseAsync(false, ct).ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(keyword))
+            items = items.UnionBy(await ReadDatabaseAsync(true, ct).ConfigureAwait(false), p => p.Name, Names);
+        return Filter(items, keyword).Take(limit).ToArray();
+    }
+
+    public static async Task<IReadOnlyList<string>> GetInstalledNamesAsync(CancellationToken ct = default) =>
+        (await ReadDatabaseAsync(false, ct).ConfigureAwait(false)).Select(x => x.Name).OrderBy(x => x, Names).ToArray();
+
+    public static async Task<bool> IsInstalledAsync(string name, CancellationToken ct = default) =>
+        (await GetInstalledNamesAsync(ct).ConfigureAwait(false)).Contains(name.Trim(), Names);
+
+    private static string Error(WslResult result, bool remote)
+    {
+        var text = result.Stderr + "\n" + result.Stdout;
+        if (text.Contains("WSLC_E_CONTAINER_NOT_RUNNING") || text.Contains("未运行") ||
+            text.Contains("not running", StringComparison.OrdinalIgnoreCase) || text.Contains("WSLC_E_CONTAINER_NOT_FOUND") ||
+            text.Contains("no such container", StringComparison.OrdinalIgnoreCase))
+            return "请先在服务页启动 Ayakaleaf，再刷新宏包列表。";
+        if (text.Contains("older than remote repository", StringComparison.OrdinalIgnoreCase))
+            return "容器内的 TeX Live 与在线包库年份不匹配，请使用对应年份的镜像或包库。";
+        if (text.Contains("could not connect", StringComparison.OrdinalIgnoreCase) ||
+            text.Contains("could not resolve", StringComparison.OrdinalIgnoreCase) ||
+            text.Contains("cannot download", StringComparison.OrdinalIgnoreCase) ||
+            text.Contains("failed to connect", StringComparison.OrdinalIgnoreCase))
+            return "无法连接 TeX Live 在线包库，请检查网络或镜像地址后重试。";
+        if (result.ExitCode == -1 && string.IsNullOrWhiteSpace(result.Stderr))
+            return "操作超时，请刷新后核对实际状态。";
+        var line = text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .FirstOrDefault(l => !l.StartsWith('[') && !l.StartsWith("tlmgr: package repository") &&
+                !l.StartsWith("start load ") && !l.StartsWith("finish load ") && !l.StartsWith('='));
+        return (remote ? "在线包库操作失败。" : "") + (line ?? $"tlmgr 退出码 {result.ExitCode}");
+    }
+
+    public static async Task<PackageOperationResult> InstallAsync(IEnumerable<string> names,
+        IProgress<string>? progress = null, CancellationToken ct = default)
+    {
+        using var operation = DiskMaintenanceService.BeginOperation();
+        return await InstallCoreAsync(names, progress, false, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<PackageOperationResult> InstallCoreAsync(IEnumerable<string> names,
+        IProgress<string>? progress, bool restoring, CancellationToken ct)
+    {
+        var requested = names.Select(n => n.Trim()).Distinct(Names).ToArray();
+        if (requested.Any(n => !IsPackageName(n))) return PackageOperationResult.Fail("无效的宏包名或不支持的集合。");
+        var installed = await GetInstalledNamesAsync(ct).ConfigureAwait(false);
+        var pending = requested.Except(installed, Names).ToArray();
+        if (pending.Length == 0) return PackageOperationResult.Ok("宏包已安装。");
+
+        var command = $"exec {Container} tlmgr install {string.Join(" ", pending)}";
+        var result = await RunAsync(command, progress, ct).ConfigureAwait(false);
+        if (!result.IsSuccess && IsTlmgrOutdated(result.Stdout + result.Stderr))
+        {
+            progress?.Report("正在更新 TeX Live 宏包管理器…");
+            var update = await RunAsync($"exec {Container} tlmgr update --self", progress, ct).ConfigureAwait(false);
+            if (!update.IsSuccess) return PackageOperationResult.Fail(Error(update, true));
+            progress?.Report("正在重试安装…");
+            result = await RunAsync(command, progress, ct).ConfigureAwait(false);
+        }
+
+        var after = await GetInstalledNamesAsync(ct).ConfigureAwait(false);
+        var missing = pending.Except(after, Names).ToArray();
+        var added = pending.Intersect(after, Names).ToArray();
+        var warning = !restoring && added.Length > 0 ? UpdateManifest(added, null) : "";
+        if (!result.IsSuccess) return PackageOperationResult.Fail(Error(result, true) + warning);
+        return missing.Length == 0 ? PackageOperationResult.Ok("安装完成，重新编译即可使用。" + warning)
+            : PackageOperationResult.Fail("未确认安装：" + string.Join(", ", missing) + warning);
+    }
+
     private static bool IsTlmgrOutdated(string text) =>
-        text.Contains("tlmgr itself needs to be updated", StringComparison.OrdinalIgnoreCase)
-        || text.Contains("update --self", StringComparison.OrdinalIgnoreCase);
+        text.Contains("tlmgr itself needs to be updated", StringComparison.OrdinalIgnoreCase) ||
+        text.Contains("update --self", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// 卸载宏包。集合类条目拒绝卸载（会连带拆掉自动依赖，破坏镜像约定）。
-    /// </summary>
-    public static async Task<PackageOperationResult> RemoveAsync(
-        string name, IProgress<string>? progress = null, CancellationToken ct = default)
+    private static async Task<WslResult> RunAsync(string command, IProgress<string>? progress, CancellationToken ct)
     {
-        name = (name ?? "").Trim();
-        if (name.Length == 0) return PackageOperationResult.Fail("宏包名为空");
-
-        var installed = await GetInstalledNamesAsync(ct).ConfigureAwait(false);
-        var info = await GetInfoAsync(name, installed, ct).ConfigureAwait(false);
-        if (info is null) return PackageOperationResult.Fail($"镜像内没有名为 {name} 的宏包");
-        if (info.IsCollection)
-            return PackageOperationResult.Fail($"{name} 是集合（{info.Category}），不支持单独卸载");
-
-        var sb = new StringBuilder();
-        var r = await RunStreamingAsync(
-            $"exec {Container} tlmgr remove {Escape(name)}",
-            line =>
-            {
-                sb.AppendLine(line);
-                if (line.StartsWith("remove: ") || line.StartsWith("tlmgr: "))
-                    progress?.Report(line.Trim());
-            },
-            // "not removing X, needed by collection-*" 等拒绝原因写在 stderr，
-            // 不捕获的话失败提示只会落到"未知错误"
-            line => sb.AppendLine(line),
-            InstallTimeoutMs, ct).ConfigureAwait(false);
-
-        var stillThere = await IsInstalledAsync(name, ct).ConfigureAwait(false);
-        return new PackageOperationResult(r.IsSuccess && !stillThere, sb.ToString());
-    }
-
-    /// <summary>单包安装状态（tlmgr info --only-installed 的退出码即结论）。</summary>
-    public static async Task<bool> IsInstalledAsync(string name, CancellationToken ct = default)
-    {
-        var r = await RunAsync(
-            $"exec {Container} tlmgr info --only-installed {Escape(name)}",
-            30_000, ct).ConfigureAwait(false);
-        return r.IsSuccess && r.Stdout.Contains("package:", StringComparison.Ordinal);
-    }
-
-    /// <summary>已安装包名清单（失败返回空集合，界面按“不可用”处理）。</summary>
-    public static async Task<IReadOnlyList<string>> GetInstalledNamesAsync(CancellationToken ct = default)
-    {
-        var r = await RunAsync(
-            $"exec {Container} tlmgr info --only-installed --data name",
-            60_000, ct).ConfigureAwait(false);
-        if (!r.IsSuccess) return Array.Empty<string>();
-
-        return r.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(l => !l.StartsWith("tlmgr:", StringComparison.Ordinal))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(l => l, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-    }
-
-    // ---------------- 解析 ----------------
-
-    /// <summary>
-    /// 解析 <c>tlmgr search --global --all</c> 输出：
-    /// 包名单独成行，其后以空白开头的行为描述；--all 会额外输出命中的
-    /// 文件路径（形如 <c>tlpkg/…</c> / <c>texmf-dist/…</c>），不进描述。
-    /// </summary>
-    internal static IEnumerable<TexPackageInfo> ParseSearchOutput(string output, IReadOnlyCollection<string> installed)
-    {
-        string? current = null;
-        var desc = new StringBuilder();
-
-        IEnumerable<TexPackageInfo> Flush()
+        var result = await WslcInterop.RunStreamingAsync(command, line =>
         {
-            if (current is null) yield break;
-            var name = current;
-            var text = desc.ToString().Trim().Replace('\t', ' ').Trim();
-            var category = name.StartsWith("collection-", StringComparison.Ordinal) ? "Collection"
-                : name.StartsWith("scheme-", StringComparison.Ordinal) ? "Scheme"
-                : "Package";
-            desc.Clear();
-            current = null;
-            yield return new TexPackageInfo(name, text, installed.Contains(name), category);
-        }
-
-        var items = new List<TexPackageInfo>();
-        foreach (var raw in output.Split('\n'))
-        {
-            var line = raw.TrimEnd('\r');
-            if (line.Length == 0) continue;
-            if (line.StartsWith("tlmgr:", StringComparison.Ordinal)) continue;
-
-            var isContinuation = line[0] == ' ' || line[0] == '\t';
-            if (!isContinuation)
-            {
-                items.AddRange(Flush());
-                current = line.TrimEnd(':').Trim();
-            }
-            else if (current != null)
-            {
-                var trimmed = line.Trim();
-                // 文件名命中行（--all）：含路径分隔符的不当作描述
-                if (trimmed.Contains('/', StringComparison.Ordinal)) continue;
-                if (desc.Length > 0) desc.Append(' ');
-                desc.Append(trimmed);
-            }
-        }
-
-        items.AddRange(Flush());
-        return items.Where(i => i.Name.Length > 0 && !i.Name.StartsWith("00texlive", StringComparison.Ordinal));
+            if (line.StartsWith('[') || line.StartsWith("tlmgr: ") || line.StartsWith("running "))
+                progress?.Report(line.Trim());
+        }, null, InstallTimeoutMs, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        return result;
     }
 
-    private static async Task<TexPackageInfo?> GetInfoAsync(
-        string name, IReadOnlyCollection<string> installed, CancellationToken ct)
+    public static async Task<PackageOperationResult> RemoveAsync(string name,
+        IProgress<string>? progress = null, CancellationToken ct = default)
     {
-        var r = await RunAsync($"exec {Container} tlmgr info {Escape(name)}", 60_000, ct).ConfigureAwait(false);
-        if (!r.IsSuccess) return null;
+        using var operation = DiskMaintenanceService.BeginOperation();
+        name = name.Trim();
+        if (!IsPackageName(name)) return PackageOperationResult.Fail("无效的宏包名或不支持的集合。");
+        var installed = await ReadDatabaseAsync(false, ct).ConfigureAwait(false);
+        var item = installed.FirstOrDefault(p => Names.Equals(p.Name, name));
+        if (item == null) return PackageOperationResult.Fail("未安装该宏包，请刷新列表。");
+        if (item.Protection != null) return PackageOperationResult.Fail($"{item.Name} {item.Protection}，无法单独卸载。");
 
-        string? shortDesc = null, category = null;
-        foreach (var raw in r.Stdout.Split('\n'))
-        {
-            var line = raw.Trim();
-            if (line.StartsWith("shortdesc:", StringComparison.Ordinal))
-                shortDesc = line["shortdesc:".Length..].Trim();
-            else if (line.StartsWith("category:", StringComparison.Ordinal))
-                category = line["category:".Length..].Trim();
-        }
-
-        if (shortDesc is null && category is null) return null;
-        return new TexPackageInfo(name, shortDesc ?? "", installed.Contains(name), category ?? "Package");
+        var result = await RunAsync($"exec {Container} tlmgr remove {item.Name}", progress, ct).ConfigureAwait(false);
+        if (await IsInstalledAsync(item.Name, ct).ConfigureAwait(false))
+            return PackageOperationResult.Fail(result.IsSuccess ? "卸载后仍检测到该宏包。" : Error(result, false));
+        var warning = UpdateManifest(Array.Empty<string>(), item.Name);
+        return result.IsSuccess ? PackageOperationResult.Ok("已卸载。" + warning) : PackageOperationResult.Fail(Error(result, false) + warning);
     }
 
-    /// <summary>参数转义：包名允许字母数字与 <c>. _ + -</c>，其余加单引号保护。</summary>
-    private static string Escape(string value)
+    // 只记录用户主动补装的包，依赖由 tlmgr 解析。读写与服务重建共用磁盘操作锁。
+    internal static string[] TrackedPackages() => File.Exists(Manifest)
+        ? File.ReadAllLines(Manifest).Where(IsPackageName).Distinct(Names).ToArray()
+        : Array.Empty<string>();
+
+    private static string UpdateManifest(IEnumerable<string> added, string? removed)
     {
-        if (value.All(c => char.IsLetterOrDigit(c) || c is '.' or '_' or '+' or '-')) return value;
-        return "\"" + value.Replace("\"", "") + "\"";
+        try
+        {
+            var previous = TrackedPackages();
+            if (removed != null && !previous.Contains(removed, Names)) return "";
+            var names = previous.Concat(added).Where(n => !Names.Equals(n, removed)).Distinct(Names).OrderBy(n => n, Names);
+            Directory.CreateDirectory(Path.GetDirectoryName(Manifest)!);
+            var temp = Manifest + ".tmp";
+            File.WriteAllLines(temp, names);
+            File.Move(temp, Manifest, true);
+            return "";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return "\n自动恢复清单保存失败：" + ex.Message;
+        }
     }
 
-    private static Task<WslResult> RunAsync(string arguments, int timeoutMs, CancellationToken ct) =>
-        WslcInterop.RunAsync(arguments, timeoutMs, ct);
-
-    private static Task<WslResult> RunStreamingAsync(
-        string arguments, Action<string> onLine, Action<string>? onErrorLine, int timeoutMs, CancellationToken ct) =>
-        WslcInterop.RunStreamingAsync(arguments, onLine, onErrorLine, timeoutMs, ct);
+    internal static async Task<PackageOperationResult> RestoreAsync(CancellationToken ct)
+    {
+        using var operation = DiskMaintenanceService.BeginOperation();
+        var names = TrackedPackages();
+        if (names.Length == 0) return PackageOperationResult.Ok("");
+        return await InstallCoreAsync(names, null, true, ct).ConfigureAwait(false);
+    }
 }

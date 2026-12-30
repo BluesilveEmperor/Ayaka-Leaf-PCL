@@ -77,16 +77,114 @@ function patchDownloads(router, auth) {
   return { router, auth }
 }
 
+function patchPackageRoute(router) {
+  const marker = '  EditorRouter.apply(webRouter, privateApiRouter)'
+  const imports = `import ayakaPackages from './ayaka-packages.cjs'
+import { Project as AyakaProject } from './models/Project.mjs'
+import { User as AyakaUser } from './models/User.mjs'
+import AyakaAuthorization from './Features/Authorization/AuthorizationManager.mjs'
+`
+  const registration = `  webRouter.post('/project/:Project_id/ayaka-packages',
+    AuthenticationController.requireLogin(),
+    ayakaPackages({ SessionManager, AuthorizationManager: AyakaAuthorization, Project: AyakaProject, User: AyakaUser }))
+`
+  if (router.includes(registration) && router.includes(imports)) return router
+  if (!router.includes(marker) || router.includes('ayaka-packages')) throw Error('Unsupported package route')
+  return imports + router.replace(marker, registration + marker)
+}
+
+function patchGuestLogin(controller) {
+  const marker = 'UserSessionsManager.trackSession(user, req.sessionID, function () {})'
+  const hook = 'ayakaCollab.guestLogin(user)'
+  if (controller.includes(hook)) return controller
+  if (controller.split(marker).length !== 2) throw Error('Unsupported login callback')
+  return "import ayakaCollab from '../../ayaka-packages.cjs'\n" +
+    controller.replace(marker, marker + '\n      ' + hook)
+}
+
+// Keep authorization, audit events and the real session untouched. Only tag
+// document-updater history writes made within this authenticated MCP upload.
+const mcpAuthor = '0000000000006179616b616d'
+function patchHistory(history, uploads, updater, editor, native) {
+  function replaceOnce(text, anchor, replacement) {
+    if (text.includes(replacement)) return text
+    if (text.split(anchor).length !== 2) throw Error('Unsupported history hook: ' + anchor)
+    return text.replace(anchor, () => replacement)
+  }
+  const host = "/@ayaka\\.local$/i.test(SessionManager.getSessionUser(req.session)?.email || '')"
+  const inject = 'const data = await HistoryManager.promises.injectUserDetails(body)'
+  // Resolve only the reserved author. injectUserDetails preserves object entries.
+  history = replaceOnce(history, inject, `const ayakaName = ${host} ? 'MCP' : '房主'
+  for (const entry of body.diff ?? body.updates ?? []) {
+    // Earlier launcher versions supplied the origin without an author.
+    if (entry.meta?.origin?.kind === 'ayaka-mcp' &&
+        (!entry.meta.users || (Array.isArray(entry.meta.users) && entry.meta.users.every(id => id == null)))) {
+      entry.meta.users = ['${mcpAuthor}']
+    }
+    if (!Array.isArray(entry.meta?.users)) continue
+    entry.meta.users = entry.meta.users.map(id => id === '${mcpAuthor}'
+      ? { id, first_name: ayakaName, last_name: '', email: '' } : id)
+  }
+  ${inject}`)
+  const storage = "import AyakaContext from '../../infrastructure/AsyncLocalStorage.mjs'\n"
+  function wrapWrites(controller, handlers) {
+    if (!controller.includes(storage)) controller = storage + controller
+    const wrapper = `function ayakaWrite(handler) {
+  return expressify(async (req, res, next) => {
+    if (req.get('X-Ayaka-Source') !== 'ayaka-mcp' || !(${host})) return handler(req, res, next)
+    const { storage } = AyakaContext
+    return storage.run({ ...storage.getStore(), ayakaMcp: true }, () => handler(req, res, next))
+  })
+}`
+    if (!controller.includes(wrapper)) controller += '\n' + wrapper + '\n'
+    for (const name of handlers) {
+      controller = replaceOnce(controller, name + ': expressify(' + name + '),', name + ': ayakaWrite(' + name + '),')
+    }
+    return controller
+  }
+  uploads = wrapWrites(uploads, ['uploadFile'])
+  editor = wrapWrites(editor, ['addDoc', 'addFolder', 'renameEntity', 'moveEntity', 'deleteDoc', 'deleteFile', 'deleteFolder'])
+  // Native MCP file tools use the same edit source as normal Git pushes.
+  // Tag the authenticated MCP request itself, never the shared Git source.
+  if (native) {
+    const nativeStorage = storage.replace('../../infrastructure', '../../../../app/src/infrastructure')
+    if (!native.includes(nativeStorage)) native = nativeStorage + native
+    const handle = 'await transport.handleRequest(req, res, req.body)'
+    native = replaceOnce(native, handle, `const { storage } = AyakaContext
+  const ayakaMcp = /@ayaka\\.local$/i.test(req.oauth_user?.email || '')
+  await storage.run({ ...storage.getStore(), ayakaMcp }, () => transport.handleRequest(req, res, req.body))`)
+  }
+  if (!updater.includes(storage)) updater = storage + updater
+  const author = `AyakaContext.storage.getStore()?.ayakaMcp ? '${mcpAuthor}' : userId`
+  updater = replaceOnce(updater, 'updates,\n      userId,\n      version: projectVersion,',
+    `updates,\n      userId: ${author},\n      version: projectVersion,`)
+  updater = replaceOnce(updater, 'lines: docLines,\n        source,\n        user_id: userId,',
+    `lines: docLines,\n        source,\n        user_id: ${author},`)
+  return { history, uploads, updater, editor, native }
+}
+
 if (require.main === module) {
   const root = '/overleaf/services/web/app/src'
   const authPath = path.join(root, 'Features/Authorization/AuthorizationMiddleware.mjs')
   const routerPath = path.join(root, 'router.mjs')
   const read = file => fs.readFileSync(file, 'utf8')
   const { router, auth } = patchDownloads(read(routerPath), read(authPath))
+  const historyPath = path.join(root, 'Features/History/HistoryController.mjs')
+  const loginPath = path.join(root, 'Features/Authentication/AuthenticationController.mjs')
+  const uploadsPath = path.join(root, 'Features/Uploads/ProjectUploadController.mjs')
+  const updaterPath = path.join(root, 'Features/DocumentUpdater/DocumentUpdaterHandler.mjs')
+  const editorPath = path.join(root, 'Features/Editor/EditorHttpController.mjs')
+  const nativePath = path.join(root, '../../modules/mcp-server/app/src/McpController.mjs')
+  const { history, uploads, updater, editor, native } = patchHistory(read(historyPath), read(uploadsPath),
+    read(updaterPath), read(editorPath), fs.existsSync(nativePath) ? read(nativePath) : null)
   // Install the new middleware before referencing it in the router.
-  const changes = [[authPath, auth], [routerPath, router]].filter(([file, content]) => read(file) !== content)
+  const packages = read('/tmp/ayaka-collab-packages.cjs')
+  const changes = [[path.join(root, 'ayaka-packages.cjs'), packages], [loginPath, patchGuestLogin(read(loginPath))],
+    [historyPath, history], [uploadsPath, uploads], [updaterPath, updater], [editorPath, editor],
+    ...(native ? [[nativePath, native]] : []), [authPath, auth],
+    [routerPath, patchPackageRoute(router)]].filter(([file, content]) => !fs.existsSync(file) || read(file) !== content)
   for (const [file, content] of changes) {
-    const temp = file + '.ayaka.mjs'
+    const temp = file + '.ayaka' + path.extname(file)
     fs.writeFileSync(temp, content, { mode: 0o644 })
     execFileSync(process.execPath, ['--check', temp])
     fs.renameSync(temp, file)
@@ -100,3 +198,6 @@ if (require.main === module) {
   }
 }
 module.exports = patchDownloads
+module.exports.patchPackageRoute = patchPackageRoute
+module.exports.patchHistory = patchHistory
+module.exports.patchGuestLogin = patchGuestLogin

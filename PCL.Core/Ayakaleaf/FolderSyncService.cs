@@ -678,8 +678,7 @@ public static partial class FolderSyncService
                                 else
                                 {
                                     // 远端不存在该文档（新建或远端已删）：走上传补建目录
-                                    csrf ??= await GetSessionCsrfAsync(sid, ct).ConfigureAwait(false)
-                                        ?? throw new InvalidOperationException("获取会话令牌失败");
+                                    if (csrf == null) (sid, csrf) = await OverleafProjectContentService.GetUploadSessionAsync(ct).ConfigureAwait(false);
                                     await UploadFileAsync(sid, csrf, binding.ProjectId,
                                         tree.RootFolderId, relPath, localAbs, ct).ConfigureAwait(false);
                                 }
@@ -697,8 +696,7 @@ public static partial class FolderSyncService
                                     errors++;
                                     continue;
                                 }
-                                csrf ??= await GetSessionCsrfAsync(sid, ct).ConfigureAwait(false)
-                                    ?? throw new InvalidOperationException("获取会话令牌失败");
+                                if (csrf == null) (sid, csrf) = await OverleafProjectContentService.GetUploadSessionAsync(ct).ConfigureAwait(false);
                                 await UploadFileAsync(sid, csrf, binding.ProjectId,
                                     tree.RootFolderId, relPath, localAbs, ct).ConfigureAwait(false);
                                 pushed++;
@@ -808,10 +806,6 @@ public static partial class FolderSyncService
         CancellationToken ct) =>
         OverleafProjectContentService.UploadFileFromPathAsync(
             sid, csrf, projectId, rootFolderId, relPath, localAbsPath, ct);
-
-    /// <summary>取会话 CSRF 令牌（委托共享内容服务；失败返回 null）。</summary>
-    private static Task<string?> GetSessionCsrfAsync(string sid, CancellationToken ct) =>
-        OverleafProjectContentService.GetSessionCsrfAsync(sid, ct);
 
     // ---------------- 清单 ----------------
 

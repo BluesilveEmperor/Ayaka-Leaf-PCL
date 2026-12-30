@@ -1,4 +1,4 @@
-// 在 Overleaf 的品牌区与折叠菜单之间插入入口，不改动原有的模板链接。
+// 在 Overleaf 的品牌区与折叠菜单之间插入本地画廊入口。
 (() => {
   'use strict'
   // 启动器注入允许的本机来源列表。服务端版本传 null，由浏览器打开同源画廊。
@@ -10,6 +10,10 @@
   const isGalleryPage = () => /^\/(?:project\/?|templates(?:\/.*)?)?$/.test(location.pathname)
   const sheet = new CSSStyleSheet()
   sheet.replaceSync(`
+    /* 仅在本地画廊已挂载时隐藏原生模板菜单项，避免留下空白。 */
+    #ayaka-gallery-nav ~ .navbar-collapse .navbar-nav > li:has(> a:is([href="/templates/all"], [href="/templates"])) {
+      display: none;
+    }
     #ayaka-gallery-nav {
       display: inline-flex;
       align-items: center;

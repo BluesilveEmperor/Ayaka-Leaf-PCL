@@ -14,11 +14,10 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $repoRoot = Split-Path -Parent (Split-Path -Parent $root)
 if (-not $OutDir) { $OutDir = Join-Path $repoRoot 'release' }
-if (-not $Version) {
-    $manifest = Get-Content (Join-Path $root 'Cargo.toml') -Raw
-    if ($manifest -notmatch '(?m)^version\s*=\s*"([^"]+)"') { throw '无法读取轻量端版本号' }
-    $Version = $Matches[1]
-}
+$manifest = Get-Content (Join-Path $root 'Cargo.toml') -Raw
+if ($manifest -notmatch '(?m)^version\s*=\s*"([^"]+)"') { throw '无法读取轻量端版本号' }
+if ($Version -and $Version -ne $Matches[1]) { throw '安装包版本必须与 Cargo.toml 一致' }
+$Version = $Matches[1]
 
 # ---- EasyTier 版本与哈希（与主程序 EasyTierPackage.cs 完全一致） ----
 $EasyTierVersion = '2.6.4'
@@ -140,6 +139,7 @@ $stageRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("ayaka-collab-lite-rs-
 $stage = Join-Path $stageRoot 'AyakaCollabLite-Rust'
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
 Copy-Item -LiteralPath $exePath -Destination (Join-Path $stage 'collab-lite.exe')
+Copy-Item -LiteralPath (Join-Path $root '../collab-lite/Update-CollabLite.ps1') -Destination $stage
 Copy-Item -LiteralPath (Join-Path $root 'README.txt') -Destination (Join-Path $stage 'README.txt')
 
 $stageEasyDir = Join-Path $stage 'easytier'
