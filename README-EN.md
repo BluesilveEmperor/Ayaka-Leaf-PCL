@@ -304,14 +304,18 @@ Select a piece of formula code in the workbench and the PDF pane jumps to the re
 
 Bind an Ayakaleaf project to a local folder with two-way sync and get a hybrid "edit locally, compile on Overleaf" workflow:
 
-1. Open the project to bind in the workbench and click the "⟳ Local Sync" button at the top of the window
-2. In the management window that opens, click "Bind current project to a folder…", pick a local folder (an empty one is recommended) and confirm
+1. Open **本地同步管理** on the launcher’s service page and choose a project.
+2. Select a local folder, preferably an empty one, and confirm the binding.
 3. Once bound, the first sync round pulls the project content down automatically; from then on, both directions sync automatically:
    - **Local → workbench**: when a local editor (VS Code / TeXstudio / Notepad, etc.) saves a file, it is pushed to the server automatically and connected collaborators see the update in real time
    - **Workbench → local**: changes made in the workbench (including edits by collaborators) are pulled back to the local folder automatically
    - Local watching is near-real-time (~1.5s debounce), the remote polling cycle is 30 seconds; syncing is skipped automatically while the service is down and resumes when it is back
 
 **Conflict rules (never a silent overwrite)**: when the same file is changed on both ends with different content, the remote version is written to disk as the current one and the local modification is saved as a conflict copy `name.conflict-YYYYMMDD-HHMMSS.ext`, with an explicit prompt — both versions are kept and you decide which one to keep.
+
+- Open **冲突与活动** beside the binding for the latest 500 local events and pending conflicts. Compare the common snapshot, local copy and shared document. Choose individual edits, save a draft or preview a temporary PDF. If a teammate saves again, compare again before submitting. The original backup stays on disk.
+- **同步活动** in the editor shows published project changes and history authors. Readers can compare text and keep drafts in the current browser tab. The server checks editing rights and document version at submission.
+- The host must restart the service with the updated launcher and refresh the editor. Local drafts, snapshots and events remain in %LOCALAPPDATA%\Ayakaleaf\Sync after unbinding. PDF previews use a temporary build separate from the shared project.
 
 **Binding management**: for each binding, the management window offers "Sync now", "Pause / resume", "Open folder" and "Unbind"; unbinding only stops automatic syncing — local files and the manifest are kept. Binding configuration persists with the launcher and watching resumes automatically after a restart.
 
