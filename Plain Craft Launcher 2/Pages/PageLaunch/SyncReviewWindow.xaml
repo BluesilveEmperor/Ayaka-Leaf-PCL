@@ -1,0 +1,89 @@
+<Window x:Class="PCL.SyncReviewWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="同步活动与冲突处理" Width="1080" Height="750" MinWidth="820" MinHeight="570"
+        WindowStartupLocation="CenterOwner" Background="#F3F6F9" Foreground="#213548">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Padding" Value="12,6"/>
+            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="BorderBrush" Value="#B4C7D5"/>
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="FontFamily" Value="Consolas, Microsoft YaHei UI"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="AcceptsReturn" Value="True"/>
+            <Setter Property="AcceptsTab" Value="True"/>
+            <Setter Property="HorizontalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="BorderBrush" Value="#C4D4DE"/>
+            <Setter Property="Padding" Value="8"/>
+            <Setter Property="Margin" Value="0,6,0,0"/>
+        </Style>
+        <Style TargetType="TabItem">
+            <Setter Property="Padding" Value="15,8"/>
+        </Style>
+    </Window.Resources>
+    <DockPanel Margin="18">
+        <TextBlock DockPanel.Dock="Top" Name="Heading" FontSize="19" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+        <TextBlock DockPanel.Dock="Top" Margin="0,6,0,14" Foreground="#516678" Text="仅本机可见。队友可在项目编辑器「同步活动」中查看已提交的项目变更。"/>
+        <TextBlock DockPanel.Dock="Bottom" Margin="0,10,0,0" Name="Status" Foreground="#235D74" TextWrapping="Wrap"/>
+        <TabControl Name="Tabs">
+            <TabItem Header="待处理冲突" Name="ConflictsTab">
+                <Grid Margin="12" Name="PanelReview">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+                        <RowDefinition Height="1.15*"/><RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="标为已处理" Click="Dismiss_Click"/>
+                        <Button DockPanel.Dock="Right" Content="重新对照" Click="Reload_Click"/>
+                        <ComboBox Name="Choices" Margin="0,0,10,0" VerticalContentAlignment="Center" SelectionChanged="Choose_Click"/>
+                    </DockPanel>
+                    <TextBlock Grid.Row="1" Name="Info" Margin="0,8" TextWrapping="Wrap" Foreground="#526774"/>
+                    <Grid Grid.Row="2">
+                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <DockPanel Margin="0,0,6,0"><TextBlock DockPanel.Dock="Top" Text="共同版本"/><TextBox Name="Original" IsReadOnly="True" Background="#F6F8FA"/></DockPanel>
+                        <DockPanel Grid.Column="1" Margin="4,0"><TextBlock DockPanel.Dock="Top" Text="本地冲突副本"/><TextBox Name="LocalCopy" IsReadOnly="True" Background="#F6F8FA"/></DockPanel>
+                        <DockPanel Grid.Column="2" Margin="6,0,0,0"><TextBlock DockPanel.Dock="Top" Name="RemoteLabel" Text="协作版本"/><TextBox Name="Server" IsReadOnly="True" Background="#F6F8FA"/></DockPanel>
+                    </Grid>
+                    <DockPanel Grid.Row="3" Margin="0,12,0,0">
+                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                            <Button Content="定位冲突" Click="Locate_Click"/>
+                            <Button Content="采用本地段" Tag="local" Click="Resolve_Click"/>
+                            <Button Content="采用协作段" Tag="remote" Click="Resolve_Click"/>
+                            <Button Content="保留两段" Tag="both" Click="Resolve_Click"/>
+                        </StackPanel>
+                        <TextBlock VerticalAlignment="Center" Text="合并草稿" FontWeight="Bold"/>
+                    </DockPanel>
+                    <TextBox Grid.Row="4" Name="Draft" TextChanged="Draft_Changed"/>
+                    <DockPanel Grid.Row="5" Margin="0,12,0,0">
+                        <Button DockPanel.Dock="Right" Name="Submit" Content="提交合并" Click="Submit_Click" Background="#126950" Foreground="White"/>
+                        <Button DockPanel.Dock="Right" Name="PreviewPdf" Content="试编译 PDF" Click="Preview_Click"/>
+                        <Button DockPanel.Dock="Right" Content="保存草稿" Click="Save_Click"/>
+                        <TextBlock Name="Summary" VerticalAlignment="Center" Foreground="#536477"/>
+                    </DockPanel>
+                </Grid>
+            </TabItem>
+            <TabItem Header="本机活动">
+                <DockPanel Margin="12">
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right" Content="刷新" Click="Refresh_Click"/>
+                        <TextBlock Text="最近 500 条记录  ·  本地时间" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <DataGrid Name="Events" IsReadOnly="True" AutoGenerateColumns="False" HeadersVisibility="Column"
+                              GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#EDF1F5" RowHeight="32" BorderThickness="0">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="时间" Binding="{Binding Time}" Width="145"/>
+                            <DataGridTextColumn Header="操作" Binding="{Binding Action}" Width="105"/>
+                            <DataGridTextColumn Header="项目文件" Binding="{Binding Path}" Width="2*"/>
+                            <DataGridTextColumn Header="结果" Binding="{Binding Detail}" Width="3*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>

@@ -16,7 +16,7 @@ namespace PCL;
 
 /// <summary>
 /// 本地同步绑定管理窗口（US11 / FR-016 / FR-017）。
-/// 由工作台右上角「本地同步」入口打开：建立 / 查看 / 暂停 / 立即同步 / 解除
+/// 由服务页「本地同步管理」入口打开：建立 / 查看 / 暂停 / 立即同步 / 解除
 /// 项目与本地文件夹的双向同步绑定。同步通知（冲突 / 错误）由应用级订阅统一
 /// 转为中文提示（见 <see cref="FormMain"/>），本窗口只负责刷新列表状态。
 /// </summary>
@@ -139,10 +139,13 @@ public partial class SyncBindingsWindow
             }
 
             LabBindHint.Text = "正在建立绑定并执行首轮同步，请稍候…";
-            var binding = await FolderSyncService.BindAsync(path, projectId, projectName ?? projectId);
+            var (binding, stats) = await FolderSyncService.BindWithStatsAsync(path, projectId, projectName ?? projectId);
             LogWrapper.Info($"[Ayakaleaf] 本地同步绑定成功：{binding.LocalPath} ↔ {binding.ProjectName}");
-            HintService.Hint($"已绑定「{binding.ProjectName}」，项目文件已同步到：{binding.LocalPath}", HintType.Success);
-            LabBindHint.Text = $"项目「{binding.ProjectName}」已绑定到：{binding.LocalPath}";
+            var summary = $"已绑定「{binding.ProjectName}」，首次同步拉取 {stats.Pulled} 项，推送 {stats.Pushed} 项。";
+            if (stats.Conflicts > 0) summary += $"已保留 {stats.Conflicts} 份本地冲突副本。";
+            if (stats.Errors > 0) summary += $"有 {stats.Errors} 项失败，请查看日志后重试。";
+            HintService.Hint(summary, stats.Errors + stats.Conflicts > 0 ? HintType.Warning : HintType.Success);
+            LabBindHint.Text = summary;
             RefreshList();
         }
         catch (Exception ex)
@@ -168,7 +171,7 @@ public partial class SyncBindingsWindow
         {
             PanBindings.Children.Add(new TextBlock
             {
-                Text = "暂无绑定。打开工作台进入一个项目后，即可在上方绑定本地文件夹。",
+                Text = "暂无绑定。请在上方选择项目并绑定本地文件夹。",
                 FontSize = 12,
                 Foreground = System.Windows.Media.Brushes.Gray,
                 TextWrapping = TextWrapping.Wrap,
@@ -214,7 +217,7 @@ public partial class SyncBindingsWindow
             Margin = new Thickness(0, 2, 0, 0),
         });
 
-        var buttons = new StackPanel
+        var buttons = new WrapPanel
         {
             Orientation = Orientation.Horizontal,
             Margin = new Thickness(0, 8, 0, 0),
@@ -280,6 +283,20 @@ public partial class SyncBindingsWindow
         };
         buttons.Children.Add(btnOpen);
 
+        var review = new MyButton
+        {
+            Text = "冲突与活动",
+            Height = 28,
+            Width = 105,
+            Margin = new Thickness(0, 0, 10, 0),
+        };
+        review.Click += (_, _) =>
+        {
+            try { new SyncReviewWindow(binding) { Owner = this }.ShowDialog(); }
+            catch (Exception ex) { HintService.Hint(ex.Message, HintType.Error); }
+        };
+        buttons.Children.Add(review);
+
         var btnUnbind = new MyButton
         {
             Text = "解除绑定",
@@ -309,7 +326,7 @@ public partial class SyncBindingsWindow
             var stats = await FolderSyncService.SyncNowAsync(bindingId);
             var summary = $"同步完成：拉取 {stats.Pulled} 项，推送 {stats.Pushed} 项";
             if (stats.Conflicts > 0)
-                summary += $"，冲突 {stats.Conflicts} 项（双方版本均已保留，详见本地 .conflict- 副本）";
+                summary += $"，冲突 {stats.Conflicts} 项（双方版本均已保留，请打开「冲突与活动」）";
             if (stats.Errors > 0)
                 summary += $"，失败 {stats.Errors} 项";
             HintService.Hint(summary, stats.Errors > 0 ? HintType.Warning : HintType.Success);
