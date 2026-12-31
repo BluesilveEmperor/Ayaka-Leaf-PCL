@@ -52,6 +52,9 @@ public sealed class SyncBinding
     /// <summary>绑定标识（GUID N 格式）。</summary>
     public string BindingId { get; set; } = "";
 
+    /// <summary>防止切换启动器账号后自动上传另一名用户的本地文件。</summary>
+    public string UserName { get; set; } = "";
+
     /// <summary>本地目录（Windows 绝对路径）。</summary>
     public string LocalPath { get; set; } = "";
 
@@ -108,11 +111,9 @@ public sealed record SyncCycleStats(
 /// <c>.ayaka-sync.json</c>（记录每个文件上次同步时的 SHA256）三方比对后应用。
 /// </para>
 /// <para>
-/// <b>推送（本地 → 容器）</b>：修改的文本文档经 doc-updater 内部 HTTP 写入
-/// （<c>POST http://127.0.0.1:3003/project/:pid/doc/:doc_id</c>，setDoc 契约
-/// <c>{lines, source}</c>，容器内 curl 执行；与编辑器实时写入同通道，
-/// 已连接的协作者会收到实时更新）；文档 <c>doc_id</c> 与根目录 ID 由
-/// mongo 只读查询（<c>wslc exec mongo mongosh</c> 遍历 <c>rootFolder</c> 树）获得；
+/// <b>推送（本地 → 容器）</b>：文本经登录会话访问项目的 ayaka-sync 接口。
+/// 服务端核对成员、文档 ID 与路径，在更新锁内检查文档版本后通过 OT 提交。
+/// 已连接的协作者会收到实时更新。项目目录来自只读 Mongo 查询。
 /// 新增文件经会话 <c>POST /Project/:id/upload</c>（multipart 字段 <c>qqfile</c>，
 /// 表单 <c>name</c>/<c>relativePath</c>，查询 <c>folder_id</c>）上传。
 /// </para>
@@ -149,14 +150,15 @@ public static partial class FolderSyncService
     private static partial Regex ProjectIdRegex();
 
     /// <summary>冲突副本匹配（含无扩展名形态）。</summary>
-    [GeneratedRegex(@"\.conflict-\d{8}-\d{6}(\.[^.]*)?$")]
+    [GeneratedRegex(@"\.conflict-\d{8}-\d{6}(?:-\d+)?(\.[^.]*)?$")]
     private static partial Regex ConflictCopyRegex();
 
     /// <summary>同步通知（冲突 / 错误 / 信息）。后台线程触发，订阅方需自行调度到 UI 线程。</summary>
     public static event Action<SyncNotice>? NoticeReceived;
 
     /// <summary>绑定列表（配置持久化，详见 <see cref="Config"/> 的 AyakaleafSyncBindings 项）。</summary>
-    public static IReadOnlyList<SyncBinding> GetBindings() => Config.Ayakaleaf.SyncBindings;
+    public static IReadOnlyList<SyncBinding> GetBindings() => Config.Ayakaleaf.SyncBindings
+        .Where(b => string.IsNullOrEmpty(b.UserName) || b.UserName == OverleafProjectContentService.CurrentUser).ToList();
 
     /// <summary>按标识取绑定；不存在返回 null。</summary>
     public static SyncBinding? GetBinding(string bindingId) =>
@@ -179,9 +181,11 @@ public static partial class FolderSyncService
     private sealed class BindingRuntime
     {
         public required SyncBinding Binding;
+        public readonly Queue<SyncActivity> Pending = new();
         public FileSystemWatcher? Watcher;
         public Timer? Debounce;
         public Timer? Poll;
+        public readonly CancellationTokenSource Stopped = new();
         public readonly SemaphoreSlim CycleLock = new(1, 1);
         public DateTime LastErrorNoticeUtc = DateTime.MinValue;
         public string? LastErrorMessage;
@@ -331,6 +335,7 @@ public static partial class FolderSyncService
             }
             finally
             {
+                FlushActivity(runtime);
                 runtime.CycleLock.Release();
             }
         });
@@ -355,10 +360,17 @@ public static partial class FolderSyncService
         await runtime.CycleLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            return await RunCycleAsync(runtime, ct).ConfigureAwait(false);
+            return await RunCycleAsync(runtime, ct, manual: true).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            if (runtime.Binding.UserName == OverleafProjectContentService.CurrentUser)
+                Record(runtime, "手动同步中断", "", ex.Message);
+            throw;
         }
         finally
         {
+            FlushActivity(runtime);
             runtime.CycleLock.Release();
         }
     }
@@ -371,25 +383,24 @@ public static partial class FolderSyncService
     /// </summary>
     /// <exception cref="InvalidOperationException">校验失败（中文原因）。</exception>
     public static async Task<SyncBinding> BindAsync(
+        string localPath, string projectId, string projectName, CancellationToken ct = default) =>
+        (await BindWithStatsAsync(localPath, projectId, projectName, ct).ConfigureAwait(false)).Binding;
+
+    /// <summary>界面需要首轮统计，避免仅保存了配置就向用户宣告全部同步完成。</summary>
+    public static async Task<(SyncBinding Binding, SyncCycleStats Stats)> BindWithStatsAsync(
         string localPath, string projectId, string projectName, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(localPath) || !Directory.Exists(localPath))
             throw new InvalidOperationException("绑定目录不存在，请先创建本地文件夹。");
         var normalizedPath = NormalizeLocalPath(localPath);
+        CheckReviewRoot(normalizedPath);
+        if (Path.GetPathRoot(normalizedPath) == normalizedPath)
+            throw new InvalidOperationException("请为论文选择单独的文件夹，不能绑定整个驱动器。");
         if (string.IsNullOrWhiteSpace(projectId) || !ProjectIdRegex().IsMatch(projectId))
             throw new InvalidOperationException("项目标识格式非法，无法绑定。");
 
         // 一个本地目录/项目同一时刻至多一个绑定；目录也不允许互相嵌套（监听会重叠）
-        foreach (var existing in Config.Ayakaleaf.SyncBindings)
-        {
-            if (string.Equals(existing.ProjectId, projectId, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException($"项目已绑定到 {existing.LocalPath}，请先解除原绑定。");
-            var existingPath = NormalizeLocalPath(existing.LocalPath);
-            if (string.Equals(existingPath, normalizedPath, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException($"目录已绑定到项目「{existing.ProjectName}」，请先解除原绑定。");
-            if (IsAncestorPath(existingPath, normalizedPath) || IsAncestorPath(normalizedPath, existingPath))
-                throw new InvalidOperationException("绑定目录与既有绑定目录嵌套，无法绑定（监听会互相干扰）。");
-        }
+        ValidateBinding(normalizedPath, projectId);
 
         // 服务栈须在运行（mongo/web 容器可达），否则后续每轮同步都会失败
         if (!WslcInterop.IsAvailable)
@@ -409,6 +420,7 @@ public static partial class FolderSyncService
 
         var binding = new SyncBinding
         {
+            UserName = OverleafProjectContentService.CurrentUser,
             BindingId = Guid.NewGuid().ToString("N"),
             LocalPath = normalizedPath,
             ProjectId = projectId.ToLowerInvariant(),
@@ -417,25 +429,39 @@ public static partial class FolderSyncService
             ConflictPolicy = SyncConflictPolicy.KeepBoth,
             Paused = false,
         };
-        SaveBinding(binding);
-
-        // 首轮同步：把项目内容物化到本地（目录非空时内容不同的同名文件按冲突处理）
-        BindingRuntime? runtime;
+        // 预检跨多个 await，落盘前必须再次检查，防止同时发起的绑定共用一个目录。
         lock (RuntimeGate)
         {
+            ct.ThrowIfCancellationRequested();
+            ValidateBinding(normalizedPath, projectId);
+            SaveBinding(binding, create: true);
             _started = true;
-            runtime = StartRuntime(binding);
+            StartRuntime(binding);
         }
-        await runtime.CycleLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await RunCycleAsync(runtime, ct).ConfigureAwait(false);
+            var stats = await SyncNowAsync(binding.BindingId, ct).ConfigureAwait(false);
+            return (binding, stats);
         }
-        finally
+        catch
         {
-            runtime.CycleLock.Release();
+            Unbind(binding.BindingId);
+            throw;
         }
-        return binding;
+    }
+
+    private static void ValidateBinding(string normalizedPath, string projectId)
+    {
+        foreach (var existing in Config.Ayakaleaf.SyncBindings)
+        {
+            if (string.Equals(existing.ProjectId, projectId, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"项目已绑定到 {existing.LocalPath}，请先解除原绑定。");
+            var existingPath = NormalizeLocalPath(existing.LocalPath);
+            if (string.Equals(existingPath, normalizedPath, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"目录已绑定到项目「{existing.ProjectName}」，请先解除原绑定。");
+            if (IsAncestorPath(existingPath, normalizedPath) || IsAncestorPath(normalizedPath, existingPath))
+                throw new InvalidOperationException("绑定目录与既有绑定目录嵌套，无法绑定（监听会互相干扰）。");
+        }
     }
 
     /// <summary>解除绑定：停止监听并删除配置（本地文件与清单保留）。</summary>
@@ -470,12 +496,13 @@ public static partial class FolderSyncService
     }
 
     /// <summary>更新绑定（含最近同步时间）并持久化。总是写入新列表实例以强制落盘。</summary>
-    private static void SaveBinding(SyncBinding binding)
+    private static void SaveBinding(SyncBinding binding, bool create = false)
     {
         lock (ConfigWriteGate)
         {
             var list = Config.Ayakaleaf.SyncBindings;
             var index = list.FindIndex(b => b.BindingId == binding.BindingId);
+            if (index < 0 && !create) return; // 解绑后旧任务不能重新创建绑定。
             var copy = list.ToList();
             if (index >= 0) copy[index] = binding;
             else copy.Add(binding);
@@ -485,6 +512,7 @@ public static partial class FolderSyncService
 
     private static void DisposeRuntime(BindingRuntime runtime)
     {
+        runtime.Stopped.Cancel();
         lock (runtime)
         {
             runtime.Debounce?.Dispose();
@@ -502,14 +530,32 @@ public static partial class FolderSyncService
 
     // ---------------- 同步周期 ----------------
 
-    private static async Task<SyncCycleStats> RunCycleAsync(BindingRuntime runtime, CancellationToken ct)
+    private static async Task<SyncCycleStats> RunCycleAsync(BindingRuntime runtime, CancellationToken ct, bool manual = false)
     {
         var binding = runtime.Binding;
-        if (binding.Paused) return SyncCycleStats.Empty;
-
-        // 服务栈未运行：安静跳过（轮询 30s 一次，避免日志与通知刷屏）
-        if (!await AyakaleafService.IsContainerRunningAsync(AyakaleafService.OverleafContainer).ConfigureAwait(false))
+        if (runtime.Stopped.IsCancellationRequested)
+        {
+            if (manual) throw new InvalidOperationException("同步绑定已解除。");
             return SyncCycleStats.Empty;
+        }
+        if (binding.Paused && !manual) return SyncCycleStats.Empty;
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct, runtime.Stopped.Token);
+        ct = lifetime.Token;
+        ct.ThrowIfCancellationRequested();
+
+        CheckReviewRoot(binding.LocalPath);
+        var user = OverleafProjectContentService.CurrentUser;
+        if (string.IsNullOrEmpty(user) || (!string.IsNullOrEmpty(binding.UserName) && binding.UserName != user))
+        {
+            if (manual) throw new InvalidOperationException("请登录建立此绑定的本地账号。");
+            return SyncCycleStats.Empty;
+        }
+        // 服务栈未运行：仅后台安静跳过（轮询 30s 一次，避免日志与通知刷屏）
+        if (!await AyakaleafService.IsContainerRunningAsync(AyakaleafService.OverleafContainer).ConfigureAwait(false))
+        {
+            if (manual) throw new InvalidOperationException("服务未运行，请先启动服务再同步。");
+            return SyncCycleStats.Empty;
+        }
 
         ct.ThrowIfCancellationRequested();
         var pulled = 0;
@@ -523,6 +569,7 @@ public static partial class FolderSyncService
         {
             sid = await OverleafProjectContentService.LoginSessionAsync(ct).ConfigureAwait(false);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             if (ex.Message.Contains("429", StringComparison.Ordinal))
@@ -531,6 +578,7 @@ public static partial class FolderSyncService
                 runtime.BackoffUntilUtc = DateTime.UtcNow.AddMinutes(BackoffMinutes(runtime.BackoffStreak));
             }
             RaiseError(runtime, "本地同步登录失败：" + ex.Message);
+            if (manual) throw;
             return new SyncCycleStats(0, 0, 0, 1, ex.Message);
         }
 
@@ -540,6 +588,7 @@ public static partial class FolderSyncService
         {
             zipBytes = await DownloadProjectZipAsync(sid, binding.ProjectId, ct).ConfigureAwait(false);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             // HTTP 429：Overleaf zip 下载限流（10 次/60 秒，被拒请求同样计数），
@@ -553,105 +602,102 @@ public static partial class FolderSyncService
                     $"[Ayakaleaf][Sync] {binding.ProjectName}：服务端限流（HTTP 429），暂停同步 {minutes} 分钟后自动恢复");
             }
             RaiseError(runtime, ex.Message);
+            if (manual) throw;
             return new SyncCycleStats(0, 0, 0, 1, ex.Message);
         }
 
+        if (user != OverleafProjectContentService.CurrentUser) throw new InvalidOperationException("本地用户已切换。");
+        if (string.IsNullOrEmpty(binding.UserName))
+        {
+            // 旧版绑定只在当前账号成功下载对应项目后迁移。
+            binding.UserName = user;
+            SaveBinding(binding);
+        }
         // 本轮通过下载阶段：清零连续限流计数
         runtime.BackoffStreak = 0;
 
+        CheckLocalTarget(binding.LocalPath, ManifestFileName);
         var manifest = LoadManifest(binding);
-        var remoteFiles = ExtractZipToTemp(zipBytes, out var tempDir);
+        DirectoryInfo? tempDir = null;
         try
         {
+            ct.ThrowIfCancellationRequested();
+            var remoteFiles = ExtractZipToTemp(zipBytes, out tempDir);
+            if (!manual && runtime.Binding.Paused) return SyncCycleStats.Empty;
             // 3) 本地扫描 + 三方比对 → 应用远端变更 / 收集推送候选
-            var localFiles = ScanLocalFiles(binding.LocalPath);
+            var localFiles = ScanLocalFiles(binding.LocalPath, ct);
+            var baseline = new Dictionary<string, ManifestEntry>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in manifest.Files) baseline.TryAdd(item.Path, item);
             var pushCandidates = new List<string>(); // 相对路径
 
             foreach (var (relPath, remoteAbs) in remoteFiles)
             {
-                var manifestEntry = manifest.Files.FirstOrDefault(f => f.Path == relPath);
+                ct.ThrowIfCancellationRequested();
+                if (!manual && runtime.Binding.Paused) break;
+                RequireOwner(binding);
+                var manifestEntry = baseline.GetValueOrDefault(relPath);
                 var localAbs = Path.Combine(binding.LocalPath, relPath.Replace('/', Path.DirectorySeparatorChar));
+                CheckLocalTarget(binding.LocalPath, relPath);
                 var hasLocal = File.Exists(localAbs);
                 var localSha = hasLocal ? HashLocalFile(localAbs, relPath) : null;
                 var remoteSha = HashFile(remoteAbs, relPath);
 
-                if (manifestEntry is null)
+                // 首次绑定或两端独立保存了相同结果，直接推进基线，保留本地换行。
+                if (localSha == remoteSha)
                 {
-                    // 首见：绑定后新出现的远端文件
-                    if (!hasLocal)
-                    {
-                        CopyFile(remoteAbs, localAbs);
+                    var remembered = manifestEntry?.Sha256 == remoteSha;
+                    if (!remembered)
                         AddManifestEntry(manifest, relPath, remoteSha);
-                        pulled++;
-                    }
-                    else if (localSha == remoteSha)
-                    {
-                        AddManifestEntry(manifest, relPath, localSha);
-                    }
-                    else
-                    {
-                        // 绑定时本地目录已有同名文件且内容不同：按冲突保留双方版本（FR-017）
-                        MakeConflictCopy(localAbs);
-                        CopyFile(remoteAbs, localAbs);
-                        AddManifestEntry(manifest, relPath, remoteSha);
-                        conflicts++;
-                        RaiseNotice(SyncNoticeKind.Conflict, runtime,
-                            $"「{binding.ProjectName}」绑定目录中已存在 {relPath} 且与项目内容不同：已把本地原文件保存为冲突副本，项目版本覆盖同名文件。");
-                    }
+                    if (IsDocFile(relPath) && (!remembered || !File.Exists(BasePath(binding, relPath))))
+                        Remember(binding, relPath, ReadText(remoteAbs));
                     continue;
                 }
 
-                var localChanged = localSha is not null && localSha != manifestEntry.Sha256;
-                var remoteChanged = remoteSha != manifestEntry.Sha256;
+                // 远端未变时只推送本地修改。删除不传播，两端都变更时保留双方版本。
+                if (manifestEntry != null && remoteSha == manifestEntry.Sha256)
+                {
+                    if (hasLocal) pushCandidates.Add(relPath);
+                    continue;
+                }
 
-                if (remoteChanged && (localSha is null || localChanged))
+                if (ApplyRemoteFile(remoteAbs, localAbs, relPath, manifestEntry?.Sha256, out var backup))
                 {
-                    if (localSha is null)
-                    {
-                        // 本地已删除、远端有修改：远端版本落盘（删除不传播，修改优先）
-                        CopyFile(remoteAbs, localAbs);
-                        manifestEntry.Sha256 = remoteSha;
-                        manifest.Dirty = true;
-                        pulled++;
-                    }
-                    else
-                    {
-                        // 双端同改且内容不同：冲突 → 保留双方版本（FR-017）
-                        MakeConflictCopy(localAbs);
-                        CopyFile(remoteAbs, localAbs);
-                        manifestEntry.Sha256 = remoteSha;
-                        manifest.Dirty = true;
-                        conflicts++;
-                        RaiseNotice(SyncNoticeKind.Conflict, runtime,
-                            $"「{relPath}」在本地与 Overleaf 两端都被修改：本地修改已保存为冲突副本，远端版本覆盖当前文件，请对照两份内容手工合并。");
-                    }
+                    TrackConflict(runtime, relPath, backup!, manifestEntry?.Sha256);
+                    conflicts++;
+                    RaiseNotice(SyncNoticeKind.Conflict, runtime,
+                        $"「{relPath}」两端内容不同。本地版本已保存为 .conflict- 副本，当前文件使用远端版本，请打开「冲突与活动」核对。");
                 }
-                else if (remoteChanged)
+                else
                 {
-                    // 远端改、本地未改：直接应用
-                    CopyFile(remoteAbs, localAbs);
-                    manifestEntry.Sha256 = remoteSha;
-                    manifest.Dirty = true;
                     pulled++;
+                    Record(runtime, "拉取", relPath, "协作版本已保存到本地");
                 }
-                else if (localChanged)
-                {
-                    // 本地改、远端未改：推送候选
-                    pushCandidates.Add(relPath);
-                }
-                // 双端均未改：无需处理
+                if (IsDocFile(relPath)) Remember(binding, relPath, ReadText(remoteAbs));
+                AddManifestEntry(manifest, relPath, remoteSha);
             }
 
             // 本地新增（远端与清单都没有）：推送候选
             foreach (var relPath in localFiles.Keys)
             {
-                if (manifest.Files.Any(f => f.Path == relPath)) continue;
+                ct.ThrowIfCancellationRequested();
                 if (remoteFiles.ContainsKey(relPath)) continue;
+                // 已记录但远端删除的文件按约定只保留本地副本。后续修改需显式提示，
+                // 防止用户以为保存成功，也避免自动复活协作者刚删除或重命名的文件。
+                var previous = baseline.GetValueOrDefault(relPath);
+                if (previous != null)
+                {
+                    if (HashFile(localFiles[relPath], relPath) != previous.Sha256)
+                    {
+                        RaiseError(runtime, $"「{relPath}」在远端已删除或改名，本地修改仍保留，请核对项目后再上传。");
+                        errors++;
+                    }
+                    continue;
+                }
                 pushCandidates.Add(relPath);
             }
 
             // 4) 推送
-            if (pushCandidates.Count > 0)
+            if (pushCandidates.Count > 0 && (manual || !runtime.Binding.Paused))
             {
                 var tree = await GetRemoteTreeAsync(binding.ProjectId, ct).ConfigureAwait(false);
                 if (tree is null)
@@ -665,43 +711,59 @@ public static partial class FolderSyncService
                     foreach (var relPath in pushCandidates)
                     {
                         ct.ThrowIfCancellationRequested();
+                        if (!manual && runtime.Binding.Paused) break;
                         var localAbs = Path.Combine(
                             binding.LocalPath, relPath.Replace('/', Path.DirectorySeparatorChar));
                         try
                         {
-                            if (IsDocFile(relPath))
+                            CheckLocalTarget(binding.LocalPath, relPath);
+                            RequireOwner(binding);
+                            string sentHash;
+                            string? sentText = null;
+                            if (IsDocFile(relPath) && tree.Docs.TryGetValue(relPath, out var docId))
                             {
-                                if (tree.Docs.TryGetValue(relPath, out var docId))
+                                // ZIP 是本轮开始时的快照。推送前核对在线编辑器中的最新版本。
+                                var current = await OverleafProjectContentService.ReadSyncDocAsync(
+                                    binding.ProjectId, relPath, docId, user, ct).ConfigureAwait(false);
+                                if (!remoteFiles.ContainsKey(relPath) ||
+                                    HashText(current.Text) != baseline[relPath].Sha256)
                                 {
-                                    await PushDocAsync(binding.ProjectId, docId, localAbs, ct).ConfigureAwait(false);
+                                    RaiseNotice(SyncNoticeKind.Info, runtime,
+                                        $"「{relPath}」在本轮同步期间被协作者修改，本轮已跳过，请再次同步核对。");
+                                    errors++;
+                                    continue;
                                 }
-                                else
-                                {
-                                    // 远端不存在该文档（新建或远端已删）：走上传补建目录
-                                    if (csrf == null) (sid, csrf) = await OverleafProjectContentService.GetUploadSessionAsync(ct).ConfigureAwait(false);
-                                    await UploadFileAsync(sid, csrf, binding.ProjectId,
-                                        tree.RootFolderId, relPath, localAbs, ct).ConfigureAwait(false);
-                                }
-                                pushed++;
-                                AddManifestEntry(manifest, relPath, HashLocalFile(localAbs, relPath));
+                                ct.ThrowIfCancellationRequested();
+                                if (!manual && runtime.Binding.Paused) break;
+                                if (!current.Writable) throw new InvalidOperationException("当前账号没有编辑权限。");
+                                sentText = ReadText(localAbs) ?? throw new InvalidDataException("编码无效，请另存为 UTF-8。");
+                                await OverleafProjectContentService.WriteSyncDocAsync(binding.ProjectId, relPath,
+                                    current, sentText, false, user, ct).ConfigureAwait(false);
+                                sentHash = HashText(sentText);
                             }
                             else
                             {
-                                if (tree.Files.ContainsKey(relPath) || tree.Docs.ContainsKey(relPath))
+                                if (remoteFiles.ContainsKey(relPath) || tree.Files.ContainsKey(relPath) || tree.Docs.ContainsKey(relPath))
                                 {
-                                    // 已存在二进制文件的修改无法经上传接口替换（DuplicateNameError）：
-                                    // 明确告知用户在工作台手动替换，绝不静默丢弃
                                     RaiseNotice(SyncNoticeKind.Info, runtime,
-                                        $"二进制文件「{relPath}」的本地修改不支持自动同步，请在工作台项目页上传替换该文件。");
+                                        $"文件「{relPath}」已存在且不支持自动覆盖，请在工作台核对后手动替换。");
                                     errors++;
                                     continue;
                                 }
                                 if (csrf == null) (sid, csrf) = await OverleafProjectContentService.GetUploadSessionAsync(ct).ConfigureAwait(false);
+                                // 新建文件上传和清单必须使用同一份数据，上传时编辑器仍可保存原件。
+                                var snapshot = Path.Combine(tempDir!.FullName, Path.GetRandomFileName());
+                                File.Copy(localAbs, snapshot);
+                                sentHash = HashFile(snapshot, relPath);
+                                if (IsDocFile(relPath)) sentText = ReadText(snapshot);
+                                RequireOwner(binding);
                                 await UploadFileAsync(sid, csrf, binding.ProjectId,
-                                    tree.RootFolderId, relPath, localAbs, ct).ConfigureAwait(false);
-                                pushed++;
-                                AddManifestEntry(manifest, relPath, HashLocalFile(localAbs, relPath));
+                                    tree.RootFolderId, relPath, snapshot, ct).ConfigureAwait(false);
                             }
+                            Remember(binding, relPath, sentText);
+                            Record(runtime, "推送", relPath, "已提交到协作项目");
+                            AddManifestEntry(manifest, relPath, sentHash);
+                            pushed++;
                         }
                         catch (OperationCanceledException)
                         {
@@ -719,6 +781,7 @@ public static partial class FolderSyncService
 
             // 5) 清单与绑定时间落盘（清单仅在内容变化时写，避免每轮空转刷盘；
             //    清单写入也正是 watcher 自激循环的源头，见 OnWatcherEvent）
+            ct.ThrowIfCancellationRequested();
             if (manifest.Dirty)
             {
                 manifest.LastSyncAtUtc = DateTime.UtcNow;
@@ -757,13 +820,13 @@ public static partial class FolderSyncService
     /// <summary>
     /// 解压项目 zip 到临时目录。zip 内文件位于压缩包根部（镜像内
     /// ProjectZipStreamManager 以实体路径直挂 archive，实证 2026-11）。
-    /// 含路径穿越 / 非法字符的条目跳过并告警。
+    /// 路径无法在本地表示时中止，避免对不完整的快照执行同步。
     /// </summary>
     private static Dictionary<string, string> ExtractZipToTemp(byte[] zipBytes, out DirectoryInfo? tempDir)
     {
         var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         tempDir = null;
-        if (zipBytes.Length == 0) return files;
+        if (zipBytes.Length == 0) throw new InvalidDataException("下载的项目压缩包为空，本轮同步已中止。");
 
         tempDir = Directory.CreateTempSubdirectory("ayaka-sync-");
         using var zip = new ZipArchive(new MemoryStream(zipBytes, writable: false), ZipArchiveMode.Read);
@@ -772,10 +835,10 @@ public static partial class FolderSyncService
             if (entry.FullName.EndsWith('/')) continue; // 目录条目
             var relPath = NormalizeRelativePath(entry.FullName);
             if (relPath is null)
-            {
-                LogWrapper.Warn($"[Ayakaleaf] 项目 zip 中存在非法路径条目，已跳过：{entry.FullName}");
-                continue;
-            }
+                throw new InvalidDataException($"项目路径无法在本地安全保存：{entry.FullName}");
+            if (IsPrivatePath(relPath) || ConflictCopyRegex().IsMatch(Path.GetFileName(relPath))) continue;
+            if (files.ContainsKey(relPath))
+                throw new InvalidDataException($"项目存在本地无法区分的同名文件：{relPath}");
             var target = Path.Combine(tempDir.FullName, relPath.Replace('/', Path.DirectorySeparatorChar));
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             using var source = entry.Open();
@@ -791,14 +854,6 @@ public static partial class FolderSyncService
     /// <summary>远端文件树（委托共享内容服务；已修正 rootFolder 单元素数组与根名路径前缀）。</summary>
     private static Task<ProjectTree?> GetRemoteTreeAsync(string projectId, CancellationToken ct) =>
         OverleafProjectContentService.GetProjectTreeAsync(projectId, ct);
-
-    /// <summary>推送文本文档（委托共享内容服务 setDoc；与编辑器保存同通道，在线协作者实时收到更新）。</summary>
-    private static async Task PushDocAsync(string projectId, string docId, string localAbsPath, CancellationToken ct)
-    {
-        var content = await File.ReadAllTextAsync(localAbsPath, ct).ConfigureAwait(false);
-        await OverleafProjectContentService.WriteDocAsync(
-            projectId, docId, content, source: "ayaka-folder-sync", ct: ct).ConfigureAwait(false);
-    }
 
     /// <summary>上传新文件为项目实体（委托共享内容服务；自动创建父目录，422 重名映射为明确错误）。</summary>
     private static Task UploadFileAsync(
@@ -838,7 +893,8 @@ public static partial class FolderSyncService
             var path = ManifestPath(binding);
             if (!File.Exists(path)) return new SyncManifest { ProjectId = binding.ProjectId };
             var manifest = JsonSerializer.Deserialize<SyncManifest>(File.ReadAllText(path));
-            if (manifest is not null && manifest.Files is not null)
+            if (manifest?.Files is not null && SamePath(manifest.ProjectId, binding.ProjectId) &&
+                manifest.Files.All(f => f != null && !string.IsNullOrEmpty(f.Path) && !string.IsNullOrEmpty(f.Sha256)))
                 return manifest;
         }
         catch (Exception ex)
@@ -855,19 +911,25 @@ public static partial class FolderSyncService
             var path = ManifestPath(binding);
             var json = JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true });
             // 先写临时文件再原子替换：同步中途断电/退出不会留下半个清单
-            var temp = path + ".tmp";
-            File.WriteAllText(temp, json);
-            File.Move(temp, path, overwrite: true);
+            var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(temp, json);
+                File.Move(temp, path, overwrite: true);
+            }
+            finally { if (File.Exists(temp)) File.Delete(temp); }
         }
         catch (Exception ex)
         {
-            LogWrapper.Warn(ex, $"[Ayakaleaf] 同步清单写入失败（{binding.ProjectName}）");
+            throw new IOException($"同步清单写入失败（{binding.ProjectName}）：{ex.Message}", ex);
         }
     }
 
+    private static bool SamePath(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
     private static void AddManifestEntry(SyncManifest manifest, string relPath, string sha256)
     {
-        var entry = manifest.Files.FirstOrDefault(f => f.Path == relPath);
+        var entry = manifest.Files.FirstOrDefault(f => SamePath(f.Path, relPath));
         if (entry is null)
         {
             entry = new ManifestEntry { Path = relPath };
@@ -879,36 +941,60 @@ public static partial class FolderSyncService
         manifest.Dirty = true;
     }
 
+    // 不跟随项目内指向其他工作目录的链接，避免拉取时覆盖目录外的文件。
+    private static void CheckLocalTarget(string root, string relative)
+    {
+        var current = root;
+        foreach (var part in relative.Split('/'))
+        {
+            current = Path.Combine(current, part);
+            try
+            {
+                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException($"同步路径包含符号链接或目录联接：{relative}");
+            }
+            catch (FileNotFoundException) { return; }
+            catch (DirectoryNotFoundException) { return; }
+        }
+    }
+
     // ---------------- 文件工具 ----------------
 
     /// <summary>本地扫描：绑定目录全部文件（清单 / 冲突副本 / 编译产物 / 系统杂项除外）。</summary>
-    private static Dictionary<string, string> ScanLocalFiles(string root)
+    private static Dictionary<string, string> ScanLocalFiles(string root, CancellationToken ct)
     {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var rootLength = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Length;
-        try
+        var pending = new Stack<string>();
+        pending.Push(root);
+        while (pending.TryPop(out var folder))
         {
-            foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+            ct.ThrowIfCancellationRequested();
+            foreach (var item in new DirectoryInfo(folder).EnumerateFileSystemInfos())
             {
-                var relPath = NormalizeRelativePath(file[(rootLength + 1)..].Replace(Path.DirectorySeparatorChar, '/'));
-                if (relPath is null || IsExcludedLocalFile(relPath)) continue;
-                result[relPath] = file;
+                if ((item.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                var relPath = NormalizeRelativePath(Path.GetRelativePath(root, item.FullName));
+                if (relPath == null) continue;
+                if (item is DirectoryInfo)
+                {
+                    if (!IsPrivatePath(relPath)) pending.Push(item.FullName);
+                }
+                else if (!IsExcludedLocalFile(relPath)) result.Add(relPath, item.FullName);
             }
-        }
-        catch (Exception ex)
-        {
-            // 目录被删除/不可访问：按空集处理，本轮只做拉取；监听失败已有独立告警
-            LogWrapper.Warn($"[Ayakaleaf] 本地同步目录扫描失败（{root}）：{ex.Message}");
         }
         return result;
     }
 
-    /// <summary>本地文件是否排除在同步之外（清单自身 / 冲突副本 / 编译产物 / 系统杂项）。</summary>
+    /// <summary>同步清单和版本管理目录不得作为项目文件收发。</summary>
+    private static bool IsPrivatePath(string relPath) =>
+        relPath.Split('/').Any(part => part.StartsWith(ManifestFileName, StringComparison.OrdinalIgnoreCase) ||
+            part.Equals(".git", StringComparison.OrdinalIgnoreCase) ||
+            part.Equals(".hg", StringComparison.OrdinalIgnoreCase) ||
+            part.Equals(".svn", StringComparison.OrdinalIgnoreCase));
+
     internal static bool IsExcludedLocalFile(string relPath)
     {
+        if (IsPrivatePath(relPath)) return true;
         var fileName = Path.GetFileName(relPath);
-        // 含 .ayaka-sync.json.tmp 等落盘中间文件
-        if (fileName.StartsWith(ManifestFileName, StringComparison.Ordinal)) return true;
         if (ConflictCopyRegex().IsMatch(fileName)) return true;
         if (fileName is "Thumbs.db" or "desktop.ini") return true;
         if (fileName.StartsWith("~$", StringComparison.Ordinal)) return true; // Office 锁定文件
@@ -927,61 +1013,93 @@ public static partial class FolderSyncService
     /// 计算同步用哈希：文本文档先统一换行为 LF 再哈希（远端文档恒为 LF，
     /// 本地 Windows 编辑器 CRLF 保存不会造成虚假差异）；二进制按原始字节。
     /// </summary>
+    private static string HashText(string content) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content.Replace("\r\n", "\n"))));
+
+    // 严格解码，避免用替代字符覆盖原稿。保留原有的 UTF-8、UTF-16、UTF-32 BOM 支持。
+    private static string? DecodeDocument(ReadOnlySpan<byte> bytes)
+    {
+        try
+        {
+            if (bytes.StartsWith(Encoding.UTF8.Preamble)) bytes = bytes[Encoding.UTF8.Preamble.Length..];
+            else
+            {
+                foreach (var encoding in BomEncodings)
+                    if (bytes.StartsWith(encoding.Preamble)) return encoding.GetString(bytes[encoding.Preamble.Length..]);
+            }
+            return StrictUtf8.GetString(bytes);
+        }
+        catch (DecoderFallbackException) { return null; }
+    }
+
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+    private static readonly Encoding[] BomEncodings =
+    [
+        new UTF32Encoding(false, true, true), new UTF32Encoding(true, true, true),
+        new UnicodeEncoding(false, true, true), new UnicodeEncoding(true, true, true)
+    ];
+
     private static string HashFile(string absPath, string relPath)
     {
-        if (IsDocFile(relPath))
+        if (!IsDocFile(relPath))
         {
-            try
-            {
-                var text = File.ReadAllText(absPath).Replace("\r\n", "\n");
-                return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
-            }
-            catch (DecoderFallbackException)
-            {
-                // 非法 UTF-8：按二进制处理
-            }
+            using var stream = File.OpenRead(absPath);
+            return Convert.ToHexString(SHA256.HashData(stream));
         }
-        return Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(absPath)));
+        var bytes = File.ReadAllBytes(absPath);
+        var text = DecodeDocument(bytes);
+        return text == null ? Convert.ToHexString(SHA256.HashData(bytes)) : HashText(text);
     }
 
     private static string HashLocalFile(string absPath, string relPath) => HashFile(absPath, relPath);
 
-    /// <summary>复制文件（保持字节一致；自动创建目标目录）。</summary>
-    private static void CopyFile(string source, string target)
+    /// <summary>同目录原子替换。用替换瞬间的旧文件判断冲突，保留比对后刚保存的编辑。</summary>
+    internal static bool ApplyRemoteFile(string source, string target, string relative, string? baseline) =>
+        ApplyRemoteFile(source, target, relative, baseline, out _);
+
+    private static bool ApplyRemoteFile(string source, string target, string relative, string? baseline, out string? backup)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        File.Copy(source, target, overwrite: true);
+        backup = null;
+        var dir = Path.GetDirectoryName(target)!;
+        Directory.CreateDirectory(dir);
+        var staged = Path.Combine(dir, ManifestFileName + "." + Guid.NewGuid().ToString("N") + ".tmp");
+        try
+        {
+            File.Copy(source, staged);
+            if (!File.Exists(target))
+            {
+                // 若用户刚新建同名文件，禁止覆盖，下一轮重新比对。
+                File.Move(staged, target);
+                return false;
+            }
+
+            var name = Path.GetFileNameWithoutExtension(target);
+            var extension = Path.GetExtension(target);
+            var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            var prefix = Path.Combine(dir, $"{name}{ConflictInfix}{stamp}");
+            backup = prefix + extension;
+            for (int i = 2; File.Exists(backup); i++) backup = $"{prefix}-{i}{extension}";
+            File.Replace(staged, target, backup);
+            // 备份只有与上次同步的版本一致时才能清理。读取失败也必须保留。
+            if (baseline == null || HashFile(backup, relative) != baseline) return true;
+            File.Delete(backup);
+            return false;
+        }
+        finally { if (File.Exists(staged)) File.Delete(staged); }
     }
 
-    /// <summary>
-    /// 生成冲突副本：把当前本地文件复制为 <c>名称.conflict-YYYYMMDD-HHMMSS.扩展名</c>。
-    /// 同名冲突副本已存在时追加序号。原文件保持不动（由调用方决定覆盖与否）。
-    /// </summary>
-    private static void MakeConflictCopy(string localAbsPath)
-    {
-        var directory = Path.GetDirectoryName(localAbsPath)!;
-        var name = Path.GetFileNameWithoutExtension(localAbsPath);
-        var extension = Path.GetExtension(localAbsPath);
-        var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
-        var candidate = Path.Combine(directory, $"{name}{ConflictInfix}{stamp}{extension}");
-        for (var i = 2; File.Exists(candidate); i++)
-            candidate = Path.Combine(directory, $"{name}{ConflictInfix}{stamp}-{i}{extension}");
-        File.Copy(localAbsPath, candidate, overwrite: false);
-    }
-
-    /// <summary>相对路径规范化：统一 / 分隔、去首尾空白段；含 .. 或空段返回 null。</summary>
+    /// <summary>相对路径规范化：统一 / 分隔、保留合法前导空格；含 .. 或空段返回 null。</summary>
     internal static string? NormalizeRelativePath(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return null;
-        var segments = raw.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (segments.Length == 0) return null;
-        if (segments.Any(s => s is "." or "..")) return null;
+        var segments = raw.Replace('\\', '/').Split('/');
+        if (segments.Any(s => s.Length == 0 || s.EndsWith(' ') || s.EndsWith('.'))) return null;
         if (segments.Any(s => s.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)) return null;
         return string.Join('/', segments);
     }
 
     private static string NormalizeLocalPath(string path) =>
-        Path.GetFullPath(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
     /// <summary>ancestor 是否是 descendant 的严格祖先目录（大小写不敏感，Windows 文件系统）。</summary>
     private static bool IsAncestorPath(string ancestor, string descendant)
@@ -995,6 +1113,7 @@ public static partial class FolderSyncService
 
     private static void RaiseNotice(SyncNoticeKind kind, BindingRuntime runtime, string message)
     {
+        if (kind == SyncNoticeKind.Info) Record(runtime, "已跳过", "", message);
         var notice = new SyncNotice(kind, runtime.Binding.BindingId, runtime.Binding.ProjectName, message);
         LogWrapper.Info($"[Ayakaleaf][Sync] {kind}: {message}");
         NoticeReceived?.Invoke(notice);
@@ -1013,6 +1132,7 @@ public static partial class FolderSyncService
             runtime.LastErrorNoticeUtc = now;
             runtime.LastErrorMessage = message;
         }
+        Record(runtime, "失败", "", message);
         NoticeReceived?.Invoke(new SyncNotice(
             SyncNoticeKind.Error, runtime.Binding.BindingId, runtime.Binding.ProjectName, message));
     }

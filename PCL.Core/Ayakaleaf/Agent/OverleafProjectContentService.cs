@@ -277,6 +277,75 @@ public static partial class OverleafProjectContentService
         return ParseDocLines(curl.Stdout);
     }
 
+    // 同步必须通过会话与项目权限检查。旧版 /doc 写接口没有版本前置条件，禁止回退。
+    private static async Task<byte[]> SyncResponseAsync(
+        string projectId, string user, object payload, CancellationToken ct)
+    {
+        RequireUser(user);
+        var (sid, csrf) = await GetUploadSessionAsync(ct).ConfigureAwait(false);
+        RequireUser(user);
+        using var request = new HttpRequestMessage(HttpMethod.Post,
+            $"{AyakaleafService.BaseUrl}/project/{projectId}/ayaka-sync")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
+        };
+        request.Headers.TryAddWithoutValidation("Cookie", "overleaf.sid=" + sid);
+        request.Headers.TryAddWithoutValidation("X-CSRF-TOKEN", csrf);
+        request.Headers.TryAddWithoutValidation("Accept", "application/json");
+        using var response = await Http.SendAsync(request, ct).ConfigureAwait(false);
+        if (SessionExpired(response)) InvalidateSession(sid);
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException(response.StatusCode switch
+            {
+                HttpStatusCode.UnprocessableEntity => "草稿试编译未生成 PDF，请检查主文件和 LaTeX 语法。",
+                HttpStatusCode.Conflict => "协作版本已变化或文件已改名，请重新对照。未覆盖线上修改。",
+                HttpStatusCode.Forbidden => "项目权限不足，无法同步。请联系房主确认权限。",
+                HttpStatusCode.NotFound => "协作同步接口不可用，请用新版启动器重启服务并检查文件是否存在。",
+                _ => $"协作同步失败（HTTP {(int)response.StatusCode}）。"
+            });
+        RequireUser(user);
+        return await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+    }
+
+    private static async Task<JsonElement> SyncRequestAsync(
+        string projectId, string user, object payload, CancellationToken ct)
+    {
+        using var body = JsonDocument.Parse(await SyncResponseAsync(projectId, user, payload, ct).ConfigureAwait(false));
+        return body.RootElement.Clone();
+    }
+
+    public static async Task<byte[]> PreviewMergeAsync(SyncBinding binding, SyncReview review, string draft, CancellationToken ct = default)
+    {
+        if (SyncTextMerge.Unresolved(draft)) throw new InvalidOperationException("请先处理草稿中的冲突标记。");
+        var pdf = await SyncResponseAsync(binding.ProjectId, binding.UserName, new
+        {
+            action = "preview", path = review.Conflict.Path, docId = review.Remote.DocId,
+            version = review.Remote.Version, text = draft.Replace("\r\n", "\n")
+        }, ct).ConfigureAwait(false);
+        if (!pdf.AsSpan().StartsWith("%PDF-"u8)) throw new IOException("试编译没有返回有效 PDF。");
+        return pdf;
+    }
+
+    internal static async Task<SyncDocument> ReadSyncDocAsync(
+        string projectId, string path, string? docId, string user, CancellationToken ct)
+    {
+        var doc = await SyncRequestAsync(projectId, user, new { action = "read", path, docId }, ct).ConfigureAwait(false);
+        RequireUser(user);
+        return new SyncDocument(doc.GetProperty("docId").GetString()!, doc.GetProperty("version").GetInt64(),
+            doc.GetProperty("text").GetString()!, doc.GetProperty("writable").GetBoolean());
+    }
+
+    internal static async Task WriteSyncDocAsync(string projectId, string path, SyncDocument remote,
+        string text, bool merge, string user, CancellationToken ct)
+    {
+        var result = await SyncRequestAsync(projectId, user, new
+        {
+            action = merge ? "merge" : "push", path, docId = remote.DocId, version = remote.Version, text
+        }, ct).ConfigureAwait(false);
+        if (!result.GetProperty("ok").GetBoolean()) throw new IOException("没有收到协作写入确认。");
+        InvalidateZip(projectId);
+    }
+
     private static string ParseDocLines(string json)
     {
         try
@@ -462,7 +531,7 @@ public static partial class OverleafProjectContentService
         finally { LoginGate.Release(); }
     }
 
-    private static string CurrentUser => LocalUserSession.Instance.Current?.UserName ?? string.Empty;
+    internal static string CurrentUser => LocalUserSession.Instance.Current?.UserName ?? string.Empty;
 
     private static void RequireUser(string expected)
     {

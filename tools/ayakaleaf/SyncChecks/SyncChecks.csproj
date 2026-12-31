@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../PCL.Core/Ayakaleaf/FolderSyncService.cs" Link="FolderSyncService.cs" />
+    <Compile Include="../../../PCL.Core/Ayakaleaf/FolderSyncReview.cs" Link="FolderSyncReview.cs" />
+    <Compile Include="../../../PCL.Core/Ayakaleaf/SyncTextMerge.cs" Link="SyncTextMerge.cs" />
+  </ItemGroup>
+</Project>
