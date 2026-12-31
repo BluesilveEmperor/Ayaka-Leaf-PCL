@@ -3,9 +3,8 @@ const path = require('node:path')
 const { execFileSync, spawnSync } = require('node:child_process')
 const { setTimeout: delay } = require('node:timers/promises')
 
-async function restartWeb() {
+async function restartService(service) {
   // WSLC reports the container running before runsv opens its control pipe.
-  const service = '/etc/service/web-overleaf'
   const deadline = Date.now() + 45000
   let detail
   do {
@@ -16,7 +15,7 @@ async function restartWeb() {
     detail = result.error?.message || (result.stderr + result.stdout).trim()
     await delay(1000)
   } while (Date.now() < deadline)
-  throw Error('Web 服务重启失败：' + detail)
+  throw Error(service + ' 重启失败：' + detail)
 }
 
 function patchDownloads(router, auth) {
@@ -178,24 +177,44 @@ if (require.main === module) {
   const { history, uploads, updater, editor, native } = patchHistory(read(historyPath), read(uploadsPath),
     read(updaterPath), read(editorPath), fs.existsSync(nativePath) ? read(nativePath) : null)
   // Install the new middleware before referencing it in the router.
+  const syncFile = '/tmp/ayaka-sync-review.cjs'
+  const sync = require(syncFile)
+  const du = '/overleaf/services/document-updater/'
+  const app = du + 'app.js', controller = du + 'app/js/HttpController.js', manager = du + 'app/js/DocumentManager.js'
+  const updated = sync.patchUpdater(read(app), read(controller), read(manager))
+  const duChanges = [[manager, updated.manager], [controller, updated.controller], [app, updated.app]]
+    .filter(([file, content]) => read(file) !== content)
   const packages = read('/tmp/ayaka-collab-packages.cjs')
   const changes = [[path.join(root, 'ayaka-packages.cjs'), packages], [loginPath, patchGuestLogin(read(loginPath))],
     [historyPath, history], [uploadsPath, uploads], [updaterPath, updater], [editorPath, editor],
     ...(native ? [[nativePath, native]] : []), [authPath, auth],
-    [routerPath, patchPackageRoute(router)]].filter(([file, content]) => !fs.existsSync(file) || read(file) !== content)
-  for (const [file, content] of changes) {
+    [path.join(root, 'ayaka-sync.cjs'), read(syncFile)], [routerPath, sync.patchRouter(patchPackageRoute(router))]].filter(([file, content]) => !fs.existsSync(file) || read(file) !== content)
+  const services = []
+  for (const [list, name, flag] of [
+    [duChanges, 'document-updater-overleaf', '/tmp/ayaka-updater-restart'],
+    [changes, 'web-overleaf', '/tmp/ayaka-export-restart'],
+  ]) {
+    if (list.length || fs.existsSync(flag)) {
+      fs.writeFileSync(flag, '')
+      services.push([name, flag])
+    }
+  }
+  for (const [file, content] of [...duChanges, ...changes]) {
     const temp = file + '.ayaka' + path.extname(file)
     fs.writeFileSync(temp, content, { mode: 0o644 })
     execFileSync(process.execPath, ['--check', temp])
     fs.renameSync(temp, file)
   }
-  if (changes.length || fs.existsSync('/tmp/ayaka-export-restart')) {
-    fs.writeFileSync('/tmp/ayaka-export-restart', '')
-    restartWeb().then(() => fs.unlinkSync('/tmp/ayaka-export-restart')).catch(error => {
-      console.error(error.message)
-      process.exitCode = 1
-    })
+  async function restart() {
+    for (const [name, flag] of services) {
+      await restartService('/etc/service/' + name)
+      fs.unlinkSync(flag)
+    }
   }
+  restart().catch(error => {
+    console.error(error.message)
+    process.exitCode = 1
+  })
 }
 module.exports = patchDownloads
 module.exports.patchPackageRoute = patchPackageRoute

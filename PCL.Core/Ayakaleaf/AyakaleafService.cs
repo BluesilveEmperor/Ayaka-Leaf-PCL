@@ -993,6 +993,7 @@ public static class AyakaleafService
             "<script nonce=\"$ayaka_csp_nonce\" src=\"" + PortableZipUri + "?v=" + scriptVersion + "\" defer></script>" +
             "<script nonce=\"$ayaka_csp_nonce\" src=\"" + BrowserDownloadShieldUri + "?v=" + scriptVersion + "\" defer></script>" +
             "<script nonce=\"$ayaka_csp_nonce\" src=\"" + CollabPackagesUri + "?v=" + scriptVersion + "\" defer></script>" +
+            "<script nonce=\"$ayaka_csp_nonce\" src=\"" + SyncReviewUri + "?v=" + scriptVersion + "\" defer></script>" +
             (galleryReady ? BrowserGalleryService.ScriptTag : "") + "</head>';\n" +
             "sub_filter 'Overleaf Community Edition' '" + brand + "';\n" +
             "sub_filter 'DIGITAL SCIENCE' '" + brand + "';\n" +
@@ -1099,7 +1100,9 @@ public static class AyakaleafService
     private const string BrowserZipLicense = "PCL.Core.Ayakaleaf.Assets.jszip.LICENSE.txt";
     private const string PortableZipUri = "/ayaka-portable-zip.js";
     private const string CollabPackagesUri = "/ayaka-collab-packages.js";
+    private const string SyncReviewUri = "/ayaka-sync-review.js";
     private const string CollabPackagesResource = "PCL.Core.Ayakaleaf.Assets.collab-packages.js";
+    private const string SyncReviewResource = "PCL.Core.Ayakaleaf.Assets.sync-review.js";
     private const string ZipLibraryUri = "/ayaka-jszip.js";
     private const string BrowserDownloadShieldResourceName = "PCL.Core.Ayakaleaf.Assets.download-shield-browser.js";
 
@@ -1189,6 +1192,7 @@ public static class AyakaleafService
             $"location = {BrowserDownloadShieldUri} {{\n    expires 10m;\n    charset utf-8;\n}}\n" +
             $"location = {PortableZipUri} {{\n    expires 10m;\n    charset utf-8;\n}}\n" +
             $"location = {CollabPackagesUri} {{\n    expires 10m;\n    charset utf-8;\n}}\n" +
+            $"location = {SyncReviewUri} {{\n    expires 10m;\n    charset utf-8;\n}}\n" +
             $"location = {ZipLibraryUri} {{\n    expires 10m;\n    charset utf-8;\n}}\n" +
             // TLS 可达性探针（供 http→https 自守卫跳转脚本跨源探测）：
             // web 应用给所有响应加 Cross-Origin-Resource-Policy: same-origin，
@@ -1215,6 +1219,7 @@ public static class AyakaleafService
         const string root = "/overleaf/services/web/public";
         var zipOk = await TryWriteBrowserScriptAsync(BrowserPortableResource, root + PortableZipUri, "便携项目导出");
         await TryWriteBrowserScriptAsync(CollabPackagesResource, root + CollabPackagesUri, "协作宏包管理");
+        await TryWriteBrowserScriptAsync(SyncReviewResource, root + SyncReviewUri, "协作同步记录");
         var library = ReadEmbeddedTextResource(BrowserZipLibrary);
         var license = ReadEmbeddedTextResource(BrowserZipLicense);
         if (string.IsNullOrWhiteSpace(library) || string.IsNullOrWhiteSpace(license)) return false;
@@ -1536,7 +1541,7 @@ public static class AyakaleafService
         try
         {
             var sb = new StringBuilder();
-            foreach (var name in new[] { BrowserInterfaceLanguageResourceName, BrowserDownloadShieldResourceName, BrowserPortableResource, BrowserZipLibrary, CollabPackagesResource })
+            foreach (var name in new[] { BrowserInterfaceLanguageResourceName, BrowserDownloadShieldResourceName, BrowserPortableResource, BrowserZipLibrary, CollabPackagesResource, SyncReviewResource })
             {
                 var script = ReadEmbeddedTextResource(name);
                 if (!string.IsNullOrEmpty(script)) sb.Append(script);
@@ -1858,6 +1863,9 @@ public static class AyakaleafService
             progress);
         if (created) Config.Ayakaleaf.ContainerProfile = profile;
         progress("检查项目下载和导出权限…");
+        if (!await TryWriteBrowserScriptAsync("PCL.Core.Ayakaleaf.Assets.sync-review.cjs",
+                "/tmp/ayaka-sync-review.cjs", "协作同步接口"))
+            throw new IOException("无法部署协作同步接口。");
         const string exportPatch = "/tmp/ayaka-export-permissions.cjs";
         if (!await TryWriteBrowserScriptAsync("PCL.Core.Ayakaleaf.Assets.collab-packages.cjs",
                 "/tmp/ayaka-collab-packages.cjs", "协作宏包管理接口"))
@@ -1865,7 +1873,7 @@ public static class AyakaleafService
         if (!await TryWriteBrowserScriptAsync(
                 "PCL.Core.Ayakaleaf.Assets.export-permissions.cjs", exportPatch, "项目导出权限补丁"))
             throw new IOException("无法部署项目导出权限补丁。");
-        var exportResult = await WslcInterop.RunAsync($"exec {OverleafContainer} node {exportPatch}", 60000, ct);
+        var exportResult = await WslcInterop.RunAsync($"exec {OverleafContainer} node {exportPatch}", 115000, ct);
         if (!exportResult.IsSuccess)
             throw new IOException("无法启用项目导出权限限制：" + exportResult.ErrorText.Trim());
 
