@@ -19,6 +19,18 @@ internal static class BrowserGalleryBundle
         return reader.ReadToEnd();
     }
 
+    public static string ZipScript()
+    {
+        string Asset(string file)
+        {
+            using var stream = typeof(BrowserGalleryBundle).Assembly.GetManifestResourceStream(
+                "PCL.Core.Ayakaleaf.Assets." + file) ?? throw new FileNotFoundException(file);
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd();
+        }
+        return "/*\n" + Asset("jszip.LICENSE.txt") + "\n*/\n" + Asset("jszip.min.js");
+    }
+
     internal static void Write(Stream output)
     {
         using var tar = new TarWriter(output, TarEntryFormat.Ustar, leaveOpen: true);
@@ -32,6 +44,7 @@ internal static class BrowserGalleryBundle
             });
         }
 
+        Add("jszip.js", Encoding.UTF8.GetBytes(ZipScript()));
         var catalog = Read("gallery/catalog.js");
         Add("catalog.js", Encoding.UTF8.GetBytes(catalog));
         foreach (var name in new[] { "index.html", "gallery.css", "gallery.js" })
@@ -48,7 +61,7 @@ internal static class BrowserGalleryBundle
             if (!ids.Add(id)) continue;
             var info = TemplateLibraryService.GetGalleryTemplate(id) ?? throw new FileNotFoundException(id);
             Add($"preview/{id}.png", TemplateLibraryService.LoadPreview(info) ?? throw new FileNotFoundException(id));
-            Add($"packages/{id}.zip", TemplateLibraryService.ExportProjectZip(info));
+            if (!info.OnDemand) Add($"packages/{id}.zip", TemplateLibraryService.ExportProjectZip(info));
         }
     }
 }

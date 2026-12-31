@@ -11,7 +11,64 @@ const catalog = [
         "package": "lsu-thesis",
         "source": "https://github.com/BluesilveEmperor/LaTeX-Templates-Collected/tree/main/Lishui-University",
         "revision": "e0cc3c71ff1febdfd7b0638470524b93c8659d00",
-        "note": "依据教师教育学院 2026 届格式要求编写，支持文史类和理工类两种标题编号。画廊版使用 Fandol 和 TeX Gyre Termes，封面校名使用楷体。"
+        "note": "依据教师教育学院 2026 届格式要求编写，支持文史类和理工类两种标题编号。画廊版使用 Fandol 和 TeX Gyre Termes，封面校名使用楷体。",
+        "files": {
+          "main.tex": {
+            "path": "Lishui-University/main.tex",
+            "size": 7931,
+            "sha256": "cf98f91dc250f2bc0e33ef4608b1a812a904b7373ba201dc3391ff5834bc9366"
+          },
+          "references.bib": {
+            "path": "Lishui-University/references.bib",
+            "size": 3193,
+            "sha256": "cd22867df3c1eefeb9820b84b7a1c7691671d0b96820d0e3cc9d404da133d98a"
+          },
+          "README.md": {
+            "path": "Lishui-University/README.md",
+            "size": 4740,
+            "sha256": "b0e8435736e1e7789b233c752f91459fbe8b20bd108227fff80fc42cfd24a0c1"
+          },
+          "latexmkrc": {
+            "path": "Lishui-University/latexmkrc",
+            "size": 217,
+            "sha256": "c510eab1968ea4e6ca195b5accec726cff09f18a6f6d9366c4a517166cefce78"
+          },
+          "lsu-thesis.cls": {
+            "path": "Lishui-University/lsu-thesis.cls",
+            "size": 11852,
+            "sha256": "f6c0a8ecf7afd2338b507630a3925ad2efc0c2ffeab11292fab18afb0317b38d",
+            "replace": [
+              [
+                "fontset=windows,UTF8",
+                "fontset=fandol,UTF8"
+              ],
+              [
+                "\\setmainfont{Times New Roman}",
+                "\\setmainfont{TeX Gyre Termes}"
+              ],
+              [
+                "\\lishu\\fontsize",
+                "\\kaishu\\fontsize"
+              ]
+            ]
+          },
+          "figures/example-figure.pdf": {
+            "path": "Lishui-University/figures/example-figure.pdf",
+            "size": 12976,
+            "sha256": "ebc19c6dbf3992b4895c6748a73bfaf6b3d8a3bfcd4eb4e1d57fc6cba2a39484"
+          },
+          "figures/example-figure.tex": {
+            "path": "Lishui-University/figures/example-figure.tex",
+            "size": 1130,
+            "sha256": "b1230193241e9ebf2dfc48c0f214deade28f120e2fa3dd3d8d41cf4cc7c8a89a",
+            "replace": [
+              [
+                "fontset=windows",
+                "fontset=fandol"
+              ]
+            ]
+          }
+        }
       }
     }
   },
@@ -27,13 +84,138 @@ const catalog = [
         "package": "xjnuthesis",
         "source": "https://github.com/BluesilveEmperor/LaTeX-Templates-Collected/tree/main/Xinjiang-Normal-University",
         "revision": "e0cc3c71ff1febdfd7b0638470524b93c8659d00",
-        "note": "依据本科毕业论文（设计）范例编写，含封面、中英文摘要、双语图表题注和 GB/T 7714 参考文献。"
+        "note": "依据本科毕业论文（设计）范例编写，含封面、中英文摘要、双语图表题注和 GB/T 7714 参考文献。",
+        "files": {
+          "main.tex": {
+            "path": "Xinjiang-Normal-University/main.tex",
+            "size": 11332,
+            "sha256": "7ee6e8b37bfe2b54484aa1bfabd7b8a6fd1abe81457d9a61f5375ec974475796"
+          },
+          "references.bib": {
+            "path": "Xinjiang-Normal-University/references.bib",
+            "size": 869,
+            "sha256": "9bcb33547e030da5cae74b8cca6e33cc67733bbcd0a8d7681c882276e806c072"
+          },
+          "README.md": {
+            "path": "Xinjiang-Normal-University/README.md",
+            "size": 5787,
+            "sha256": "646afc4155a0bb490d1c702b52fb05de7a783111b19e2574a66f7f05dcdcfc1d"
+          },
+          "latexmkrc": {
+            "path": "Xinjiang-Normal-University/latexmkrc",
+            "size": 217,
+            "sha256": "c510eab1968ea4e6ca195b5accec726cff09f18a6f6d9366c4a517166cefce78"
+          },
+          "xjnuthesis.cls": {
+            "path": "Xinjiang-Normal-University/xjnuthesis.cls",
+            "size": 9928,
+            "sha256": "1f2a7497fc0fc3307a9a69e0738b33e192831f96d3fedfaf897561c7be4007f0"
+          },
+          "xjnuthesis.sty": {
+            "path": "Xinjiang-Normal-University/xjnuthesis.sty",
+            "size": 7660,
+            "sha256": "b600a08d00dfc8c652901ed3e6bec5226f85876d9b4f8753e3ecedec0bb926b2"
+          },
+          "figures/fig-demo.png": {
+            "path": "Xinjiang-Normal-University/figures/fig-demo.png",
+            "size": 4379,
+            "sha256": "64b767b684bb38f88d1ace2a3c668342ea74ab8da74e2d64bd2f99e6342a0504"
+          },
+          "figures/xjnu-cover-logo.pdf": {
+            "path": "Xinjiang-Normal-University/figures/xjnu-cover-logo.pdf",
+            "size": 9191,
+            "sha256": "5b502aad4c9580a31b4777482b12fa3eba5ca3c83b35a5989163ef90fceeb187"
+          },
+          "figures/xjnu-cover-logo.svg": {
+            "path": "Xinjiang-Normal-University/figures/xjnu-cover-logo.svg",
+            "size": 13705,
+            "sha256": "2c9d1f928c302f4692b1b36ee269d8bdca80e02a599a105f45b305982c9cd86b"
+          },
+          "figures/xjnu-cover-logo.png": {
+            "path": "Xinjiang-Normal-University/figures/xjnu-cover-logo.png",
+            "size": 138550,
+            "sha256": "e19490a3cdfed197261bb379d94af8afa3d6d9e85e8c0da8a14298899dd6af54"
+          }
+        }
       },
       "m": {
         "id": "xjnu-master",
         "package": "ctexbook",
-        "source": "https://ctan.org/pkg/ctex",
-        "note": "按新疆师范大学编写范例及两份硕士封面制作。默认专业型，学术型请用 academic 目录的三个文件替换根目录同名文件。个人信息在 info.tex 中填写。"
+        "source": "https://github.com/BluesilveEmperor/LaTeX-Templates-Collected/tree/main/Xinjiang-Normal-University/master",
+        "revision": "e2589b958089f8ae3a80bc8c97f996bc9aeb7f67",
+        "note": "按新疆师范大学编写范例及两份硕士封面制作。默认专业型，学术型请用 academic 目录的三个文件替换根目录同名文件。个人信息在 info.tex 中填写。",
+        "files": {
+          "main.tex": {
+            "path": "Xinjiang-Normal-University/master/professional/main.tex",
+            "size": 510,
+            "sha256": "e268ff23cc41c0696368facc91c64adaf7d5e84dcb59265bf29a4286773206f0"
+          },
+          "README.md": {
+            "path": "Xinjiang-Normal-University/master/professional/README.md",
+            "size": 1206,
+            "sha256": "66a352b1ece835d0a81850fdb0af198ab228defab19eddb29ff0d04b65cd6991"
+          },
+          "latexmkrc": {
+            "path": "Xinjiang-Normal-University/master/professional/latexmkrc",
+            "size": 46,
+            "sha256": "04c57acec977b2fb6b0ada1ce8db51771c2272ddf1eedf9b5fd6e1a202a61ecb"
+          },
+          "abstract.tex": {
+            "path": "Xinjiang-Normal-University/master/professional/abstract.tex",
+            "size": 2047,
+            "sha256": "2b017e227d8ed41576e7f558e6a2b26fe91759c986a959c2581df55493e39c66"
+          },
+          "back.tex": {
+            "path": "Xinjiang-Normal-University/master/professional/back.tex",
+            "size": 915,
+            "sha256": "fc0b0d2184725ea5fdab410a18c978f902f4aacd6dfed6b46f20180d92d40d78"
+          },
+          "chapters.tex": {
+            "path": "Xinjiang-Normal-University/master/professional/chapters.tex",
+            "size": 1988,
+            "sha256": "3f75325dd69a88f09e5c6272c56dc3835b276ba8b33765d01862e04995815651"
+          },
+          "committee.tex": {
+            "path": "Xinjiang-Normal-University/master/professional/committee.tex",
+            "size": 512,
+            "sha256": "8553ba691acdaf7dc5ec03ce090e22ddcacc1c736209a47ba446979bbe3a5833"
+          },
+          "declaration.tex": {
+            "path": "Xinjiang-Normal-University/master/professional/declaration.tex",
+            "size": 1332,
+            "sha256": "7ac86daf52609197525b47c93c4af0098a934b792fd9ffdbe0600eb6f598f218"
+          },
+          "info.tex": {
+            "path": "Xinjiang-Normal-University/master/professional/info.tex",
+            "size": 784,
+            "sha256": "7a400da7c3c8d01cee0d38277e75e8facd99c113f56e3fc6202951e3b03a00d1"
+          },
+          "layout.tex": {
+            "path": "Xinjiang-Normal-University/master/professional/layout.tex",
+            "size": 3211,
+            "sha256": "55e798154f79c26c95967ecf219916343d691614d784a3b7c4f0539341307cac"
+          },
+          "cover.jpg": {
+            "path": "Xinjiang-Normal-University/master/professional/cover.jpg",
+            "size": 242769,
+            "sha256": "c219498f9d243bda3422655ad67b35a76d6a0c4684c3ab144578f8fae4d435d6"
+          },
+          "academic/info.tex": {
+            "path": "Xinjiang-Normal-University/master/academic/info.tex",
+            "size": 775,
+            "sha256": "f5636e9e02b081047444ad68359127ce4f15d191f2691777907bb0c7d23d497e"
+          },
+          "academic/layout.tex": {
+            "path": "Xinjiang-Normal-University/master/academic/layout.tex",
+            "size": 3134,
+            "sha256": "d32580b0e8bbeb9aeab53c2516bbf9ab8686032ae0c0a65f125addb236839df4"
+          },
+          "academic/cover.jpg": {
+            "path": "Xinjiang-Normal-University/master/academic/cover.jpg",
+            "size": 246550,
+            "sha256": "668657bc0e7fb30299296ef57cdb2e3262e884668d06fa949c68909c73ac2538"
+          }
+        }
       }
     }
   },

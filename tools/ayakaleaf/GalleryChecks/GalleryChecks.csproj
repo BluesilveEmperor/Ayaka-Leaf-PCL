@@ -13,6 +13,8 @@
     <Compile Include="..\..\..\PCL.Core\Ayakaleaf\BrowserGalleryBundle.cs" Link="BrowserGalleryBundle.cs" />
     <Resource Include="..\..\..\Plain Craft Launcher 2\Resources\ayakaleaf\gallery-nav.js" Link="Resources\ayakaleaf\gallery-nav.js" />
     <Resource Include="..\..\..\Plain Craft Launcher 2\Resources\ayakaleaf\gallery\*" Link="Resources\ayakaleaf\gallery\%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\..\PCL.Core\Ayakaleaf\Assets\jszip.min.js" LogicalName="PCL.Core.Ayakaleaf.Assets.jszip.min.js" />
+    <EmbeddedResource Include="..\..\..\PCL.Core\Ayakaleaf\Assets\jszip.LICENSE.txt" LogicalName="PCL.Core.Ayakaleaf.Assets.jszip.LICENSE.txt" />
     <EmbeddedResource Include="..\..\..\Plain Craft Launcher 2\Resources\ayakaleaf\gallery\catalog.js" LogicalName="Catalog" />
   </ItemGroup>
 </Project>

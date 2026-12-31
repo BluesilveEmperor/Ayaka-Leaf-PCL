@@ -150,12 +150,14 @@ public sealed class TemplateGalleryWindow : Window
             if (!variant.Value.TryGetProperty("id", out var key)) continue;
             var id = key.GetString()!;
             var info = TemplateLibraryService.GetGalleryTemplate(id) ?? throw new FileNotFoundException(id);
-            assets[id] = [TemplateLibraryService.LoadPreview(info) ?? [], TemplateLibraryService.ExportProjectZip(info)];
+            assets[id] = [TemplateLibraryService.LoadPreview(info) ?? [], info.OnDemand ? [] : TemplateLibraryService.ExportProjectZip(info)];
         }
         return Read("index.html")
             .Replace("<link rel=\"stylesheet\" href=\"gallery.css\">", "<style>" + Read("gallery.css") + "</style>")
             .Replace("<script src=\"catalog.js\"></script>",
                 "<script>const localAssets=" + JsonSerializer.Serialize(assets) + ";\n" + catalog + "</script>")
+            .Replace("<script src=\"jszip.js\"></script>", "<script>" +
+                TemplateLibraryService.GalleryZipScript.Replace("</script", "<\\/script", StringComparison.OrdinalIgnoreCase) + "</script>")
             .Replace("<script src=\"gallery.js\"></script>", "<script>" + Read("gallery.js") + "</script>");
     }
 
@@ -172,12 +174,13 @@ public sealed class TemplateGalleryWindow : Window
             var mime = path switch
             {
                 "/index.html" => "text/html; charset=utf-8",
-                "/gallery.js" or "/catalog.js" => "text/javascript; charset=utf-8",
+                "/jszip.js" or "/gallery.js" or "/catalog.js" => "text/javascript; charset=utf-8",
                 "/gallery.css" => "text/css; charset=utf-8",
                 _ => null
             };
             byte[]? bytes = null;
-            if (mime != null)
+            if (path == "/jszip.js") bytes = System.Text.Encoding.UTF8.GetBytes(TemplateLibraryService.GalleryZipScript);
+            else if (mime != null)
             {
                 using var file = Resource(path);
                 if (file != null)
@@ -230,7 +233,7 @@ public sealed class TemplateGalleryWindow : Window
             }
             var id = data.GetProperty("id").GetString() ?? "";
             var template = TemplateLibraryService.GetGalleryTemplate(id)
-                ?? throw new InvalidDataException("未找到本地模板包。");
+                ?? throw new InvalidDataException("未找到模板，请刷新画廊后重试。");
             if (action == "export")
             {
                 var dialog = new SaveFileDialog
@@ -239,7 +242,8 @@ public sealed class TemplateGalleryWindow : Window
                     FileName = template.Title + ".zip", OverwritePrompt = true
                 };
                 if (dialog.ShowDialog(this) != true) { Reply("已取消保存。"); return; }
-                await File.WriteAllBytesAsync(dialog.FileName, TemplateLibraryService.ExportProjectZip(template));
+                var bytes = await TemplateLibraryService.ExportProjectZipAsync(template);
+                await File.WriteAllBytesAsync(dialog.FileName, bytes);
                 Reply("已保存项目 ZIP，主文件为 " + template.Entry + "。");
                 return;
             }

@@ -5,7 +5,7 @@ const hosted=/^https?:$/.test(location.protocol)&&location.pathname.startsWith('
 const canCreate=native||hosted;
 const names={b:'本科',m:'硕士',d:'博士',x:'通用'};
 const kinds={all:'全部模板',school:'高校论文',thesis:'通用学位论文',exam:'教学考试',contest:'竞赛报告',journal:'期刊投稿'};
-const modes={all:'全部方式',local:'本地可用',release:'上游下载',source:'查看来源'};
+const modes={all:'全部方式',local:'本地可用',cloud:'按需下载',release:'上游下载',source:'查看来源'};
 const labels={b:'本科 本科生 学士 毕设 学士学位 undergraduate bachelor',m:'硕士 研究生 硕士生 硕士研究生 master',d:'博士 研究生 博士生 博士研究生 doctor phd',x:''};
 const palette=[['#f2ebe9','#8b4737'],['#e8eef4','#315c83'],['#edf1e9','#41633c'],['#f4f0e5','#775a2c'],['#eeeaf4','#634a86'],['#e4f1ef','#276356']];
 const rows=new Map(catalog.map((r,i)=>[r.key,{...r,color:palette[i%palette.length]}]));
@@ -34,7 +34,7 @@ const size=12;
 const icon=name=>'<svg class="i" aria-hidden="true"><use href="#'+name+'"/></svg>';
 const esc=text=>String(text).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const media=id=>canCreate?'preview/'+id+'.png':'data:image/png;base64,'+localAssets[id][0];
-const how=o=>o.id?'local':o.download?'release':'source';
+const how=o=>o.files?'cloud':o.id?'local':o.download?'release':'source';
 const originLabels={standalone:'无上游模板',example:'自编示例',collected:'仓库收录'};
 const originKind=(r,o)=>o.noUpstream?'standalone':o.revision?'collected':r.classRepo?'example':'';
 function originTag(r,o){
@@ -171,7 +171,7 @@ function show(key,l){
   (o.guide?archiveLink(o.guide,'投稿指南'):'');
  const related=journal&&r.venues.length?'<details class="venues"'+(r.venues.length<=3||$('q').value?' open':'')+'><summary>相关刊名与检索词</summary><ul>'+
   r.venues.map(v=>'<li>'+esc(v)+'</li>').join('')+'</ul></details>':'';
- const hint=journal?(isLocal?'本地工程是排版示例。':'需从外部来源获取，未在本机编译。')+'投稿前请按目标期刊的最新指南核对版式、匿名要求和参考文献格式。':
+ const hint=o.files?'首次新建或下载时从 GitHub 获取所选工程，校验后缓存在当前设备。预览可离线查看。':journal?(isLocal?'本地工程是排版示例。':'需从外部来源获取，未在本机编译。')+'投稿前请按目标期刊的最新指南核对版式、匿名要求和参考文献格式。':
   !uni?'使用时请保留源文件的目录结构。':
   o.revision?'工程已包含文档类。请按院系当年的要求核对字体、封面和附件。':
   isLocal?'示例依赖 TeX Live 中的文档类。请按院系要求核对声明、字体和附件。':
@@ -185,7 +185,7 @@ function show(key,l){
    ['模板来源','独立编写，无上游模板。'+(o.source?'“文档类说明”仅介绍排版所用的 '+o.package+' 文档类。':'')]
   ]:[[uni&&isLocal?'文档类':'模板',o.package]]),
   ...(r.classRepo?[['工程来源','Ayaka Leaf 基于 '+o.package+' 文档类独立编写的示例，未获校方认证。']]:[]),
-  ...(o.revision?[['模板来源','BluesilveEmperor / LaTeX-Templates-Collected'],['收录版本',o.revision.slice(0,7)]]:[]),
+  ...(o.files?[['模板来源','BluesilveEmperor / LaTeX-Templates-Collected'],['收录版本',o.revision.slice(0,7)]]:[]),
   ...(isLocal?[['编译器',engine(o)],['主文件','main.tex']]:[]),
   ['说明',o.note]
  ];
@@ -218,7 +218,7 @@ function send(action,id,projectName){
  if(!native||busy)return;
  busy=true;
  if($('detail').open){
-  $('result').textContent=action==='create'?'正在创建项目…':'正在导出…';
+  $('result').textContent=selected.options[active].files?'正在获取并校验模板…':action==='create'?'正在创建项目…':'正在导出…';
   $('detail').querySelectorAll('button').forEach(b=>b.disabled=true);
  }else $('server').disabled=true;
  native.postMessage({action,id,projectName});
@@ -241,7 +241,9 @@ async function createInBrowser(option){
    result.textContent='请先在“我的项目”中登录，再回来新建。';
    return;
   }
-  const archive=await fetch('packages/'+option.id+'.zip',{redirect:'error',signal:AbortSignal.timeout(30000)});
+  if(option.files)result.textContent='正在获取并校验模板…';
+  const archive=option.files?new Response(await collectProject(option)):
+   await fetch('packages/'+option.id+'.zip',{redirect:'error',signal:AbortSignal.timeout(30000)});
   if(!archive.ok || archive.headers.get('content-type')?.includes('text/html')){
    result.textContent='模板包暂时不可用，请刷新画廊后重试。';
    return;
@@ -266,7 +268,8 @@ async function createInBrowser(option){
   if(!configured.ok)throw new Error('compiler');
   result.textContent='项目已创建，正在打开…';
   location.assign(url);
- }catch{
+ }catch(err){
+  if(err instanceof TemplateError){result.textContent=err.message;return}
   if(url){
    const link=document.createElement('a');
    link.href=url;link.textContent='打开项目';
@@ -278,7 +281,60 @@ async function createInBrowser(option){
   if(url)$('detail').querySelector('[data-action="create"]').disabled=true;
  }
 }
-function action(a){
+class TemplateError extends Error {}
+// 浏览器按散列缓存原文件，读取缓存也重新校验。禁止存储时仍可下载。
+async function collectProject(option){
+ if(!globalThis.crypto?.subtle)throw new TemplateError('校验模板需要安全连接，请使用启动器画廊、localhost 或 HTTPS。');
+ let cache;
+ try{cache=await caches.open('ayaka.template.sources.v1')}catch{}
+ const zip=new JSZip();
+ const queue=Object.entries(option.files);
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),60000);
+ async function next(){
+  while(queue.length){
+   const [name,file]=queue.shift();
+   const url='https://raw.githubusercontent.com/BluesilveEmperor/LaTeX-Templates-Collected/'+option.revision+'/'+file.path.split('/').map(encodeURIComponent).join('/');
+   async function valid(bytes){
+    if(!bytes||bytes.byteLength!==file.size)return false;
+    const digest=await crypto.subtle.digest('SHA-256',bytes);
+    return Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('')===file.sha256;
+   }
+   let bytes;
+   if(cache)try{bytes=await (await cache.match(url))?.arrayBuffer()}catch{}
+   if(!await valid(bytes)){
+    const response=await fetch(url,{signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',cache:'no-store'});
+    if(!response.ok)throw new TemplateError('模板下载失败（HTTP '+response.status+'），请检查仓库版本后重试。');
+    const reader=response.body.getReader();
+    bytes=new ArrayBuffer(file.size);
+    let offset=0;
+    while(true){
+     const {done,value}=await reader.read();
+     if(done)break;
+     if(value.length+offset>file.size)throw new TemplateError('模板文件超出预期大小。');
+     new Uint8Array(bytes).set(value,offset);
+     offset+=value.length;
+    }
+    if(offset!==file.size||!await valid(bytes))throw new TemplateError('模板文件校验失败，请重试。');
+    if(cache)try{await cache.put(url,new Response(bytes))}catch{}
+   }
+   if(file.replace){
+    let text=new TextDecoder('utf-8',{ignoreBOM:true}).decode(bytes);
+    for(const [from,to] of file.replace)text=text.replaceAll(from,to);
+    bytes=new TextEncoder().encode(text);
+   }
+   zip.file(name,bytes);
+  }
+ }
+ try{
+  await Promise.all(Array.from({length:4},next));
+  return await zip.generateAsync({type:'blob'});
+ }catch(err){
+  if(err instanceof TemplateError)throw err;
+  throw new TemplateError('获取模板失败，请检查 GitHub 连接后重试。');
+ }finally{clearTimeout(timer);controller.abort()}
+}
+async function action(a){
  if(busy)return;
  if(a==='close')return closeDetail();
  if(a==='zoom'){
@@ -292,7 +348,17 @@ function action(a){
  if(hosted&&a==='create'&&id)return createInBrowser(selected.options[active]);
  if(a==='export'&&id){
   const link=document.createElement('a');
-  link.href=hosted?'packages/'+id+'.zip':'data:application/zip;base64,'+localAssets[id][1];
+  const option=selected.options[active];
+  if(option.files){
+   busy=true;
+   const controls=$('detail').querySelectorAll('button:not(:disabled),input:not(:disabled)');
+   controls.forEach(el=>el.disabled=true);
+   $('result').textContent='正在获取并校验模板…';
+   try{link.href=URL.createObjectURL(await collectProject(option))}
+   catch(err){$('result').textContent=err.message;return}
+   finally{busy=false;controls.forEach(el=>el.disabled=false)}
+   setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+  }else link.href=hosted?'packages/'+id+'.zip':'data:application/zip;base64,'+localAssets[id][1];
   link.download=selected.title.replace(/[\\/:*?"<>|]/g,'-')+(active==='x'?'':'-'+names[active])+'.zip';
   document.body.append(link);link.click();link.remove();
   $('result').textContent='将 ZIP 上传到工作台，选择 main.tex 和 '+engine(selected.options[active])+'。';
@@ -352,7 +418,7 @@ $('sort').onchange=()=>{page=1;render()};
 $('help').onclick=()=>$('instructions').showModal();
 $('exitHelp').onclick=()=>$('instructions').close();
 document.addEventListener('keydown',e=>{
- if(e.key==='Escape'&&$('detail').open&&!$('instructions').open){
+ if(!busy&&e.key==='Escape'&&$('detail').open&&!$('instructions').open){
   e.preventDefault();
   action($('detail').classList.contains('zoom')?'zoom':'close');
   return;

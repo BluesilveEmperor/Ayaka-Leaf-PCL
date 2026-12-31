@@ -1,18 +1,16 @@
-"""Rebuild the two reviewed gallery packages from a local LaTeX-Templates-Collected clone.
-
-Run with Python 3, Git, TeX Live and Poppler. To update, review the upstream changes
-and bump the revision in gallery/catalog.js before running this script.
+"""Generate a pinned on-demand source manifest. Only the first-page PNG is bundled.
+Run after reviewing changes to the upstream Git revision in gallery/catalog.js.
 """
+import argparse
+import hashlib
 import json
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
-import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "Plain Craft Launcher 2/Resources/ayakaleaf"
-CLONE = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT.parent / "LaTeX-Templates-Collected"
+DEFAULT_CLONE = ROOT.parent / "LaTeX-Templates-Collected"
 FILES = {
     "lsu": ["lsu-thesis.cls", "figures/example-figure.pdf", "figures/example-figure.tex"],
     "xjnu": ["xjnuthesis.cls", "xjnuthesis.sty", "figures/fig-demo.png",
@@ -20,51 +18,58 @@ FILES = {
 }
 
 
-def build(row, work):
-    key = row["key"]
-    opt = row["options"]["b"]
+
+MASTER_FILES = ["main.tex", "README.md", "latexmkrc", "abstract.tex", "back.tex",
+                "chapters.tex", "committee.tex", "declaration.tex", "info.tex", "layout.tex", "cover.jpg"]
+
+
+def manifest(opt, clone):
     rev = opt["revision"]
     folder = opt["source"].split("/tree/main/")[1]
-    files = {}
-    for name in ["main.tex", "references.bib", "README.md", "latexmkrc", *FILES[key]]:
-        files[name] = subprocess.check_output(
-            ["git", "-C", str(CLONE), "show", f"{rev}:{folder}/{name}"])
-    if key == "lsu":
-        # Follow the upstream Overleaf instructions, without bundling system fonts.
-        cls = files["lsu-thesis.cls"].decode()
-        cls = cls.replace("fontset=windows,UTF8", "fontset=fandol,UTF8")
-        cls = cls.replace(r"\setmainfont{Times New Roman}", r"\setmainfont{TeX Gyre Termes}")
-        cls = cls.replace(r"\lishu\fontsize", r"\kaishu\fontsize")
-        files["lsu-thesis.cls"] = cls.encode()
-        figure = "figures/example-figure.tex"
-        files[figure] = files[figure].replace(b"fontset=windows", b"fontset=fandol")
-    source = opt["source"].replace("/tree/main/", f"/tree/{rev}/")
-    intro = (f"> 本工程收录自 [LaTeX-Templates-Collected]({source})，版本 {rev[:7]}。\n"
-             f"> {opt['note']} 仅包含可编辑工程，原版样例与附件请在仓库查看。\n\n")
-    files["README.md"] = intro.encode() + files["README.md"]
-    for name, data in files.items():
-        path = work / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-    subprocess.run(["latexmk", "-xelatex", "-interaction=nonstopmode", "-halt-on-error", "main.tex"],
-                   check=True, cwd=work)
-    subprocess.run(["pdftoppm", "-png", "-singlefile", "-scale-to", "1040", "main.pdf", "preview"],
-                   check=True, cwd=work)
-    manifest = dict(id=opt["id"], title=row["title"] + "本科毕业论文", description=opt["note"],
-                    category="thesis", version="1.0.0", entry="main.tex", engine="xelatex",
-                    minImageVariant="full", source=source)
-    payload = {"template.json": json.dumps(manifest, ensure_ascii=False, indent=2).encode(),
-               "preview.png": (work / "preview.png").read_bytes()}
-    payload.update({"content/" + name: data for name, data in files.items()})
-    with zipfile.ZipFile(ASSETS / "templates" / (opt["id"] + ".zip"), "w") as package:
-        for name, data in payload.items():
-            package.writestr(zipfile.ZipInfo(name), data, compress_type=zipfile.ZIP_DEFLATED)
+    key = opt["id"].split("-")[0]
+    if opt["id"] == "xjnu-master":
+        paths = {name: "professional/" + name for name in MASTER_FILES}
+        paths.update({"academic/" + name: "academic/" + name for name in ["info.tex", "layout.tex", "cover.jpg"]})
+    else:
+        paths = {name: name for name in ["main.tex", "references.bib", "README.md", "latexmkrc", *FILES[key]]}
+    result = {}
+    for name, path in paths.items():
+        data = subprocess.check_output(["git", "-C", str(clone), "show", f"{rev}:{folder}/{path}"])
+        item = dict(path=folder + "/" + path, size=len(data), sha256=hashlib.sha256(data).hexdigest())
+        if name == "lsu-thesis.cls":
+            item["replace"] = [["fontset=windows,UTF8", "fontset=fandol,UTF8"],
+                              [r"\setmainfont{Times New Roman}", r"\setmainfont{TeX Gyre Termes}"],
+                              [r"\lishu\fontsize", r"\kaishu\fontsize"]]
+        elif name == "figures/example-figure.tex":
+            item["replace"] = [["fontset=windows", "fontset=fandol"]]
+        result[name] = item
+    return result
 
 
 if __name__ == "__main__":
-    text = (ASSETS / "gallery/catalog.js").read_text(encoding="utf-8")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("clone", nargs="?", type=Path, default=DEFAULT_CLONE)
+    parser.add_argument("--preview", action="store_true", help="refresh previews from the pinned main.pdf")
+    args = parser.parse_args()
+    clone = args.clone
+    catalog = ASSETS / "gallery/catalog.js"
+    text = catalog.read_text(encoding="utf-8")
     rows = json.loads(text[text.index("["):text.rindex("]") + 1])
     for row in rows:
-        if row["key"] in FILES:
-            with tempfile.TemporaryDirectory() as tmp:
-                build(row, Path(tmp))
+        for opt in row["options"].values():
+            if "/LaTeX-Templates-Collected/tree/main/" not in opt.get("source", ""):
+                continue
+            opt["files"] = manifest(opt, clone)
+            preview = ASSETS / "gallery" / (opt["id"] + ".png")
+            if not preview.exists() or args.preview:
+                path = opt["source"].split("/tree/main/")[1]
+                if opt["id"] == "xjnu-master":
+                    path += "/professional"
+                with tempfile.TemporaryDirectory() as tmp:
+                    pdf = Path(tmp) / "main.pdf"
+                    pdf.write_bytes(subprocess.check_output(
+                        ["git", "-C", str(clone), "show", f"{opt['revision']}:{path}/main.pdf"]))
+                    subprocess.run(["pdftoppm", "-png", "-singlefile", "-scale-to", "1040",
+                                    str(pdf), str(preview.with_suffix(""))], check=True)
+    catalog.write_text(text[:text.index("[")] + json.dumps(rows, ensure_ascii=False, indent=2)
+                       + text[text.rindex("]")+1:], encoding="utf-8")

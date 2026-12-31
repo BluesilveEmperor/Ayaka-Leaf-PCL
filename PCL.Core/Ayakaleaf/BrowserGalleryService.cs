@@ -25,7 +25,7 @@ internal static class BrowserGalleryService
             sub_filter '</head>' '</head>';
             add_header Cache-Control "no-store";
             add_header X-Content-Type-Options "nosniff";
-            add_header Content-Security-Policy "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'none'";
+            add_header Content-Security-Policy "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://raw.githubusercontent.com; form-action 'none'";
         }
         """;
 
@@ -82,7 +82,7 @@ internal static class BrowserGalleryService
             }
             if (!copy.IsSuccess) throw new IOException(copy.ErrorText);
             var unpack = await WslcInterop.RunAsync(
-                $"exec {Container} sh -c \"set -e; umask 022; tar -tf {remote} >/dev/null; mkdir -p {Root} /etc/nginx/vhost-extras/overleaf; tar --no-same-owner -xf {remote} -C {Root}; test -s {Root}/gallery-nav.js\"");
+                $"exec {Container} sh -c \"set -e; umask 022; tar -tf {remote} >/dev/null; mkdir -p {Root} /etc/nginx/vhost-extras/overleaf; rm -f {Root}/packages/lsu-bachelor.zip {Root}/packages/xjnu-bachelor.zip {Root}/packages/xjnu-master.zip; tar --no-same-owner -xf {remote} -C {Root}; test -s {Root}/gallery-nav.js\"");
             if (!unpack.IsSuccess) throw new IOException(unpack.ErrorText);
             if (!await WslcInterop.WriteTextToContainerAsync(Container, Site, Location)) return false;
             LogWrapper.Info("[Ayakaleaf] 浏览器本地画廊已部署到 /ayaka-gallery/");

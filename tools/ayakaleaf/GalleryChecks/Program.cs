@@ -49,6 +49,7 @@ namespace PCL.Core.Ayakaleaf
     sealed class HttpClient : System.Net.Http.HttpClient
     {
         public static Func<HttpRequestMessage, Task<HttpResponseMessage>> Respond = null!;
+        public HttpClient() : base(new SimulatedServer()) { }
         public HttpClient(HttpClientHandler unused) : base(new SimulatedServer()) => unused.Dispose();
         private sealed class SimulatedServer : HttpMessageHandler
         {
@@ -93,45 +94,109 @@ internal static class Checks
             if (id.StartsWith("jr-"))
                 Require(info.Category == TemplateCategory.Journal && info.Engine == variant.Value.GetProperty("engine").GetString(), "journal " + id);
             Require(TemplateLibraryService.LoadPreview(info)?.Length > 1000, "preview " + id);
+            Require(info.OnDemand == option.TryGetProperty("files", out var manifest), "on demand " + id);
+            if (info.OnDemand)
+            {
+                Require(manifest.TryGetProperty("main.tex", out _) && !manifest.TryGetProperty("main.pdf", out _), "manifest " + id);
+                try
+                {
+                    using var file = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/" + info.PackageResourcePath))?.Stream;
+                    Require(file == null, "source must not be embedded " + id);
+                }
+                catch (IOException) { /* WPF reports missing resources as IO errors. */ }
+                if (id == "xjnu-master")
+                    foreach (var file in new[] { "cover.jpg", "layout.tex", "info.tex" })
+                        Require(manifest.TryGetProperty(file, out _) && manifest.TryGetProperty("academic/" + file, out _), file);
+                continue;
+            }
             using var zip = new ZipArchive(new MemoryStream(TemplateLibraryService.ExportProjectZip(info)));
             Require(zip.GetEntry("main.tex") != null && zip.GetEntry("template.json") == null &&
                 zip.GetEntry("preview.png") == null, "export " + id);
             if (row.GetProperty("kind").GetString() == "school")
             {
-                if (id == "xjnu-master")
-                {
-                    Require(option.GetProperty("source").GetString() == "https://ctan.org/pkg/ctex", "ctexbook source");
-                    foreach (var file in new[] { "cover.jpg", "layout.tex", "info.tex" })
-                        Require(zip.GetEntry(file) != null && zip.GetEntry("academic/" + file) != null,
-                            "master cover variants " + file);
-                }
-                else if (id is "lsu-bachelor" or "xjnu-bachelor")
-                {
-                    var revision = option.GetProperty("revision").GetString()!;
-                    using var readme = new StreamReader(zip.GetEntry("README.md")!.Open());
-                    Require(revision.Length == 40 && readme.ReadToEnd().Contains(
-                        option.GetProperty("source").GetString()!.Replace("/tree/main/", $"/tree/{revision}/")),
-                        "collection source " + id);
-                    Require(zip.GetEntry(option.GetProperty("package").GetString() + ".cls") != null &&
-                        zip.GetEntry("references.bib") != null && zip.GetEntry("main.pdf") == null &&
-                        (id == "lsu-bachelor" ? zip.GetEntry("figures/example-figure.pdf") != null :
-                            zip.GetEntry("xjnuthesis.sty") != null && zip.GetEntry("figures/xjnu-cover-logo.pdf") != null),
-                        "collected project " + id);
-                }
-                else
-                {
-                    Require(new Uri(row.GetProperty("classRepo").GetString()!).Host is "github.com" or "codeberg.org",
-                        "document class repository " + id);
-                }
+                Require(new Uri(row.GetProperty("classRepo").GetString()!).Host is "github.com" or "codeberg.org",
+                    "document class repository " + id);
             }
         }
         Require(ids.Count == 66 && ids.Contains("xjnu-master") && ids.Contains("lsu-bachelor") && ids.Contains("xjnu-bachelor") &&
             TemplateLibraryService.GetTemplates().Count == 5, "registry scope");
         Require(TemplateLibraryService.GetGalleryTemplate("../pku-master") == null, "invalid id");
-        Console.WriteLine($"PASS: {ids.Count} resource exports, template sources and startup scope");
+        Console.WriteLine($"PASS: {ids.Count} previews, template sources and startup scope");
+        CheckDownloads();
+        if (Environment.GetEnvironmentVariable("AYAKA_TEST_GALLERY_ONLINE") == "1")
+            VerifyRemoteTemplates(ids);
         CheckBrowserGallery(ids);
         CheckPipeline().GetAwaiter().GetResult();
         app.Shutdown();
+    }
+
+    static void VerifyRemoteTemplates(HashSet<string> ids)
+    {
+        using var client = new System.Net.Http.HttpClient();
+        var cache = Directory.CreateTempSubdirectory("gallery-online-");
+        try
+        {
+            foreach (var id in ids)
+            {
+                var info = TemplateLibraryService.GetGalleryTemplate(id)!;
+                if (!info.OnDemand) continue;
+                byte[] GetZip() => TemplateLibraryService.CollectAsync(info, client, cache.FullName, default)
+                    .GetAwaiter().GetResult();
+                using var project = new ZipArchive(new MemoryStream(GetZip()));
+                Require(project.GetEntry("main.tex") != null && project.GetEntry("main.pdf") == null, id);
+                if (id == "xjnu-master")
+                    Require(project.GetEntry("academic/cover.jpg") != null, "academic cover");
+                if (id == "lsu-bachelor")
+                {
+                    using var text = new StreamReader(project.GetEntry("lsu-thesis.cls")!.Open());
+                    Require(text.ReadToEnd().Contains("fontset=fandol"), "Fandol");
+                }
+                Console.WriteLine($"PASS: GitHub pinned download and ZIP export {id}");
+            }
+        }
+        finally { cache.Delete(true); }
+    }
+
+    static void CheckDownloads()
+    {
+        var cache = Directory.CreateTempSubdirectory("gallery-");
+        try
+        {
+            var info = TemplateLibraryService.GetGalleryTemplate("lsu-bachelor")!;
+            var raw = Encoding.UTF8.GetBytes("fontset=windows");
+            var sha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(raw));
+            var file = new { path = "test/main.tex", size = raw.Length, sha256 = sha,
+                replace = new[] { new[] { "fontset=windows", "fontset=fandol" } } };
+            var opt = JsonSerializer.SerializeToElement(new { revision = new string('a', 40),
+                files = new Dictionary<string, object> { ["main.tex"] = file } });
+            var sample = info with { Collection = opt };
+            using var http = new PCL.Core.Ayakaleaf.HttpClient();
+            int requests = 0;
+            byte[] body = raw;
+            PCL.Core.Ayakaleaf.HttpClient.Respond = req =>
+            {
+                requests++;
+                Require(req.RequestUri!.Host == "raw.githubusercontent.com" &&
+                    req.RequestUri.AbsolutePath.EndsWith("/" + new string('a', 40) + "/test/main.tex"), "pinned URL");
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body) });
+            };
+            byte[] Fetch() => TemplateLibraryService.CollectAsync(sample, http, cache.FullName, default).GetAwaiter().GetResult();
+            using var zip = new ZipArchive(new MemoryStream(Fetch()));
+            using var text = new StreamReader(zip.GetEntry("main.tex")!.Open());
+            Require(text.ReadToEnd() == "fontset=fandol", "font conversion");
+            Fetch();
+            Require(requests == 1, "cache hit");
+            File.WriteAllBytes(Path.Combine(cache.FullName, sha), new byte[raw.Length]);
+            Fetch();
+            Require(requests == 2, "bad cache refetched");
+            File.Delete(Path.Combine(cache.FullName, sha));
+            body = new byte[raw.Length];
+            try { Fetch(); throw new Exception("bad hash accepted"); }
+            catch (InvalidDataException) { }
+            Require(!cache.GetFiles().Any(), "bad download discarded");
+            Console.WriteLine("PASS: first download, cache reuse, corruption recovery, hash rejection");
+        }
+        finally { cache.Delete(true); }
     }
 
     static void CheckBrowserGallery(HashSet<string> ids)
@@ -147,7 +212,7 @@ internal static class Checks
             entry.DataStream!.CopyTo(data);
             files.Add(entry.Name, data.ToArray());
         }
-        Require(files.Count == 5 + ids.Count * 2, "browser file count");
+        Require(files.Count == 6 + ids.Count * 2 - 3, "browser file count");
         foreach (var name in new[] { "index.html", "gallery.css", "gallery.js", "catalog.js", "gallery-nav.js" })
             Require(files[name].Length > 0, name);
         string script = Encoding.UTF8.GetString(files["gallery-nav.js"]);
@@ -156,11 +221,16 @@ internal static class Checks
         {
             Require(files[$"preview/{id}.png"].SequenceEqual(
                 TemplateLibraryService.LoadPreview(TemplateLibraryService.GetGalleryTemplate(id)!)!), "browser preview " + id);
+            if (TemplateLibraryService.GetGalleryTemplate(id)!.OnDemand)
+            {
+                Require(!files.ContainsKey($"packages/{id}.zip"), "browser on-demand " + id);
+                continue;
+            }
             using var project = new ZipArchive(new MemoryStream(files[$"packages/{id}.zip"]));
             Require(project.GetEntry("main.tex") != null && project.GetEntry("preview.png") == null &&
                 project.GetEntry("template.json") == null, "browser ZIP " + id);
         }
-        Console.WriteLine($"PASS: browser navigation, {ids.Count} previews and project ZIPs");
+        Console.WriteLine($"PASS: browser navigation, {ids.Count} previews, 63 embedded ZIPs and 3 on-demand projects");
     }
 
     static async Task CheckPipeline()

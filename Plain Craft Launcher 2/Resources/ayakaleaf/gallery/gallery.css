@@ -127,6 +127,7 @@ select{max-width:100%;min-width:0;padding:7px 10px;color:var(--body);font-size:1
 .pkg{font-weight:600;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .tag{white-space:nowrap;gap:5px;font-weight:500;font-size:13px;line-height:1.6;background:#edeff3;border-radius:4px;padding:1px 6px;color:var(--body)}
 .tag.local{color:#0c6437;background:#def4e6}
+.tag.cloud{color:#195486;background:#e4f1ff}
 .tag.standalone{color:#734715;background:#fff1d9}
 .tag.example{color:#365378;background:#eaf0f9}
 .tag.collected{color:#644387;background:#f0eaf8}

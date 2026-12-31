@@ -55,6 +55,8 @@ public sealed record TemplateInfo(
     string MinImageVariant)
 {
     /// <summary>模板内容包的 WPF 打包资源路径（<c>&lt;Resource Include="Resources\**" /&gt;</c> 自动嵌入）。</summary>
+    internal JsonElement? Collection { get; init; }
+    public bool OnDemand => Collection.HasValue;
     public string PackageResourcePath => $"Resources/ayakaleaf/templates/{TemplateId}.zip";
 }
 
@@ -185,6 +187,7 @@ public static class TemplateLibraryService
         bool journal = Regex.IsMatch(id, @"^jr-[a-z]{2,16}\z");
         if (!journal && !Regex.IsMatch(id, @"^[a-z]{2,12}-(bachelor|master|doctor)\z")) return null;
 
+        if (Collected.Value.TryGetValue(id, out var collected)) return collected;
         using var package = OpenPackage($"Resources/ayakaleaf/templates/{id}.zip");
         var manifest = package?.GetEntry("template.json");
         if (manifest is null) return null;
@@ -200,7 +203,147 @@ public static class TemplateLibraryService
             Read("version"), Read("entry"), engine, Read("minImageVariant"));
     }
 
-    /// <summary>导出与项目上传完全相同的压缩包，离线可用，不包含预览和元数据。</summary>
+    // 画廊清单随版本分发。启动、列表和预览均不访问模板仓库。
+    private static readonly Lazy<Dictionary<string, TemplateInfo>> Collected = new(() =>
+    {
+        using var input = Application.GetResourceStream(new Uri(
+            "pack://application:,,,/Resources/ayakaleaf/gallery/catalog.js"))!.Stream;
+        using var reader = new StreamReader(input);
+        var text = reader.ReadToEnd();
+        using var catalog = JsonDocument.Parse(text[text.IndexOf('[')..(text.LastIndexOf(']') + 1)]);
+        var items = new Dictionary<string, TemplateInfo>();
+        foreach (var row in catalog.RootElement.EnumerateArray())
+        foreach (var variant in row.GetProperty("options").EnumerateObject())
+        {
+            var option = variant.Value;
+            if (!option.TryGetProperty("files", out _)) continue;
+            var id = option.GetProperty("id").GetString()!;
+            var title = row.GetProperty("title").GetString() + (variant.Name == "m" ? "硕士学位论文" : "本科毕业论文");
+            items.Add(id, new TemplateInfo(id, TemplateCategory.Thesis, title,
+                option.GetProperty("note").GetString()!, "1.0.0", "main.tex", "xelatex", "full")
+                { Collection = option.Clone() });
+        }
+        return items;
+    });
+
+    public static string GalleryZipScript => BrowserGalleryBundle.ZipScript();
+
+    private static readonly HttpClient Sources = new(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false })
+        { Timeout = TimeSpan.FromSeconds(35) };
+    private static readonly SemaphoreSlim Downloads = new(4);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> FileLocks = new();
+
+    internal static async Task<byte[]> ReadSourceAsync(JsonElement file, string revision, string cache,
+        System.Net.Http.HttpClient client, CancellationToken ct)
+    {
+        var hash = file.GetProperty("sha256").GetString()!;
+        int length = file.GetProperty("size").GetInt32();
+        var path = file.GetProperty("path").GetString()!;
+        if (!Regex.IsMatch(hash, @"\A[0-9a-f]{64}\z") || !Regex.IsMatch(revision, @"\A[0-9a-f]{40}\z") ||
+            length is <= 0 or > 8388608 || path.Split('/').Any(part => part is "" or "." or ".."))
+            throw new InvalidDataException("模板清单无效。");
+
+        bool Valid(byte[] data) => data.Length == length &&
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data)).Equals(hash, StringComparison.OrdinalIgnoreCase);
+        var target = Path.Combine(cache, hash);
+        var gate = FileLocks.GetOrAdd(hash, _ => new SemaphoreSlim(1));
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            try
+            {
+                if (new FileInfo(target) is { Exists: true } info && info.Length == length)
+                {
+                    var local = await File.ReadAllBytesAsync(target, ct).ConfigureAwait(false);
+                    if (Valid(local)) return local;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+
+            await Downloads.WaitAsync(ct).ConfigureAwait(false);
+            byte[] data;
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(TimeSpan.FromSeconds(35));
+                var url = "https://raw.githubusercontent.com/BluesilveEmperor/LaTeX-Templates-Collected/" +
+                    revision + "/" + string.Join("/", path.Split('/').Select(Uri.EscapeDataString));
+                using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
+                    .ConfigureAwait(false);
+                response.EnsureSuccessStatusCode();
+                await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+                data = new byte[length];
+                await stream.ReadExactlyAsync(data, timeout.Token).ConfigureAwait(false);
+                if (await stream.ReadAsync(new byte[1], timeout.Token).ConfigureAwait(false) != 0 || !Valid(data))
+                    throw new InvalidDataException($"模板文件校验失败：{path}");
+            }
+            finally { Downloads.Release(); }
+
+            var temp = target + "." + Guid.NewGuid().ToString("N");
+            try
+            {
+                Directory.CreateDirectory(cache);
+                await File.WriteAllBytesAsync(temp, data, ct).ConfigureAwait(false);
+                File.Move(temp, target, true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                LogWrapper.Warn(ex, "模板缓存写入失败");
+            }
+            finally
+            {
+                try { File.Delete(temp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+            return data;
+        }
+        finally { gate.Release(); }
+    }
+
+    internal static async Task<byte[]> CollectAsync(TemplateInfo template, System.Net.Http.HttpClient client, string cache, CancellationToken ct)
+    {
+        var opt = template.Collection!.Value;
+        var revision = opt.GetProperty("revision").GetString()!;
+        var files = opt.GetProperty("files");
+        if (!files.TryGetProperty(template.Entry, out _)) throw new InvalidDataException("模板缺少主文件。");
+        var sources = await Task.WhenAll(files.EnumerateObject().Select(async item =>
+        {
+            var data = await ReadSourceAsync(item.Value, revision, cache, client, ct).ConfigureAwait(false);
+            if (item.Value.TryGetProperty("replace", out var edits))
+            {
+                var text = Encoding.UTF8.GetString(data);
+                foreach (var edit in edits.EnumerateArray()) text = text.Replace(edit[0].GetString()!, edit[1].GetString());
+                data = Encoding.UTF8.GetBytes(text);
+            }
+            return (item.Name, data);
+        })).ConfigureAwait(false);
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true))
+        {
+            foreach (var (name, data) in sources)
+            {
+                using var entry = zip.CreateEntry(name).Open();
+                entry.Write(data);
+            }
+        }
+        return buffer.ToArray();
+    }
+
+    public static async Task<byte[]> ExportProjectZipAsync(TemplateInfo template, CancellationToken ct = default)
+    {
+        if (!template.OnDemand) return ExportProjectZip(template);
+        try
+        {
+            var cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "AyakaLauncher", "template-cache");
+            return await CollectAsync(template, Sources, cache, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            throw new IOException("未能下载模板，请检查 GitHub 连接和模板版本后重试。" + ex.Message, ex);
+        }
+    }
+
+    /// <summary>同步导出内置模板，不包含预览和元数据。</summary>
     public static byte[] ExportProjectZip(TemplateInfo template)
     {
         var bytes = BuildUploadZip(template, out var count);
@@ -215,6 +358,15 @@ public static class TemplateLibraryService
     /// <returns>PNG 字节；资源缺失或格式非法时返回 null（页面显示占位）。</returns>
     public static byte[]? LoadPreview(TemplateInfo template)
     {
+        if (template.OnDemand)
+        {
+            using var image = Application.GetResourceStream(new Uri(
+                $"pack://application:,,,/Resources/ayakaleaf/gallery/{template.TemplateId}.png"))?.Stream;
+            if (image == null) return null;
+            using var png = new MemoryStream();
+            image.CopyTo(png);
+            return png.ToArray();
+        }
         using var zip = OpenPackage(template.PackageResourcePath);
         var entry = zip?.GetEntry("preview.png");
         if (entry is null)
@@ -245,7 +397,7 @@ public static class TemplateLibraryService
         byte[] uploadZip;
         try
         {
-            uploadZip = ExportProjectZip(template);
+            uploadZip = await ExportProjectZipAsync(template, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
