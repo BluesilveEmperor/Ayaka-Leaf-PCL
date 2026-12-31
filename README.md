@@ -14,17 +14,17 @@
   <a href="#quick-start">本机部署</a> &nbsp;·&nbsp; <a href="#remote-collab">加入协作</a> &nbsp;·&nbsp; <a href="#project-export">PDF 与 ZIP</a> &nbsp;·&nbsp; <a href="#guides">使用指南</a>
 </p>
 
-## 下载 &nbsp; [v2.2.11](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/tag/v2.2.11)
+## 下载 &nbsp; [v2.2.12](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/tag/v2.2.12)
 
 | Windows 客户端 | x64 | ARM64 |
 | --- | :---: | :---: |
-| **AyakaLauncher** · 本机写作与房主部署 | [EXE](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/download/v2.2.11/AyakaLauncher_Release_x64.exe) | [EXE](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/download/v2.2.11/AyakaLauncher_Release_arm64.exe) |
-| **AyakaCollabLite** · [异地加入](#collab-lite)（Rust 轻量端） | [ZIP](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/download/v2.2.11/AyakaCollabLite-Rust_1.3.0_x64.zip) | [ZIP](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/download/v2.2.11/AyakaCollabLite-Rust_1.3.0_arm64.zip) |
+| **AyakaLauncher** · 本机写作与房主部署 | [EXE](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/download/v2.2.12/AyakaLauncher_Release_x64.exe) | [EXE](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/download/v2.2.12/AyakaLauncher_Release_arm64.exe) |
+| **AyakaCollabLite** · [异地加入](#collab-lite)（Rust 轻量端） | [ZIP](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/download/v2.2.12/AyakaCollabLite-Rust_1.4.0_x64.zip) | [ZIP](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/download/v2.2.12/AyakaCollabLite-Rust_1.4.0_arm64.zip) |
 
 **首次部署**还需下载[运行时镜像](https://pan.baidu.com/s/1-vdI5bpj666vci9EbFvvHw?pwd=Lkmd)（提取码 `Lkmd`，约 4.5 GB）。<br>
 **同一局域网**的队友直接用浏览器打开房主提供的地址。
 
-> **v2.2.11** · 只读队友可重新编译和预览 PDF。下载编译后的 PDF 或导出 ZIP 需要项目编辑权限。房主更新启动器后请重启服务。[更新说明](.github/release-notes/v2.2.11.md)
+> **v2.2.12** · 本地同步支持逐段合并和草稿 PDF 试编译。队友可在编辑器查看同步活动。房主更新后请重启服务，旧版轻量端请手动升级至 1.4.0。[更新说明](.github/release-notes/v2.2.12.md)
 
 <a id="quick-start"></a>
 
@@ -162,7 +162,7 @@ GitHub Releases 是主程序的**主渠道**；GitHub 下载不便时，可从**
 
 同一房主换邀请码后，请在原客户端目录中使用原显示名加入。核对提示中的旧邀请码前四位，确认房主相同后再复用原账号。不同房主请跳过，以免发送旧密码。旧版客户端曾在新码下保存错误密码时，点击「重试配对」可重新选择原账号。
 
-[v2.2.11 的发布附件](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/tag/v2.2.11)提供 Rust 轻量端 `1.3.0`，支持 x64 和 ARM64。轻量端独立编号，下载时请核对发布页和系统架构。
+[v2.2.12 的发布附件](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/tag/v2.2.12)提供 Rust 轻量端 `1.4.0`，支持 x64 和 ARM64。轻量端独立编号，下载时请核对发布页和系统架构。
 
 **两个版本怎么选**
 
@@ -588,7 +588,7 @@ dotnet run --project "Plain Craft Launcher 2"
 
 > ℹ️ **发布渠道差异**：推送 `v*` 标签触发的 CI（`.github/workflows/release.yml`）自动上传主程序（x64 / arm64）与 **Rust 版**轻量端（x64 / arm64）；**标准版**轻量端由 `python release.py --upload ... --with-collab-lite` 一并上传，或由维护者手动补充到同一 Release。下载时以 Release 页实际列出的文件为准。
 
-> 轻量端自 v2.2.9 起独立编号。需要本次协作改进时，请下载 v2.2.11 发布页中的安装包。
+> 轻量端自 v2.2.9 起独立编号。需要本次协作改进时，请下载 v2.2.12 发布页中的安装包。
 
 > 📌 **运行时说明**：网盘运行时在 `runtimes/` 下分为「通用镜像」（`git-bridge` / `mongo-8.0` / `redis-7` 与清单）和「按年份分的镜像」（`TeXLive2022`–`TeXLive2026` 五个年份子目录），均为 `.tar.gz` 散装包附 `.sha256`，按需下载后平铺进 `runtime\images\`。年度主镜像均内置 Pandoc 3.x 与中文支持；**网盘暂未提供高中版精简包**（高中版镜像需自行构建，其缺宏包可经服务页「宏包管理」面板在线补装）。
 
@@ -655,7 +655,7 @@ pwsh -ExecutionPolicy Bypass -File release.ps1 -Platform x64 -WithCollabLite -Wi
 **上传 GitHub Release（Python 版）**：`release.py` 额外支持 `--upload` 模式（需已登录的 [GitHub CLI `gh`](https://cli.github.com/)，未检测到 `gh` 时改为打印完整手动上传清单），按 `--platform`（支持逗号分隔如 `x64,arm64`）逐平台构建主程序并附带 SHA256 文件及已有 / 指定构建的轻量端包（`--upload` 不上传 `runtime.zip` 或整合包）：
 
 ```powershell
-python release.py --upload --platform x64,arm64 --tag v2.2.11 --notes-file .github/release-notes/v2.2.11.md --with-collab-lite --with-rust-collab-lite
+python release.py --upload --platform x64,arm64 --tag v2.2.12 --notes-file .github/release-notes/v2.2.12.md --with-collab-lite --with-rust-collab-lite
 ```
 
 打包仅用各语言标准库（PowerShell 的 `System.IO.Compression` / Python 的 `zipfile`），无第三方依赖。本机日常运行无需打包——`dist\` 与构建输出目录的 runtime 均已通过 junction 挂好。

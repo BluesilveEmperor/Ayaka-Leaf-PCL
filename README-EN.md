@@ -14,17 +14,17 @@
   <a href="#quick-start">Setup</a> &nbsp;·&nbsp; <a href="#remote-collab">Collaboration</a> &nbsp;·&nbsp; <a href="#project-export">PDF &amp; ZIP</a> &nbsp;·&nbsp; <a href="#guides">Guides</a>
 </p>
 
-## Downloads &nbsp; [v2.2.11](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/tag/v2.2.11)
+## Downloads &nbsp; [v2.2.12](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/tag/v2.2.12)
 
 | Windows client | x64 | ARM64 |
 | --- | :---: | :---: |
-| **AyakaLauncher** · Write locally or host a project | [EXE](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/download/v2.2.11/AyakaLauncher_Release_x64.exe) | [EXE](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/download/v2.2.11/AyakaLauncher_Release_arm64.exe) |
-| **AyakaCollabLite** · [Join remotely](#collab-lite) (Rust) | [ZIP](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/download/v2.2.11/AyakaCollabLite-Rust_1.3.0_x64.zip) | [ZIP](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/download/v2.2.11/AyakaCollabLite-Rust_1.3.0_arm64.zip) |
+| **AyakaLauncher** · Write locally or host a project | [EXE](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/download/v2.2.12/AyakaLauncher_Release_x64.exe) | [EXE](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/download/v2.2.12/AyakaLauncher_Release_arm64.exe) |
+| **AyakaCollabLite** · [Join remotely](#collab-lite) (Rust) | [ZIP](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/download/v2.2.12/AyakaCollabLite-Rust_1.4.0_x64.zip) | [ZIP](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/download/v2.2.12/AyakaCollabLite-Rust_1.4.0_arm64.zip) |
 
 **First install** also requires [runtime images](https://pan.baidu.com/s/1-vdI5bpj666vci9EbFvvHw?pwd=Lkmd) (code `Lkmd`, ~4.5 GB).<br>
 **On the same LAN**, open the host’s URL in a browser.
 
-> **v2.2.11** · Viewers can recompile and preview PDFs. Downloading compiled PDFs or exporting ZIPs requires edit access. Hosts should restart the service after updating the launcher. [Release notes](.github/release-notes/v2.2.11.md)
+> **v2.2.12** · Review conflicts, merge individual edits and preview drafts as PDFs. Project members can view sync activity in the editor. Hosts should restart the service after updating. Upgrade older lightweight clients to 1.4.0 manually. [Release notes](.github/release-notes/v2.2.12.md)
 
 <a id="quick-start"></a>
 
@@ -150,7 +150,7 @@ On the "服务" (Service) page, in order:
 
 If the copy button is missing, check that both clients support email sharing. For older clients or long names without a unique match, the teammate can copy the address from the lightweight client’s account panel and send it to the host. Other members of the collaboration network can also see the email identifier.
 
-[Launcher v2.2.11](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/tag/v2.2.11) includes the Rust client `1.3.0` for x64 and ARM64. The client has its own version number. Choose the ZIP from the same release as the host.
+[Launcher v2.2.12](https://github.com/BluesilveEmperor/Ayaka-Leaf-PCL/releases/tag/v2.2.12) includes the Rust client `1.4.0` for x64 and ARM64. The client has its own version number. Choose the ZIP from the same release as the host.
 
 **Choosing an edition**
 
@@ -561,7 +561,7 @@ The executable is published on [GitHub Releases](https://github.com/BluesilveEmp
 
 > ℹ️ **Publishing channels**: the tag-triggered CI workflow (`.github/workflows/release.yml`) automatically uploads the main executables (x64 / arm64) and the **Rust** lightweight client (x64 / arm64). The **Standard** lightweight client is uploaded alongside it via `python release.py --upload ... --with-collab-lite` or added to the same Release manually by the maintainer. Check the Release page for the exact files attached to a given version.
 
-> Lightweight clients have used separate version numbers since v2.2.9. For the collaboration updates, choose the packages on the v2.2.11 release page.
+> Lightweight clients have used separate version numbers since v2.2.9. For the collaboration updates, choose the packages on the v2.2.12 release page.
 
 > 📌 **Runtime note**: on the cloud drives, images live under `runtimes/` split into `通用镜像` (`git-bridge` / `mongo-8.0` / `redis-7` and the manifest) and `按年份分的镜像` (`TeXLive2022`–`TeXLive2026` subfolders), distributed as loose `.tar.gz` archives with `.sha256` files that you flatten into `runtime\images\`. Yearly main images include Pandoc 3.x and Chinese support out of the box. **The High-school trimmed image is not currently on the cloud drives** (build it locally if needed; missing packages on it can be topped up online via `宏包管理`).
 
@@ -628,7 +628,7 @@ Before packing, both scripts run these pre-checks in order:
 **Uploading a GitHub Release (Python version)**: `release.py` additionally supports `--upload` (requires an authenticated [GitHub CLI `gh`](https://cli.github.com/); if `gh` is not found it prints a complete manual upload list instead). It builds the executable per platform in `--platform` (comma-separated, e.g. `x64,arm64`), names it `AyakaLauncher_Release_<platform>.exe`, generates SHA256 files, and attaches the existing or requested lightweight client packages (`--upload` does not upload `runtime.zip` or bundles):
 
 ```powershell
-python release.py --upload --platform x64,arm64 --tag v2.2.11 --notes-file .github/release-notes/v2.2.11.md --with-collab-lite --with-rust-collab-lite
+python release.py --upload --platform x64,arm64 --tag v2.2.12 --notes-file .github/release-notes/v2.2.12.md --with-collab-lite --with-rust-collab-lite
 ```
 
 Packaging uses only standard libraries (PowerShell's `System.IO.Compression` / Python's `zipfile`), no third-party dependencies. Day-to-day local runs need no packaging: `dist\` and the build output directory already link `runtime` through junctions.

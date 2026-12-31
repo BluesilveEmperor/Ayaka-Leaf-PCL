@@ -1,10 +1,10 @@
 {
   "name": "AyakaLauncher",
   "version": {
-    "base": "2.2.11",
+    "base": "2.2.12",
     "upstream": "2.12.1",
     "suffix": "",
-    "code": 2211
+    "code": 2212
   },
   "licenses": [
     {
