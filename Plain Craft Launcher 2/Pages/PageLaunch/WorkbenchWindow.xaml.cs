@@ -105,12 +105,12 @@ public partial class WorkbenchWindow
     /// 访客模式构造：经协作端口转发访问房主的 Ayakaleaf 服务。
     /// 不注入本地会话（账号在房主的服务上注册/登录），语言列表来自加入时对转发端口的探测。
     /// </summary>
-    public WorkbenchWindow(IReadOnlyList<CollabGuestLanguage> languages, string initialPath = "/project")
+    public WorkbenchWindow(IReadOnlyList<CollabGuestLanguage> languages, string initialPath = "/project", CollabGuestLanguage? language = null)
     {
         InitializeComponent();
         _isGuestMode = true;
         _guestLanguages = languages;
-        _guestBaseUrl = languages.Count > 0 ? $"http://localhost:{languages[0].LocalPort}" : "http://localhost";
+        _guestBaseUrl = languages.Count > 0 ? $"http://localhost:{(language != null && languages.Contains(language) ? language : languages[0]).LocalPort}" : "http://localhost";
         var path = string.IsNullOrWhiteSpace(initialPath) ? "/project" : initialPath.Trim();
         _initialPath = path.StartsWith('/') ? path : "/" + path;
         Loaded += WorkbenchWindow_Loaded;
@@ -127,12 +127,12 @@ public partial class WorkbenchWindow
     /// <param name="sessionId">协作账号登录取得的 overleaf.sid。</param>
     /// <param name="initialPath">初始访问路径。</param>
     public WorkbenchWindow(IReadOnlyList<CollabGuestLanguage> languages, AyakaleafAccount account,
-        string sessionId, string initialPath = "/project")
+        string sessionId, string initialPath = "/project", CollabGuestLanguage? language = null)
     {
         InitializeComponent();
         _isGuestMode = true;
         _guestLanguages = languages;
-        _guestBaseUrl = languages.Count > 0 ? $"http://localhost:{languages[0].LocalPort}" : "http://localhost";
+        _guestBaseUrl = languages.Count > 0 ? $"http://localhost:{(language != null && languages.Contains(language) ? language : languages[0]).LocalPort}" : "http://localhost";
         _account = account;
         _sid = sessionId;
         var path = string.IsNullOrWhiteSpace(initialPath) ? "/project" : initialPath.Trim();

@@ -10,11 +10,6 @@
             <local:MyCard Margin="0,0,0,15" Title="协作状态" UseAnimation="False">
                 <StackPanel Margin="20,40,20,15">
                     <TextBlock x:Name="LabStatus" TextWrapping="Wrap" FontSize="13" Text="未开启协作。" />
-                    <TextBlock x:Name="LabNodes" Margin="0,6,0,0" FontSize="12" Opacity="0.7"
-                               TextWrapping="Wrap" Visibility="Collapsed" />
-                    <TextBlock x:Name="LabMembersTitle" Text="网络成员" FontWeight="Bold" FontSize="13"
-                               Margin="0,12,0,0" Visibility="Collapsed" />
-                    <StackPanel x:Name="PanMembers" Margin="0,6,0,0" />
                     <local:MyButton x:Name="BtnStop" Height="35" Width="110" Margin="0,12,0,0"
                                     HorizontalAlignment="Left" Text="停止协作" ColorType="Red"
                                     Visibility="Collapsed" Click="BtnStop_Click" />
@@ -26,7 +21,7 @@
                     <ColumnDefinition Width="15" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <local:MyCard Title="我是房主" UseAnimation="False">
+                <local:MyCard x:Name="HostCard" Title="我是房主" UseAnimation="False">
                     <Grid Margin="16,40,16,16">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="*" />
@@ -34,9 +29,9 @@
                         </Grid.RowDefinitions>
                         <StackPanel>
                             <TextBlock TextWrapping="Wrap" Opacity="0.8" FontSize="12"
-                                       Text="开启协作后，把邀请码发给队友，即可共享本机的 Ayakaleaf 服务。无需公网 IP 或端口映射。" />
+                                       x:Name="HostHelp" Text="开启协作后，把邀请码发给队友，即可共享本机的 Ayakaleaf 服务。无需公网 IP 或端口映射。" />
                             <TextBlock Margin="0,9,0,0" TextWrapping="Wrap" Opacity="0.8" FontSize="12"
-                                       Text="队友配对成功后，在上方「网络成员」中复制对应邮箱，到项目「分享」中邀请该队友。" />
+                                       Text="队友配对成功后，在下方「网络成员」中复制对应邮箱，到项目「分享」中邀请该队友。" />
                             <TextBlock x:Name="LabPackages" Margin="0,9,0,0" TextWrapping="Wrap" FontSize="12" />
                             <local:MyButton Text="查看宏包操作记录" Height="30" Width="152" HorizontalAlignment="Left"
                                             Margin="0,8,0,0" Click="BtnPackageLog_Click" />
@@ -53,7 +48,7 @@
                         </StackPanel>
                     </Grid>
                 </local:MyCard>
-                <local:MyCard Grid.Column="2" Title="我是队友" UseAnimation="False">
+                <local:MyCard Grid.Column="2" x:Name="GuestCard" Title="我是队友" UseAnimation="False">
                     <Grid Margin="16,40,16,16">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="*" />
@@ -81,22 +76,38 @@
                                                      AutomationProperties.Name="显示名" HintText="选填，默认使用本机用户名" />
                                 </Grid>
                             </StackPanel>
-                            <StackPanel x:Name="PanForwards" Visibility="Collapsed" />
-                            <TextBlock x:Name="LabPairing" Margin="0,8,0,0" FontSize="12" Opacity="0.85"
+
+                            <DockPanel>
+                                <local:MyButton x:Name="CopyEmail" DockPanel.Dock="Right" Text="复制邮箱" Width="95" Height="30" Click="CopyEmail_Click" />
+                                <TextBlock x:Name="LabPairing" Margin="0,8,0,0" FontSize="12" Opacity="0.85"
                                        TextWrapping="Wrap" Visibility="Collapsed" />
+                            </DockPanel>
                         </StackPanel>
                         <StackPanel Grid.Row="1" Margin="0,14,0,0">
                             <local:MyButton x:Name="BtnJoin" Height="34" Text="加入协作" ColorType="Highlight"
                                             Click="BtnJoin_Click" />
                             <local:MyButton x:Name="BtnRetryPairing" Height="32" Margin="0,0,0,8" Text="重试配对"
                                             Visibility="Collapsed" Click="BtnRetryPairing_Click" />
-                            <local:MyButton x:Name="BtnOpenWorkbench" Height="34" Text="打开工作台" ColorType="Highlight"
-                                            Visibility="Collapsed" Click="BtnOpenWorkbench_Click" />
+                            <DockPanel x:Name="Actions">
+                                <local:MyComboBox x:Name="Languages" DisplayMemberPath="Name" Width="145" Height="34" Margin="0,0,12,0" AutomationProperties.Name="工作台语言" />
+                                <local:MyButton x:Name="BtnOpenWorkbench" Height="34" Text="打开工作台" ColorType="Highlight"
+                                            Click="BtnOpenWorkbench_Click" />
+                            </DockPanel>
                         </StackPanel>
                     </Grid>
                 </local:MyCard>
             </Grid>
-            <local:MyHint Margin="0,0,0,15" Theme="Blue"
+            <local:MyCard x:Name="MemberCard" Title="网络成员" UseAnimation="False" Margin="0,0,0,15">
+                <StackPanel x:Name="PanMembers" Margin="20,36,20,14" />
+            </local:MyCard>
+            <Expander x:Name="Details" Header="连接详情" Margin="5,0,5,15">
+                <StackPanel Margin="18,4,0,0">
+                    <TextBlock x:Name="LabNodes" Margin="0,6,0,0" FontSize="12" Opacity="0.7"
+                               TextWrapping="Wrap" Visibility="Collapsed" />
+                    <StackPanel x:Name="PanForwards" />
+                </StackPanel>
+            </Expander>
+            <local:MyHint x:Name="LiteHint" Margin="0,0,0,15" Theme="Blue"
                           Text="队友可从发布页下载 AyakaCollabLite（x64 或 ARM64）。解压后运行 CollabLite.bat，Rust 版运行 collab-lite.exe。粘贴邀请码加入，选择语言后点击「打开协作页面」。" />
         </StackPanel>
     </local:MyScrollViewer>

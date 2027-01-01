@@ -68,9 +68,9 @@ public partial class PageCollab
         var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
         if (email is not null)
         {
-            var copy = new Button
+            var copy = new MyButton
             {
-                Content = "复制邮箱", Padding = new Thickness(8, 3, 8, 3),
+                Text = "复制邮箱", Width = 95, Height = 30,
                 Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
                 ToolTip = "复制协作邮箱，用于分享项目",
             };
@@ -107,6 +107,21 @@ public partial class PageCollab
         bool idle = stage is CollabStage.Idle or CollabStage.Failed;
         bool active = stage is CollabStage.Working or CollabStage.Ready;
 
+        bool guest = active && role == CollabRole.Guest;
+        bool guestReady = guest && stage == CollabStage.Ready;
+        HostHelp.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
+        HostCard.Title = active && !guest ? "邀请队友" : "我是房主";
+        GuestCard.Title = guest ? "协作工作台" : "我是队友";
+        HostCard.Visibility = guest ? Visibility.Collapsed : Visibility.Visible;
+        GuestCard.Visibility = active && !guest ? Visibility.Collapsed : Visibility.Visible;
+        LiteHint.Visibility = idle ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetColumn(GuestCard, guest ? 0 : 2);
+        Grid.SetColumnSpan(GuestCard, guest ? 3 : 1);
+        Grid.SetColumnSpan(HostCard, active && !guest ? 3 : 1);
+        BtnStop.Text = guest ? "退出协作" : "停止协作";
+        Details.Visibility = stage == CollabStage.Ready ? Visibility.Visible : Visibility.Collapsed;
+        if (idle) Details.IsExpanded = false;
+
         // 状态文案
         LabStatus.Text = stage switch
         {
@@ -114,10 +129,16 @@ public partial class PageCollab
             CollabStage.Working => _session.StatusText,
             CollabStage.Ready => role == CollabRole.Host
                 ? "协作进行中：本机服务已对队友开放，等待队友加入。"
-                : "已加入协作：可通过下方地址访问房主的服务。",
+                : "已加入协作，等待房主连接信息。",
             CollabStage.Failed => "协作出错：" + _session.StatusText,
             _ => "未知状态",
         };
+
+        if (_session.HostMember is { } host)
+        {
+            string delayText = host.LatencyMs is double delay ? $" · {delay:0} ms" : "";
+            LabStatus.Text = $"已加入协作   ·   房主 {host.IPv4}   ·   {(host.IsDirect ? "直连" : "中继")}{delayText}";
+        }
 
         // 公共节点
         if (stage == CollabStage.Ready && _session.ConnectedNodes >= 0)
@@ -134,7 +155,7 @@ public partial class PageCollab
         PanMembers.Children.Clear();
         if (stage == CollabStage.Ready)
         {
-            LabMembersTitle.Visibility = Visibility.Visible;
+            MemberCard.Visibility = Visibility.Visible;
             if (_session.Members.Count == 0 && (role != CollabRole.Host || !_session.GuestLogins.Any()))
             {
                 PanMembers.Children.Add(new TextBlock
@@ -150,26 +171,26 @@ public partial class PageCollab
                 foreach (var member in _session.Members)
                 {
                     string link = member.IsDirect ? "直连" : "中继";
-                    string latency = member.LatencyMs is double ms ? $"{ms:0}ms" : "—";
-                    AddMemberRow(member.GuestEmail ?? member.Hostname, $"（{member.IPv4}）· {link} · {latency}", member.GuestEmail);
+                    string latency = member.LatencyMs is double ms ? $"{ms:0} ms" : "—";
+                    AddMemberRow(member == _session.HostMember ? "房主" : member.GuestEmail ?? member.Hostname, $"（{member.IPv4}）· {link} · {latency}", member.GuestEmail);
                 }
             }
         }
         else
         {
-            LabMembersTitle.Visibility = Visibility.Collapsed;
+            MemberCard.Visibility = Visibility.Collapsed;
         }
 
         if (role == CollabRole.Host && stage == CollabStage.Ready)
         {
-            LabMembersTitle.Text = "网络成员与协作邮箱";
+            MemberCard.Title = "网络成员与协作邮箱";
             var logins = _session.GuestLogins.ToArray();
             foreach (var email in logins.Where(e => !_session.Members.Any(m => m.GuestEmail == e)))
                 AddMemberRow(email, " · 本次协作已登录，在线状态未知", email);
             if (logins.Length > 0 || _session.Members.Count > 0)
                 LabStatus.Text = $"协作进行中，网络成员 {_session.Members.Count} 人，本次已登录 {logins.Length} 个协作账号。";
         }
-        else LabMembersTitle.Text = "网络成员";
+        else MemberCard.Title = "网络成员";
 
         // 按钮
         BtnStartHost.IsEnabled = idle;
@@ -188,7 +209,15 @@ public partial class PageCollab
 
         // 队友：转发地址与工作台
         PanForwards.Children.Clear();
-        bool guestReady = role == CollabRole.Guest && stage == CollabStage.Ready;
+        var languages = _session.GuestLanguages;
+        if (!ReferenceEquals(Languages.ItemsSource, languages))
+        {
+            Languages.ItemsSource = languages;
+            Languages.SelectedIndex = languages.Count > 0 ? 0 : -1;
+        }
+        Languages.Visibility = languages.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        CopyEmail.Visibility = guestReady && _session.PairingState == CollabPairingState.Paired &&
+            _session.GuestAccount is not null ? Visibility.Visible : Visibility.Collapsed;
         PanJoinFields.Visibility = BtnJoin.Visibility = guestReady ? Visibility.Collapsed : Visibility.Visible;
         PanForwards.Visibility = guestReady ? Visibility.Visible : Visibility.Collapsed;
         if (guestReady)
@@ -209,17 +238,20 @@ public partial class PageCollab
                 });
             }
         }
-        BtnOpenWorkbench.Visibility =
+        Actions.Visibility =
             guestReady && _session.GuestLanguages.Count > 0 && _session.MainLocalPort is not null
                 ? Visibility.Visible
                 : Visibility.Collapsed;
+
+        if (guestReady && Actions.Visibility == Visibility.Collapsed)
+            LabStatus.Text = "已加入协作，未检测到工作台。请检查房主服务或展开连接详情。";
 
         // 队友：协作账号配对状态（独立于加入状态：配对失败不影响转发可用，可重试）
         LabPairing.Text = _session.PairingState switch
         {
             CollabPairingState.Pairing => _session.PairingStatusText,
             CollabPairingState.Paired =>
-                $"协作账号已自动配对：{_session.GuestAccount?.Email}（打开工作台即为已登录状态）",
+                $"协作账号   {_session.GuestAccount?.Email}",
             CollabPairingState.Failed => "自动配对失败：" + _session.PairingStatusText,
             _ => "",
         };
@@ -320,24 +352,36 @@ public partial class PageCollab
         Refresh();
     }
 
+    private void CopyEmail_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (_session.GuestAccount is not { } account) return;
+        try
+        {
+            Clipboard.SetDataObject(account.Email, true);
+            HintService.Hint("已复制协作邮箱", HintType.Success);
+        }
+        catch (Exception ex) { HintService.Hint("复制失败：" + ex.Message, HintType.Error); }
+    }
+
     private void BtnOpenWorkbench_Click(object sender, MouseButtonEventArgs e)
     {
         if (_session.MainLocalPort is null || _session.GuestLanguages.Count == 0)
         {
-            BtnOpenWorkbench.Visibility = Visibility.Collapsed;
+            Actions.Visibility = Visibility.Collapsed;
             return;
         }
+        var language = Languages.SelectedItem as CollabGuestLanguage;
         // 配对成功：注入协作账号会话，打开即已登录（零网页输入）；
         // 未配对/配对失败：打开普通访客工作台（转发可用，可经网页手工登录，转发不受配对影响）
         if (_session.PairingState == CollabPairingState.Paired &&
             _session.GuestAccount is not null &&
             !string.IsNullOrEmpty(_session.GuestSessionId))
         {
-            var pairedWindow = new WorkbenchWindow(_session.GuestLanguages, _session.GuestAccount, _session.GuestSessionId);
+            var pairedWindow = new WorkbenchWindow(_session.GuestLanguages, _session.GuestAccount, _session.GuestSessionId, language: language);
             pairedWindow.Show();
             return;
         }
-        var window = new WorkbenchWindow(_session.GuestLanguages);
+        var window = new WorkbenchWindow(_session.GuestLanguages, language: language);
         window.Show();
     }
 }
