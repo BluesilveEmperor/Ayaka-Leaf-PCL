@@ -1638,6 +1638,8 @@ mod tests {
         assert_eq!(old.as_deref(), Some("test-previous"));
         fs::remove_file(credential_path(&dir, key)).unwrap();
         fs::remove_dir(dir.join("collab-accounts")).unwrap();
+        #[cfg(unix)]
+        fs::remove_file(dir.join("account.key")).unwrap();
         fs::remove_dir(dir).unwrap();
     }
 
