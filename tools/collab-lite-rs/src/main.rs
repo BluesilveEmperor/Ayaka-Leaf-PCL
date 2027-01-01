@@ -16,6 +16,9 @@ const TEXT: egui::Color32 = egui::Color32::from_rgb(7, 73, 103);
 const MUTED: egui::Color32 = egui::Color32::from_rgb(63, 108, 135);
 const ACCENT: egui::Color32 = egui::Color32::from_rgb(0, 128, 200);
 const SECONDARY: egui::Color32 = egui::Color32::from_rgb(245, 251, 255);
+const IDLE_HEIGHT: f32 = 302.0;
+const LOG_HEIGHT: f32 = 124.0;
+const CONTROL_HEIGHT: f32 = 36.0;
 const SUCCESS: egui::Color32 = egui::Color32::from_rgb(34, 139, 34);
 const ERROR: egui::Color32 = egui::Color32::from_rgb(178, 34, 34);
 const LINK: egui::Color32 = egui::Color32::from_rgb(37, 99, 235);
@@ -33,9 +36,6 @@ const ICON_REFRESH: egui::ImageSource<'static> =
     egui::include_image!("../assets/icons/ic_public_refresh.svg");
 const ICON_SHARE: egui::ImageSource<'static> =
     egui::include_image!("../assets/icons/ic_public_share.svg");
-const ICON_LOG: egui::ImageSource<'static> =
-    egui::include_image!("../assets/icons/ic_normal_white_grid_log.svg");
-
 struct Inputs {
     code: String,
     name: String,
@@ -49,13 +49,15 @@ struct App {
     inputs: Inputs,
     clipboard: Option<arboard::Clipboard>,
     expanded: bool,
+    logs_open: bool,
 }
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         install_fonts(&cc.egui_ctx);
         egui_extras::install_image_loaders(&cc.egui_ctx);
-        cc.egui_ctx.set_style(app_style());
+        cc.egui_ctx.set_theme(egui::Theme::Light);
+        cc.egui_ctx.set_style_of(egui::Theme::Light, app_style());
 
         let base_dir = std::env::current_exe()
             .ok()
@@ -73,6 +75,7 @@ impl App {
             },
             clipboard: arboard::Clipboard::new().ok(),
             expanded: false,
+            logs_open: false,
         }
     }
 }
@@ -93,13 +96,7 @@ impl eframe::App for App {
         };
 
         let ready = snapshot.phase == Phase::Ready;
-        if ready != self.expanded {
-            self.expanded = ready;
-            let w = ctx.screen_rect().width();
-            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
-                w, if ready { 530.0 } else { 302.0 },
-            )));
-        }
+        let was_open = self.logs_open;
         if self.update.poll() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
@@ -142,19 +139,32 @@ impl eframe::App for App {
                         if snapshot.phase == Phase::Ready {
                             account_card(ui, &snapshot, &self.backend, &mut self.clipboard, &mut self.inputs);
                         }
-                        ui.collapsing("连接日志", |ui| log_card(ui, &snapshot));
-                        ui.add_space(4.0);
+                        log_card(ui, &snapshot, &mut self.logs_open);
                     });
             });
+        // 切换状态时只增减对应区域的高度，保留用户手动调整的窗口大小。
+        if self.expanded != ready || was_open != self.logs_open {
+            let size = ctx.screen_rect().size();
+            let old = panel_height(self.expanded, was_open);
+            let new = panel_height(ready, self.logs_open);
+            let height = (size.y + new - old).max(new);
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(size.x, height)));
+            self.expanded = ready;
+        }
     }
+}
+
+fn panel_height(ready: bool, logs_open: bool) -> f32 {
+    let base = if ready { 550.0 } else { IDLE_HEIGHT };
+    base + if logs_open { LOG_HEIGHT } else { 0.0 }
 }
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_decorations(false)
-            .with_inner_size([650.0, 302.0])
-            .with_min_inner_size([492.0, 286.0])
+            .with_inner_size([650.0, IDLE_HEIGHT])
+            .with_min_inner_size([492.0, IDLE_HEIGHT])
             .with_resizable(true),
         ..Default::default()
     };
@@ -176,34 +186,57 @@ fn title_bar(ctx: &egui::Context, update: &mut update::Update, idle: bool) {
         .frame(egui::Frame::none().fill(blue))
         .show(ctx, |ui| {
             let rect = ui.max_rect();
+            let p = ui.painter();
+            let label = p.layout_no_wrap(update.label.clone(), FontId::proportional(12.5), Color32::WHITE);
+            let width = label.size().x + 26.0;
+            let hit = egui::Rect::from_center_size(
+                rect.right_center() - egui::vec2(93.0 + width / 2.0, 0.0),
+                egui::vec2(width, 27.0),
+            );
             let mut drag = rect;
-            drag.max.x -= 202.0;
+            drag.max.x = hit.left();
             if ui.interact(drag, ui.id().with("drag"), Sense::drag()).drag_started() {
                 ctx.send_viewport_cmd(ViewportCommand::StartDrag);
             }
-            let p = ui.painter();
             p.text(rect.left_center() + egui::vec2(16.0, 0.0), Align2::LEFT_CENTER,
                 "Ayaka", FontId::proportional(18.0), Color32::WHITE);
-            let center = rect.center().x.min(rect.right() - 260.0);
-            let pill = egui::Rect::from_center_size(egui::pos2(center, rect.center().y), egui::vec2(104.0, 29.0));
+            let center = rect.center().x.min(hit.left() - 64.0);
+            let pill = egui::Rect::from_center_size(
+                egui::pos2(center, rect.center().y), egui::vec2(104.0, 29.0),
+            );
             p.rect_filled(pill, 15.0, Color32::WHITE);
             p.text(pill.center(), Align2::CENTER_CENTER, "协作轻量端", FontId::proportional(14.0), ACCENT);
-            let hit = egui::Rect::from_center_size(rect.right_center() - egui::vec2(142.0, 0.0), egui::vec2(120.0, 32.0));
+
             let enabled = update.enabled(idle);
-            let response = ui.interact(hit, ui.id().with("update"), if enabled { Sense::click() } else { Sense::hover() })
-                .on_hover_text(update.hint());
-            if response.hovered() && enabled { p.rect_filled(hit, 6.0, Color32::from_white_alpha(42)); }
-            p.text(hit.center(), Align2::CENTER_CENTER, &update.label, FontId::proportional(14.0), Color32::WHITE);
+            let response = ui.interact(hit, ui.id().with("update"),
+                if enabled { Sense::click() } else { Sense::hover() }).on_hover_text(update.hint());
+            let hover = enabled && response.hovered();
+            if hover {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                p.rect_filled(hit, 6.0, Color32::from_white_alpha(42));
+            }
+            p.galley(hit.center() - label.size() * 0.5, label, Color32::WHITE);
             if enabled && response.clicked() { update.start(); }
-            for (offset, glyph, command) in [
-                (60.0, "−", ViewportCommand::Minimized(true)),
-                (24.0, "×", ViewportCommand::Close),
+
+            for (offset, close, command) in [
+                (63.0, false, ViewportCommand::Minimized(true)),
+                (24.0, true, ViewportCommand::Close),
             ] {
                 let pos = rect.right_center() - egui::vec2(offset, 0.0);
-                let hit = egui::Rect::from_center_size(pos, egui::vec2(34.0, 34.0));
-                let response = ui.interact(hit, ui.id().with(glyph), Sense::click());
-                if response.hovered() { p.rect_filled(hit, 6.0, Color32::from_white_alpha(42)); }
-                p.text(pos, Align2::CENTER_CENTER, glyph, FontId::proportional(20.0), Color32::WHITE);
+                let hit = egui::Rect::from_center_size(pos, egui::vec2(36.0, 34.0));
+                let response = ui.interact(hit, ui.id().with(("caption", close)), Sense::click());
+                if response.hovered() {
+                    p.rect_filled(hit, 6.0, Color32::from_white_alpha(42));
+                }
+                let stroke = egui::Stroke::new(1.5_f32, Color32::WHITE);
+                if close {
+                    for y in [-4.5, 4.5] {
+                        let d = egui::vec2(4.5, y);
+                        p.line_segment([pos - d, pos + d], stroke);
+                    }
+                } else {
+                    p.hline(pos.x - 5.0..=pos.x + 5.0, pos.y, stroke);
+                }
                 if response.clicked() { ctx.send_viewport_cmd(command); }
             }
         });
@@ -211,11 +244,22 @@ fn title_bar(ctx: &egui::Context, update: &mut update::Update, idle: bool) {
 
 fn app_style() -> egui::Style {
     let mut style = egui::Style::default();
-    style.spacing.item_spacing = egui::vec2(8.0, 8.0);
+    style.spacing.item_spacing = egui::vec2(10.0, 10.0);
+    style.spacing.scroll = egui::style::ScrollStyle::solid();
+    style.spacing.scroll.bar_width = 4.0;
+    style.spacing.scroll.bar_inner_margin = 6.0;
     style.visuals = egui::Visuals::light();
     style.visuals.panel_fill = FORM_BG;
     style.visuals.window_fill = CARD_BG;
     style.visuals.override_text_color = Some(TEXT);
+    style.visuals.extreme_bg_color = egui::Color32::WHITE;
+    style.visuals.selection.stroke = egui::Stroke::new(1.5_f32, ACCENT);
+    for widget in [&mut style.visuals.widgets.inactive, &mut style.visuals.widgets.hovered, &mut style.visuals.widgets.active] {
+        widget.rounding = egui::Rounding::same(6.0);
+        widget.expansion = 0.0;
+        widget.bg_stroke = egui::Stroke::new(1.0_f32, FIELD_BORDER);
+    }
+    style.visuals.widgets.hovered.bg_stroke.color = ACCENT;
     style
 }
 
@@ -278,7 +322,6 @@ fn card<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
 fn header(ui: &mut egui::Ui, icon: egui::ImageSource<'static>, title: &str) {
     ui.horizontal(|ui| {
         ui.add(egui::Image::new(icon).fit_to_exact_size(egui::vec2(18.0, 18.0)));
-        ui.add_space(6.0);
         ui.label(egui::RichText::new(title).size(16.0).strong().color(TEXT));
     });
 }
@@ -287,27 +330,40 @@ fn field_label(ui: &mut egui::Ui, text: &str) {
     ui.label(egui::RichText::new(text).size(12.0).color(MUTED));
 }
 
-fn input_frame(ui: &mut egui::Ui, width: f32, widget: impl egui::Widget) -> egui::Response {
-    egui::Frame::none()
-        .fill(egui::Color32::WHITE)
-        .stroke(egui::Stroke::new(1.0_f32, FIELD_BORDER))
-        .rounding(egui::Rounding::same(6.0))
-        .inner_margin(egui::Margin::symmetric(8.0, 5.0))
-        .show(ui, |ui| {
-            ui.set_width(width);
-            ui.add(widget)
-        })
-        .inner
+fn input_row(
+    ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str,
+    action: &str, primary: bool, enabled: bool,
+) -> (egui::Response, egui::Response) {
+    const LABEL: f32 = 54.0;
+    const ACTION: f32 = 100.0;
+    const PADDING: f32 = 11.0;
+    ui.horizontal(|ui| {
+        let width = ui.available_width() - LABEL - ACTION - 2.0 * ui.spacing().item_spacing.x;
+        ui.add_sized([LABEL, CONTROL_HEIGHT], egui::Label::new(egui::RichText::new(label).size(14.0).color(TEXT)));
+        let edit = egui::TextEdit::singleline(value)
+            .hint_text(egui::RichText::new(hint).color(egui::Color32::from_gray(157)))
+            .font(if primary {
+                egui::FontId::proportional(14.0)
+            } else {
+                egui::FontId::monospace(14.0)
+            })
+            .margin(egui::Margin::symmetric(PADDING, 0.0))
+            .vertical_align(egui::Align::Center)
+            .min_size(egui::vec2(width, CONTROL_HEIGHT))
+            .desired_width(width - PADDING * 2.0);
+        let input = ui.add(edit);
+        let action = ui.add_enabled(enabled, button(action, primary, ACTION));
+        (input, action)
+    }).inner
 }
 
 fn button(text: &str, primary: bool, width: f32) -> egui::Button<'static> {
     let text_color = if primary { ACCENT } else { TEXT };
-    let fill = SECONDARY;
     egui::Button::new(egui::RichText::new(text).size(14.0).color(text_color))
-        .fill(fill)
+        .fill(SECONDARY)
         .stroke(egui::Stroke::new(1.0_f32, if primary { ACCENT } else { FIELD_BORDER }))
         .rounding(egui::Rounding::same(6.0))
-        .min_size(egui::vec2(width, 32.0))
+        .min_size(egui::vec2(width, CONTROL_HEIGHT))
 }
 
 fn copy_to_clipboard(clipboard: &mut Option<arboard::Clipboard>, text: &str) {
@@ -332,35 +388,26 @@ fn join_card(
     card(ui, |ui| {
         header(ui, ICON_CODE, if idle { "加入协作" } else { "协作状态" });
         if idle {
-            let width = ui.available_width() - 154.0;
-            ui.horizontal(|ui| {
-                ui.add_sized([54.0, 30.0], egui::Label::new("邀请码"));
-                input_frame(ui, width, egui::TextEdit::singleline(&mut inputs.code)
-                    .frame(false).font(egui::TextStyle::Monospace)
-                    .hint_text("A/XXXX-XXXX-XXXX-XXXX").desired_width(width));
-                if ui.add(button("粘贴", false, 62.0)).clicked() {
-                    if let Some(text) = clipboard.as_mut().and_then(|c| c.get_text().ok()) {
-                        inputs.code = text.trim().to_owned();
-                    }
+            let (_, paste) = input_row(ui, "邀请码", &mut inputs.code,
+                "A/XXXX-XXXX-XXXX-XXXX", "粘贴", false, true);
+            if paste.clicked() {
+                if let Some(text) = clipboard.as_mut().and_then(|c| c.get_text().ok()) {
+                    inputs.code = text.trim().to_owned();
                 }
-            });
-            ui.horizontal(|ui| {
-                ui.add_sized([54.0, 30.0], egui::Label::new("显示名"));
-                let w = width - 48.0;
-                let name = input_frame(ui, w, egui::TextEdit::singleline(&mut inputs.name)
-                    .frame(false).hint_text("选填，默认 guest").desired_width(w));
-                let enabled = !inputs.code.trim().is_empty();
-                let join = ui.add_enabled(enabled, button("加入协作", true, 110.0));
-                let enter = name.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if enabled && (join.clicked() || enter) {
-                    backend.send(Cmd::Join { code: inputs.code.clone(), name: inputs.name.clone() });
-                }
-            });
+            }
+            let enabled = !inputs.code.trim().is_empty();
+            let (name, join) = input_row(ui, "显示名", &mut inputs.name,
+                "选填，默认 guest", "加入协作", true, enabled);
+            let enter = name.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if enabled && (join.clicked() || enter) {
+                backend.send(Cmd::Join { code: inputs.code.clone(), name: inputs.name.clone() });
+            }
             field_label(ui, "请妥善保管邀请码。加入后将自动配对协作账号。");
             if model.phase == Phase::Error {
                 ui.colored_label(ERROR, &model.status);
             }
         } else {
+            ui.spacing_mut().interact_size.y = CONTROL_HEIGHT;
             ui.horizontal_wrapped(|ui| {
                 let label = if model.open_port.is_some() { "断开" } else { "取消" };
                 if ui.add(button(label, false, 72.0)).clicked() {
@@ -378,6 +425,7 @@ fn status_card(ui: &mut egui::Ui, model: &Model, inputs: &mut Inputs, backend: &
     card(ui, |ui| {
         header(ui, ICON_WLAN, "访问房主服务");
         let Some(primary) = model.open_port else { return };
+        ui.spacing_mut().interact_size.y = CONTROL_HEIGHT;
         let mut port = inputs.port.filter(|p| model.languages.iter().any(|(_, v)| v == p))
             .unwrap_or(primary);
         ui.horizontal_wrapped(|ui| {
@@ -408,6 +456,7 @@ fn account_card(
     card(ui, |ui| {
         header(ui, ICON_EMAIL, "协作账号");
         ui.label(egui::RichText::new(&model.pair_info).size(12.5).color(kind_color(model.pair_kind)));
+        ui.spacing_mut().interact_size.y = CONTROL_HEIGHT;
         if !model.email.is_empty() {
             ui.horizontal_wrapped(|ui| {
                 ui.add(egui::Image::new(ICON_EMAIL).fit_to_exact_size(egui::vec2(15.0,15.0)));
@@ -446,36 +495,51 @@ fn account_card(
     });
 }
 
-fn log_card(ui: &mut egui::Ui, model: &Model) {
-    card(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.add(egui::Image::new(ICON_LOG).fit_to_exact_size(egui::vec2(18.0, 18.0)));
-            ui.add_space(6.0);
-            ui.label(egui::RichText::new("最近活动").size(16.0).strong().color(TEXT));
-        });
-        ui.add_space(8.0);
-
-        egui::Frame::none()
-            .fill(LOG_BG)
-            .stroke(egui::Stroke::new(1.0_f32, FIELD_BORDER))
-            .rounding(egui::Rounding::same(6.0))
-            .inner_margin(egui::Margin::same(8.0))
-            .show(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .max_height(100.0)
-                    .auto_shrink([false, false])
-                    .stick_to_bottom(true)
+fn log_card(ui: &mut egui::Ui, model: &Model, open: &mut bool) {
+    egui::Frame::none()
+        .fill(CARD_BG)
+        .stroke(egui::Stroke::new(1.0_f32, BORDER))
+        .rounding(egui::Rounding::same(10.0))
+        .show(ui, |ui| {
+            let (rect, toggle) = ui.allocate_exact_size(
+                egui::vec2(ui.available_width(), 44.0), egui::Sense::click(),
+            );
+            if toggle.clicked() { *open = !*open; }
+            let p = ui.painter();
+            let color = if toggle.hovered() { ACCENT } else { TEXT };
+            toggle.on_hover_cursor(egui::CursorIcon::PointingHand);
+            let left = rect.left_center();
+            let pen = egui::Stroke::new(1.5_f32, color);
+            for dy in [-5.0, 0.0, 5.0] {
+                p.circle_filled(left + egui::vec2(19.0, dy), 1.1, color);
+                p.hline(left.x + 23.0..=left.x + 32.0, left.y + dy, pen);
+            }
+            p.text(left + egui::vec2(44.0, 0.0), egui::Align2::LEFT_CENTER,
+                "连接日志", egui::FontId::proportional(14.0), color);
+            let end = rect.right_center() - egui::vec2(24.0, 0.0);
+            let dy = if *open { -2.5 } else { 2.5 };
+            p.add(egui::Shape::line(vec![
+                end + egui::vec2(-5.0, -dy), end + egui::vec2(0.0, dy), end + egui::vec2(5.0, -dy)
+            ], pen));
+            if *open {
+                egui::Frame::none()
+                    .outer_margin(egui::Margin { left: 14.0, right: 14.0, bottom: 14.0, top: 0.0 })
+                    .inner_margin(egui::Margin::same(8.0))
+                    .fill(LOG_BG)
+                    .rounding(egui::Rounding::same(6.0))
                     .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        for line in &model.logs {
-                            ui.label(
-                                egui::RichText::new(line)
-                                    .monospace()
-                                    .size(11.5)
-                                    .color(TEXT),
-                            );
-                        }
+                        egui::ScrollArea::vertical()
+                            .id_salt("log-lines")
+                            .max_height(LOG_HEIGHT - 40.0)
+                            .auto_shrink([false, false])
+                            .stick_to_bottom(true)
+                            .show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = 4.0;
+                                for line in &model.logs {
+                                    ui.label(egui::RichText::new(line).monospace().size(12.0).color(TEXT));
+                                }
+                            });
                     });
-            });
-    });
+            }
+        });
 }
