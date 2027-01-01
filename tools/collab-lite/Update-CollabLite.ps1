@@ -119,12 +119,23 @@ try {
 
     $parent = Get-Process -Id $ParentId
     $files = @('README.txt','Update-CollabLite.ps1','easytier/easytier-core.exe','easytier/easytier-cli.exe','easytier/Packet.dll')
-    if ($Flavor -eq 'Rust') { $files += 'collab-lite.exe' }
+    if ($Flavor -eq 'Rust') {
+        $files += 'collab-lite.exe'
+    }
     else { $files += @('CollabLite.bat','CollabLite.ps1') }
     $stage = Join-Path $PSScriptRoot ('.update-' + [guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($stage)
     $zipPath = Join-Path $stage 'download.zip'
     Save-LiteZip $release $candidate.Asset $zipPath
+    if ($Flavor -eq 'Rust') {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $archive = [IO.Compression.ZipFile]::OpenRead($zipPath)
+        try {
+            if ($archive.Entries | Where-Object { $_.FullName.Replace('\','/') -ceq "$folder/ayaka.exe" }) {
+                $files += 'ayaka.exe'
+            }
+        } finally { $archive.Dispose() }
+    }
     Expand-LiteFiles $zipPath $folder $files $stage
     if ((Get-LiteArch (Join-Path $stage 'easytier/easytier-core.exe')) -ne $arch) { throw 'Wrong platform' }
     if ($parent.HasExited) { return }

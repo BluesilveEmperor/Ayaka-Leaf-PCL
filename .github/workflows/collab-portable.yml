@@ -1,0 +1,56 @@
+name: Ayaka portable desktop and CLI
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tools/collab-lite-rs/**'
+      - '.github/workflows/collab-portable.yml'
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            platform: macos-aarch64
+            machine: arm64
+          - runner: macos-15-intel
+            platform: macos-x86_64
+            machine: x86_64
+          - runner: ubuntu-24.04
+            platform: linux-x86_64
+            machine: x86_64
+          - runner: ubuntu-24.04-arm
+            platform: linux-aarch64
+            machine: aarch64
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: tools/collab-lite-rs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check native architecture
+        run: test "$(uname -m)" = "${{ matrix.machine }}"
+      - name: Test shared backend and CLI
+        run: cargo test --locked --no-default-features
+      - name: Build desktop and CLI
+        run: cargo build --locked --release
+      - name: Exercise the loopback UI
+        run: python3 tests/ui_smoke.py ./target/release/ayaka
+      - if: runner.os == 'Linux'
+        run: python3 tests/local_room.py ./target/release/ayaka
+      - name: Package and verify components
+        run: |
+          python3 package-unix.py ${{ matrix.platform }}
+          tar -xzf target/portable/Ayaka-Desktop-*.tar.gz -C target/portable
+          target/portable/Ayaka/ayaka doctor
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ayaka-${{ matrix.platform }}
+          path: tools/collab-lite-rs/target/portable/*.tar.gz*
+          if-no-files-found: error

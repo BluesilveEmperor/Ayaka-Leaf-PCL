@@ -1,8 +1,18 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-mod backend;
-mod dpapi;
-mod model;
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+use collab_lite::{backend, model};
+#[cfg(windows)]
 mod update;
+#[cfg(not(windows))]
+mod update {
+    pub struct Update { pub label: String, pub installing: bool }
+    impl Update {
+        pub fn new() -> Self { Self { label: format!("v{}", env!("CARGO_PKG_VERSION")), installing: false } }
+        pub fn start(&mut self) {}
+        pub fn poll(&mut self) -> bool { false }
+        pub fn enabled(&self, _: bool) -> bool { false }
+        pub fn hint(&self) -> String { "请从发布页下载新版".into() }
+    }
+}
 
 use backend::Backend;
 use model::{Cmd, Kind, Model, Phase};
@@ -59,10 +69,7 @@ impl App {
         cc.egui_ctx.set_theme(egui::Theme::Light);
         cc.egui_ctx.set_style_of(egui::Theme::Light, app_style());
 
-        let base_dir = std::env::current_exe()
-            .ok()
-            .and_then(|path| path.parent().map(|parent| parent.to_path_buf()))
-            .unwrap_or_default();
+        let base_dir = collab_lite::data_dir().expect("无法创建协作数据目录");
 
         Self {
             update: update::Update::new(),
@@ -267,6 +274,11 @@ fn install_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
 
     for path in [
+        "/System/Library/Fonts/PingFang.ttc",
+        "/System/Library/Fonts/STHeiti Light.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc",
         "C:\\Windows\\Fonts\\msyh.ttc",
         "C:\\Windows\\Fonts\\msyhbd.ttc",
         "C:\\Windows\\Fonts\\simhei.ttf",

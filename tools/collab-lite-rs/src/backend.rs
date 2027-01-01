@@ -35,6 +35,7 @@ const BUILT_IN_NODES: [&str; 5] = [
     "wss://et.chinokou.cn",
     "https://et-public.lctn.top",
 ];
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 // ==================== 对外句柄 ====================
@@ -56,6 +57,10 @@ impl Backend {
             tx: Some(tx),
             handle: Some(handle),
         }
+    }
+
+    pub fn finished(&self) -> bool {
+        self.handle.as_ref().is_none_or(|worker| worker.is_finished())
     }
 
     pub fn shared(&self) -> Shared {
@@ -152,8 +157,9 @@ struct BackendThread {
 
 impl BackendThread {
     fn new(base_dir: PathBuf, shared: Shared, rx: Receiver<Cmd>) -> Self {
-        let core_exe = base_dir.join("easytier").join("easytier-core.exe");
-        let cli_exe = base_dir.join("easytier").join("easytier-cli.exe");
+        let dir = crate::component_dir();
+        let core_exe = dir.join(format!("easytier-core{}", std::env::consts::EXE_SUFFIX));
+        let cli_exe = dir.join(format!("easytier-cli{}", std::env::consts::EXE_SUFFIX));
         Self {
             base_dir,
             core_exe,
@@ -198,10 +204,10 @@ impl BackendThread {
             "Ayaka 协作轻量端 v{} 已启动",
             env!("CARGO_PKG_VERSION")
         ));
-        if self.core_exe.exists() {
+        if self.core_exe.is_file() && self.cli_exe.is_file() {
             self.log("网络组件就绪");
         } else {
-            self.log("警告：未找到网络组件 easytier\\easytier-core.exe，请确认轻量端目录完整");
+            self.log("请检查 easytier 目录中的 easytier-core 和 easytier-cli");
         }
 
         let mut loop_ticks = 0u32;
@@ -261,7 +267,8 @@ impl BackendThread {
         match cmd {
             Cmd::Join { code, name } if matches!(self.phase, Phase::Idle | Phase::Error) => self.join(code, name),
             Cmd::Join { .. } => {},
-            Cmd::Open(port) => self.open_browser(port),
+            Cmd::Open(port) => self.open_browser(port, None),
+            Cmd::Grant(port, reply) => self.open_browser(port, Some(reply)),
             Cmd::Disconnect => self.reset_to_idle(),
             Cmd::RetryPair { name } => self.retry_pair(name),
         }
@@ -274,12 +281,12 @@ impl BackendThread {
         self.reset_pair_state();
         self.display_name = name;
 
-        if !self.core_exe.exists() {
+        if !self.core_exe.is_file() || !self.cli_exe.is_file() {
             self.set_phase(Phase::Error);
             self.set_status(
                 format!(
-                    "未找到 {}，请确认轻量端目录完整（easytier 子文件夹须与启动器同目录）。",
-                    self.core_exe.display()
+                    "请在 {} 目录中安装 easytier-core 和 easytier-cli。",
+                    self.core_exe.parent().unwrap().display()
                 ),
                 Kind::Error,
             );
@@ -299,14 +306,14 @@ impl BackendThread {
         self.prepare_account();
         self.log("邀请码校验通过");
 
-        let work_dir = std::env::temp_dir().join("ayaka-collab-lite");
+        let work_dir = self.base_dir.join("sessions");
         if let Err(e) = fs::create_dir_all(&work_dir) {
             self.fail(format!("创建临时目录失败：{}", e));
             return;
         }
 
         let config = work_dir.join(format!("{}.toml", random_hex(16)));
-        if let Err(e) = fs::write(&config, self.guest_toml()) {
+        if let Err(e) = crate::write_private(&config, self.guest_toml().as_bytes()) {
             self.fail(format!("写入网络配置失败：{}", e));
             return;
         }
@@ -351,7 +358,7 @@ impl BackendThread {
         self.log(format!("已启动网络组件（RPC 127.0.0.1:{}）", self.rpc_port));
     }
 
-    fn open_browser(&mut self, port: u16) {
+    fn open_browser(&mut self, port: u16, reply: Option<Sender<String>>) {
         if self.phase != Phase::Ready || !self.languages.iter().any(|(_, p)| *p == port) {
             return;
         }
@@ -368,9 +375,9 @@ impl BackendThread {
                 }
             }
         }
-        if Command::new("cmd").args(["/D", "/C", "start", "", &url])
-            .creation_flags(CREATE_NO_WINDOW).spawn().is_err()
-        {
+        if let Some(sender) = reply {
+            let _ = sender.send(url);
+        } else if crate::open_url(&url).is_err() {
             self.grant = None;
             self.set_status("无法打开默认浏览器，请检查系统设置。", Kind::Error);
         }
@@ -1301,7 +1308,7 @@ struct CredentialFile {
     password: String,
 }
 
-fn find_invite(text: &str) -> Option<String> {
+pub fn find_invite(text: &str) -> Option<String> {
     if text.trim().is_empty() {
         return None;
     }
@@ -1389,8 +1396,10 @@ fn get_or_create_guest_id(base_dir: &Path) -> (String, bool) {
         }
     }
     let guest_id = random_hex(4);
-    let temp = base_dir.join("guest-id.txt.tmp");
-    let _ = fs::write(&temp, &guest_id);
+    let temp = base_dir.join(format!("guest-id-{}.tmp", random_hex(16)));
+    if crate::write_private(&temp, guest_id.as_bytes()).is_err() {
+        return (guest_id, true);
+    }
     if fs::rename(&temp, &path).is_err() {
         let _ = fs::remove_file(&temp);
         if let Ok(text) = fs::read_to_string(&path) {
@@ -1422,7 +1431,7 @@ fn read_credential(base_dir: &Path, invite: &str) -> Option<(String, String)> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(cred.password)
         .ok()?;
-    let plain = dpapi::unprotect(&bytes).ok()?;
+    let plain = dpapi::unprotect(base_dir, &bytes).ok()?;
     let password = String::from_utf8(plain).ok()?;
     if password.is_empty() {
         return None;
@@ -1453,6 +1462,10 @@ fn previous_password(
     None
 }
 
+#[cfg(not(windows))]
+fn confirm_previous_host(_: &str, _: &str) -> bool { false }
+
+#[cfg(windows)]
 fn confirm_previous_host(email: &str, prefix: &str) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         MessageBoxW, IDYES, MB_YESNO, MB_ICONQUESTION, MB_DEFBUTTON2,
@@ -1474,7 +1487,7 @@ fn write_credential(
 ) -> std::io::Result<()> {
     let dir = base_dir.join("collab-accounts");
     fs::create_dir_all(&dir)?;
-    let encrypted = dpapi::protect(password.as_bytes())?;
+    let encrypted = dpapi::protect(base_dir, password.as_bytes())?;
     let encoded = base64::engine::general_purpose::STANDARD.encode(encrypted);
     let json = serde_json::to_string(&CredentialFile {
         email: email.to_string(),
@@ -1482,9 +1495,12 @@ fn write_credential(
     })
     .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
     let path = credential_path(base_dir, invite);
-    let temp = path.with_extension("json.tmp");
-    fs::write(&temp, json)?;
-    fs::rename(&temp, &path)?;
+    let temp = path.with_extension(format!("{}.tmp", random_hex(16)));
+    crate::write_private(&temp, json.as_bytes())?;
+    if let Err(error) = fs::rename(&temp, &path) {
+        let _ = fs::remove_file(&temp);
+        return Err(error);
+    }
     Ok(())
 }
 

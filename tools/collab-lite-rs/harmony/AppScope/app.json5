@@ -1,0 +1,10 @@
+{
+  "app": {
+    "bundleName": "com.bluesilveemperor.ayakacollab",
+    "vendor": "Ayaka",
+    "versionCode": 10400,
+    "versionName": "1.4.0",
+    "icon": "$media:app_icon",
+    "label": "$string:app_name"
+  }
+}

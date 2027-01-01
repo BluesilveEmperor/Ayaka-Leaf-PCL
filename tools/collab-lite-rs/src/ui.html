@@ -1,0 +1,76 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ayaka · 加入协作</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e3f3ff;color:#134866;font:16px/1.6 system-ui,sans-serif}
+header{background:#0085cb;color:white;padding:14px 5%;display:flex;align-items:center;justify-content:space-between}
+b{font-size:24px}main{margin:5vh auto;padding:0 16px;max-width:650px}
+section{padding:clamp(18px,4vw,32px);background:#f8fcff;border:1px solid #b7def6;border-radius:16px;margin:16px 0}
+h1{font-size:23px;margin:0 0 16px}p{overflow-wrap:anywhere;margin:8px 0}small{opacity:.8}
+input,button,select{font:inherit;color:inherit;border:1px solid #8ecaf0;border-radius:9px;padding:9px 14px;background:white;min-width:0}
+input{display:block;width:100%;margin:6px 0 18px}button{cursor:pointer}button:hover{filter:brightness(.96)}
+.primary{background:#007bbd;color:white;border-color:#007bbd;flex:1}form button{width:100%}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}#email{flex:1;user-select:all}#leave{color:#ad3030}#error{color:#ad3030}
+[hidden]{display:none!important}
+</style>
+<header><b>Ayaka</b><span>协作轻量端</span></header>
+<main>
+<section><h1 id="status">正在连接本机轻量端…</h1><small id="network"></small>
+<form hidden id="join">
+<label>邀请码<input id="code" required type="password" maxlength="512" placeholder="A/XXXX-XXXX-XXXX-XXXX" autocomplete="off"></label>
+<label>显示名<input id="name" maxlength="64" placeholder="选填"></label>
+<button class="primary">加入协作</button></form>
+<div id="work" hidden>
+<div class="row"><p id="email"></p><button id="copy">复制邮箱</button></div>
+<p id="info"></p>
+<div class="row"><select aria-label="工作台语言" id="lang"></select><button class="primary" id="open">打开工作台</button><button id="retry">重试配对</button></div>
+</div>
+<p id="error" role="alert"></p>
+</section>
+<div class="row"><button hidden id="leave">退出协作</button><button id="quit">关闭轻量端</button></div>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+const token=location.hash.slice(1)||sessionStorage.getItem('key');
+if(token){sessionStorage.setItem('key',token);history.replaceState(null,'','/')}
+let ended=false;
+async function api(action,args={}){
+ const r=await fetch('/api',{method:'POST',headers:{'X-Ayaka':token},body:JSON.stringify({action,...args})});
+ if(!r.ok)throw Error('请使用终端显示的完整地址重新打开');
+ return r.json();
+}
+async function refresh(){
+ if(ended)return;
+ try{
+ const m=await api('status');
+ if(ended)return;
+ el('status').textContent=m.status;
+ el('network').textContent=m.network;
+ el('join').hidden=!['Idle','Error'].includes(m.phase);
+ el('leave').hidden=!el('join').hidden;
+ el('work').hidden=m.phase!=='Ready';
+ el('info').textContent=m.info;
+ el('email').textContent=m.email;
+ el('copy').hidden=!m.email;
+ el('retry').hidden=!m.retry;
+ const langs=JSON.stringify(m.languages);
+ if(el('lang').dataset.items!==langs){
+ el('lang').dataset.items=langs;
+ el('lang').replaceChildren(...m.languages.map(([name,port])=>new Option(name,port)));
+ }
+ el('open').disabled=!m.languages.length;
+ el('lang').hidden=m.languages.length<2;
+ }catch(e){el('status').textContent='本机连接已断开';el('work').hidden=el('join').hidden=true;el('error').textContent=e.message;return}
+ setTimeout(refresh,750);
+}
+function fail(e){el('error').textContent=e.message}
+el('join').onsubmit=e=>{e.preventDefault();el('error').textContent='';api('join',{code:el('code').value,name:el('name').value}).then(()=>el('code').value='').catch(fail)};
+el('retry').onclick=()=>api('retry',{name:el('name').value}).catch(fail);
+el('leave').onclick=()=>api('leave').catch(fail);
+el('open').onclick=async()=>{try{
+ const {grant}=await api('open',{port:Number(el('lang').value)});
+ if(grant){location.assign(grant)}else{throw Error('连接已失效，请重新加入')}
+}catch(e){fail(e)}};
+el('copy').onclick=async()=>{try{await navigator.clipboard.writeText(el('email').textContent);el('copy').textContent='已复制';setTimeout(()=>el('copy').textContent='复制邮箱',1400)}catch{el('error').textContent='请长按邮箱手动复制'}};
+el('quit').onclick=async()=>{try{await api('quit');ended=true;sessionStorage.removeItem('key');el('status').textContent='已退出协作';el('work').hidden=el('join').hidden=el('quit').hidden=el('leave').hidden=true;el('network').textContent=''}catch(e){fail(e)}};
+refresh()
+</script></html>

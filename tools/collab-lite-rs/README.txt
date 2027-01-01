@@ -1,4 +1,10 @@
 Ayaka 协作轻量端（Rust 版）
+双击 collab-lite.exe 打开桌面版。也可以在本目录的终端使用：
+  .\ayaka.exe doctor                 检查网络组件
+  .\ayaka.exe join --name Lin --open  隐藏输入邀请码，配对后打开浏览器
+  .\ayaka.exe ui                     运行本机网页界面
+协作期间保持进程运行，输入 quit 或按 Ctrl+C 退出。网页链接含临时控制密钥，请勿分享。
+
 ============================
 
 用途

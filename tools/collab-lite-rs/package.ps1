@@ -138,6 +138,8 @@ if ($needDownload) {
 $stageRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("ayaka-collab-lite-rs-$Platform-" + [Guid]::NewGuid().ToString('N'))
 $stage = Join-Path $stageRoot 'AyakaCollabLite-Rust'
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
+$cliPath = Join-Path (Split-Path -Parent $exePath) 'ayaka.exe'
+Copy-Item -LiteralPath $cliPath -Destination (Join-Path $stage 'ayaka.exe')
 Copy-Item -LiteralPath $exePath -Destination (Join-Path $stage 'collab-lite.exe')
 Copy-Item -LiteralPath (Join-Path $root '../collab-lite/Update-CollabLite.ps1') -Destination $stage
 Copy-Item -LiteralPath (Join-Path $root 'README.txt') -Destination (Join-Path $stage 'README.txt')

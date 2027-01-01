@@ -1,0 +1,10 @@
+build/
+.ohos/
+.hvigor/
+oh_modules/
+local.properties
+*.p12
+*.p7b
+*.cer
+ohpkg.lock
+oh-package-lock.json5

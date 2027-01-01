@@ -8,11 +8,11 @@ use windows_sys::Win32::Security::Cryptography::{
 /// CRYPTPROTECT_UI_FORBIDDEN
 const UI_FORBIDDEN: u32 = 1;
 
-pub fn protect(data: &[u8]) -> std::io::Result<Vec<u8>> {
+pub fn protect(_: &std::path::Path, data: &[u8]) -> std::io::Result<Vec<u8>> {
     crypt(data, true)
 }
 
-pub fn unprotect(data: &[u8]) -> std::io::Result<Vec<u8>> {
+pub fn unprotect(_: &std::path::Path, data: &[u8]) -> std::io::Result<Vec<u8>> {
     crypt(data, false)
 }
 

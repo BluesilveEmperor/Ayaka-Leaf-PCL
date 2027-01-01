@@ -62,6 +62,8 @@ pub type Shared = Arc<Mutex<Model>>;
 pub enum Cmd {
     Join { code: String, name: String },
     Open(u16),
+    /// 将一次性本机跳转地址交给本地 UI，避免启动外部浏览器。
+    Grant(u16, std::sync::mpsc::Sender<String>),
     Disconnect,
     RetryPair { name: String },
 }
